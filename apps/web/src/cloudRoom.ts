@@ -12,6 +12,7 @@ import {
 import type { PublicRoomState, ReactionEvent, RoomSettings } from './socket';
 
 export interface PlayerInput {
+  guestId?: string;
   name?: string;
   initial?: string;
   color?: string;
@@ -28,6 +29,7 @@ export interface JoinAck {
 
 interface InternalPlayer {
   id: string;
+  guestId?: string;
   token: string;
   name: string;
   initial: string;
@@ -57,7 +59,7 @@ interface RetainedEnvelope {
 type GuestCommand =
   | { type: 'join'; reqId: string; player: PlayerInput; token?: string }
   | { type: 'update-profile'; playerId: string; token: string; patch: PlayerInput }
-  | { type: 'move'; playerId: string; token: string; move: Move }
+  | { type: 'move'; playerId: string; token: string; move: Move; expectedMoveCount?: number }
   | { type: 'reaction'; playerId: string; token: string; emoji: string }
   | { type: 'rematch'; playerId: string; token: string }
   | { type: 'leave'; playerId: string; token: string }
@@ -65,7 +67,8 @@ type GuestCommand =
 
 type BroadcastEvent =
   | { type: 'room:toast'; toastType: string }
-  | { type: 'room:reaction'; event: ReactionEvent };
+  | { type: 'room:reaction'; event: ReactionEvent }
+  | { type: 'room:closed' };
 
 const BROKERS = [
   'wss://broker.hivemq.com:8884/mqtt',
@@ -121,6 +124,17 @@ function sanitizeInitial(initial?: string, name?: string): string {
   const fromName = (name ?? '').trim();
   if (fromName) return Array.from(fromName)[0] ?? '★';
   return '★';
+}
+
+function pickUniqueInitial(existingInitials: string[], desired: string): string {
+  const taken = new Set(existingInitials.map((i) => i.trim().toLowerCase()));
+  if (!taken.has(desired.trim().toLowerCase())) return desired;
+  const base = Array.from(desired.trim())[0] ?? '★';
+  for (let n = 2; n <= 9; n++) {
+    const candidate = `${base}${n}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+  return desired;
 }
 
 function pickUnusedColor(existing: string[], preferred?: string): string {
@@ -186,6 +200,7 @@ export interface CloudRoomCallbacks {
   onToast: (payload: { type: string }) => void;
   onReaction: (event: ReactionEvent) => void;
   onConnectionChange: (connected: boolean) => void;
+  onRoomClosed?: () => void;
 }
 
 export class CloudRoomController {
@@ -389,9 +404,15 @@ export class CloudRoomController {
     this.scheduleHostBlitz();
   }
 
-  private hostApplyMove(playerId: string, move: Move) {
+  private hostApplyMove(playerId: string, move: Move, expectedMoveCount?: number) {
     const r = this.hostRoom;
     if (!r || !r.gameState || r.status !== 'playing') return;
+    if (
+      typeof expectedMoveCount === 'number' &&
+      expectedMoveCount !== r.gameState.moveCount
+    ) {
+      return;
+    }
     const res = applyMove(r.gameState, move, playerId);
     if (!res.ok) return;
 
@@ -435,31 +456,34 @@ export class CloudRoomController {
         }
       }
 
-      // Check reconnect by token
-      if (cmd.token) {
-        const existing = r.players.find((p) => p.token === cmd.token);
-        if (existing) {
-          existing.connected = true;
-          existing.lastSeen = Date.now();
-          if (r.gameState) {
-            const gp = r.gameState.players.find((x) => x.id === existing.id);
-            if (gp) gp.connected = true;
-          }
-          this.handledJoinReqs.add(cmd.reqId);
-          this.publishHostState();
-          this.client.publish(
-            tp.ack(cmd.reqId),
-            JSON.stringify({
-              ok: true,
-              code: r.code,
-              playerId: existing.id,
-              token: existing.token,
-              room: this.serializeHostRoom(),
-            } satisfies JoinAck),
-            { qos: 1 },
-          );
-          return;
+      // Check reconnect by token OR persistent guestId (prevents duplicate seats from same phone)
+      const existing = cmd.token
+        ? r.players.find((p) => p.token === cmd.token)
+        : cmd.player?.guestId
+          ? r.players.find((p) => p.guestId && p.guestId === cmd.player.guestId)
+          : undefined;
+
+      if (existing) {
+        existing.connected = true;
+        existing.lastSeen = Date.now();
+        if (r.gameState) {
+          const gp = r.gameState.players.find((x) => x.id === existing.id);
+          if (gp) gp.connected = true;
         }
+        this.handledJoinReqs.add(cmd.reqId);
+        this.publishHostState();
+        this.client.publish(
+          tp.ack(cmd.reqId),
+          JSON.stringify({
+            ok: true,
+            code: r.code,
+            playerId: existing.id,
+            token: existing.token,
+            room: this.serializeHostRoom(),
+          } satisfies JoinAck),
+          { qos: 1 },
+        );
+        return;
       }
 
       if (r.status !== 'lobby') {
@@ -481,7 +505,10 @@ export class CloudRoomController {
       }
 
       const name = sanitizeName(cmd.player?.name, `اللاعب ${r.players.length + 1}`);
-      const initial = sanitizeInitial(cmd.player?.initial, name);
+      const initial = pickUniqueInitial(
+        r.players.map((p) => p.initial),
+        sanitizeInitial(cmd.player?.initial, name),
+      );
       const color = pickUnusedColor(
         r.players.map((p) => p.color),
         cmd.player?.color,
@@ -489,6 +516,7 @@ export class CloudRoomController {
 
       const newPlayer: InternalPlayer = {
         id: `p_${randomHex(5)}`,
+        guestId: cmd.player?.guestId,
         token: randomHex(12),
         name,
         initial,
@@ -527,12 +555,20 @@ export class CloudRoomController {
     }
 
     if (cmd.type === 'update-profile' && r.status === 'lobby') {
+      const others = r.players.filter((p) => p.id !== sender.id);
       if (cmd.patch.name !== undefined) sender.name = sanitizeName(cmd.patch.name, sender.name);
-      if (cmd.patch.initial !== undefined) sender.initial = sanitizeInitial(cmd.patch.initial, sender.name);
-      if (cmd.patch.color !== undefined) sender.color = cmd.patch.color;
+      if (cmd.patch.initial !== undefined) {
+        const candidate = sanitizeInitial(cmd.patch.initial, sender.name);
+        const dup = others.some((o) => o.initial.trim().toLowerCase() === candidate.trim().toLowerCase());
+        if (!dup) sender.initial = candidate;
+      }
+      if (cmd.patch.color !== undefined) {
+        const dupColor = others.some((o) => o.color === cmd.patch.color);
+        if (!dupColor) sender.color = cmd.patch.color;
+      }
       this.publishHostState();
     } else if (cmd.type === 'move') {
-      this.hostApplyMove(sender.id, cmd.move);
+      this.hostApplyMove(sender.id, cmd.move, cmd.expectedMoveCount);
     } else if (cmd.type === 'reaction') {
       const emoji = Array.from(String(cmd.emoji)).slice(0, 2).join('');
       this.publishEvent({
@@ -559,6 +595,7 @@ export class CloudRoomController {
         }
       }
       this.publishHostState();
+      this.publishEvent({ type: 'room:toast', toastType: 'player-left' });
     }
   }
 
@@ -657,6 +694,7 @@ export class CloudRoomController {
 
       const hostPlayer: InternalPlayer = {
         id: `p_${randomHex(5)}`,
+        guestId: playerInput.guestId,
         token: randomHex(12),
         name,
         initial,
@@ -865,6 +903,9 @@ export class CloudRoomController {
               this.callbacks.onToast({ type: ev.toastType });
             } else if (ev.type === 'room:reaction') {
               this.callbacks.onReaction(ev.event);
+            } else if (ev.type === 'room:closed' && !this.isHostRole) {
+              this.teardown(true);
+              this.callbacks.onRoomClosed?.();
             }
           }
         } catch {
@@ -884,9 +925,19 @@ export class CloudRoomController {
       if (this.hostRoom.status !== 'lobby') return;
       const p = this.hostRoom.players.find((x) => x.id === this.myPlayerId);
       if (!p) return;
+      const others = this.hostRoom.players.filter((x) => x.id !== this.myPlayerId);
       if (patch.name !== undefined) p.name = sanitizeName(patch.name, p.name);
-      if (patch.initial !== undefined) p.initial = sanitizeInitial(patch.initial, p.name);
-      if (patch.color !== undefined) p.color = patch.color;
+      if (patch.initial !== undefined) {
+        const candidate = sanitizeInitial(patch.initial, p.name);
+        if (!others.some((o) => o.initial.trim().toLowerCase() === candidate.trim().toLowerCase())) {
+          p.initial = candidate;
+        }
+      }
+      if (patch.color !== undefined) {
+        if (!others.some((o) => o.color === patch.color)) {
+          p.color = patch.color;
+        }
+      }
       this.publishHostState();
     } else if (this.myPlayerId && this.myToken) {
       this.sendGuestCmd({
@@ -924,15 +975,16 @@ export class CloudRoomController {
     this.hostBeginMatch();
   }
 
-  makeMove(move: Move) {
+  makeMove(move: Move, expectedMoveCount?: number) {
     if (this.isHostRole && this.myPlayerId) {
-      this.hostApplyMove(this.myPlayerId, move);
+      this.hostApplyMove(this.myPlayerId, move, expectedMoveCount);
     } else if (this.myPlayerId && this.myToken) {
       this.sendGuestCmd({
         type: 'move',
         playerId: this.myPlayerId,
         token: this.myToken,
         move,
+        expectedMoveCount,
       });
     }
   }
@@ -988,15 +1040,39 @@ export class CloudRoomController {
   }
 
   leaveRoom() {
-    if (this.isHostRole && this.hostRoom && this.client?.connected) {
-      // Clear retained room state cleanly
-      this.client.publish(this.topics(this.hostRoom.code).state, '', { qos: 1, retain: true });
-    } else if (!this.isHostRole && this.myPlayerId && this.myToken) {
-      this.sendGuestCmd({
-        type: 'leave',
-        playerId: this.myPlayerId,
-        token: this.myToken,
-      });
+    const clientToFlush = this.client;
+    if (clientToFlush && clientToFlush.connected) {
+      if (this.isHostRole && this.hostRoom) {
+        // Notify connected guests before clearing retained room state
+        clientToFlush.publish(
+          this.topics(this.hostRoom.code).events,
+          JSON.stringify({ type: 'room:closed' } satisfies BroadcastEvent),
+          { qos: 1, retain: false },
+        );
+        clientToFlush.publish(this.topics(this.hostRoom.code).state, '', {
+          qos: 1,
+          retain: true,
+        });
+      } else if (!this.isHostRole && this.myPlayerId && this.myToken && this.activeCode) {
+        const cmd: GuestCommand = {
+          type: 'leave',
+          playerId: this.myPlayerId,
+          token: this.myToken,
+        };
+        clientToFlush.publish(this.topics(this.activeCode).cmd, JSON.stringify(cmd), {
+          qos: 1,
+        });
+      }
+      // Detach before teardown so graceful end(false) flushes queued QoS-1 packets
+      this.client = null;
+      clientToFlush.end(false);
+      window.setTimeout(() => {
+        try {
+          clientToFlush.end(true);
+        } catch {
+          // ignore
+        }
+      }, 1500);
     }
     this.teardown(true);
   }

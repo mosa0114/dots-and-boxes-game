@@ -51,6 +51,11 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
 
   const [editName, setEditName] = useState(me?.name ?? '');
   const [editInitial, setEditInitial] = useState(me?.initial ?? '');
+  const [profileWarn, setProfileWarn] = useState<string | null>(null);
+
+  const otherPlayers = room.players.filter((p) => p.id !== myPlayerId);
+  const takenColors = new Set(otherPlayers.map((p) => p.color));
+  const takenInitials = new Set(otherPlayers.map((p) => p.initial.trim().toLowerCase()));
 
   useEffect(() => {
     if (me) {
@@ -257,42 +262,73 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                   </div>
                 </div>
 
-                {/* Live self-customization inside lobby */}
+                {/* Live self-customization inside lobby (with unique symbol & color conflict protection) */}
                 {isMe && (
-                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-2.5 border-current/10">
-                    <input
-                      type="text"
-                      maxLength={16}
-                      value={editName}
-                      onChange={(e) => setEditName(e.target.value)}
-                      onBlur={() => onUpdateProfile({ name: editName })}
-                      className={`w-32 rounded-md border px-2 py-1 text-xs font-semibold outline-none ${inputCls}`}
-                    />
-                    <input
-                      type="text"
-                      maxLength={2}
-                      value={editInitial}
-                      onChange={(e) => {
-                        setEditInitial(e.target.value);
-                        if (e.target.value.trim()) {
-                          onUpdateProfile({ initial: e.target.value });
-                        }
-                      }}
-                      className={`w-12 rounded-md border px-1 py-1 text-center text-sm font-bold font-hand-ar outline-none ${inputCls}`}
-                    />
-                    <div className="flex gap-1.5">
-                      {PEN_COLORS.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => onUpdateProfile({ color: c.hex })}
-                          className={`h-6 w-6 rounded-full transition ${
-                            p.color === c.hex ? 'ring-2 ring-offset-1 ring-blue-500 scale-110' : 'opacity-75'
-                          }`}
-                          style={{ backgroundColor: c.hex }}
-                        />
-                      ))}
+                  <div className="mt-3 space-y-2 border-t pt-2.5 border-current/10">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        maxLength={16}
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        onBlur={() => {
+                          if (editName.trim()) onUpdateProfile({ name: editName.trim() });
+                        }}
+                        className={`w-32 rounded-md border px-2 py-1 text-xs font-semibold outline-none ${inputCls}`}
+                      />
+                      <input
+                        type="text"
+                        maxLength={2}
+                        value={editInitial}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setEditInitial(val);
+                          const cleaned = val.trim();
+                          if (!cleaned) return;
+                          if (takenInitials.has(cleaned.toLowerCase())) {
+                            setProfileWarn(t.errInitialTaken);
+                            return;
+                          }
+                          setProfileWarn(null);
+                          onUpdateProfile({ initial: cleaned });
+                        }}
+                        className={`w-12 rounded-md border px-1 py-1 text-center text-sm font-bold font-hand-ar outline-none ${inputCls}`}
+                      />
+                      <div className="flex gap-1.5">
+                        {PEN_COLORS.map((c) => {
+                          const taken = takenColors.has(c.hex);
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              disabled={taken}
+                              title={taken ? t.colorTakenHint : lang === 'ar' ? c.nameAr : c.nameEn}
+                              onClick={() => {
+                                if (taken) {
+                                  setProfileWarn(t.errColorTaken);
+                                  return;
+                                }
+                                setProfileWarn(null);
+                                onUpdateProfile({ color: c.hex });
+                              }}
+                              className={`relative h-6 w-6 rounded-full transition ${
+                                p.color === c.hex
+                                  ? 'ring-2 ring-offset-1 ring-blue-500 scale-110'
+                                  : taken
+                                    ? 'opacity-25 cursor-not-allowed'
+                                    : 'opacity-80 hover:opacity-100'
+                              }`}
+                              style={{ backgroundColor: c.hex }}
+                            />
+                          );
+                        })}
+                      </div>
                     </div>
+                    {profileWarn && (
+                      <div className="text-[11px] font-semibold text-rose-600 dark:text-rose-300">
+                        {profileWarn}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

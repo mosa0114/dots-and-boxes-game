@@ -12,6 +12,7 @@ import {
 
 export interface RoomPlayer {
   id: string;
+  guestId?: string;
   token: string;
   socketId: string | null;
   name: string;
@@ -64,6 +65,7 @@ export interface PublicRoomState {
 }
 
 export interface PlayerJoinInput {
+  guestId?: string;
   name?: string;
   initial?: string;
   color?: string;
@@ -86,6 +88,17 @@ function sanitizeInitial(initial?: string, name?: string): string {
     return Array.from(fromName)[0] ?? '★';
   }
   return '★';
+}
+
+function pickUniqueInitial(existingInitials: string[], desired: string): string {
+  const taken = new Set(existingInitials.map((i) => i.trim().toLowerCase()));
+  if (!taken.has(desired.trim().toLowerCase())) return desired;
+  const base = Array.from(desired.trim())[0] ?? '★';
+  for (let n = 2; n <= 9; n++) {
+    const candidate = `${base}${n}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+  return desired;
 }
 
 function pickUnusedColor(existingColors: string[], preferred?: string): string {
@@ -142,6 +155,7 @@ export class RoomManager {
 
     const host: RoomPlayer = {
       id: `p_${crypto.randomBytes(5).toString('hex')}`,
+      guestId: playerInput.guestId,
       token: crypto.randomBytes(16).toString('hex'),
       socketId,
       name,
@@ -194,20 +208,23 @@ export class RoomManager {
       return { ok: false, error: 'ROOM_NOT_FOUND' };
     }
 
-    // Attempt reconnect if token matches an existing player
-    if (existingToken) {
-      const existing = room.players.find((p) => p.token === existingToken);
-      if (existing) {
-        if (existing.socketId && existing.socketId !== socketId) {
-          this.socketToRoom.delete(existing.socketId);
-        }
-        existing.socketId = socketId;
-        existing.connected = true;
-        room.lastActivity = Date.now();
-        this.syncPlayerConnectionInGameState(room);
-        this.socketToRoom.set(socketId, { code, playerId: existing.id });
-        return { ok: true, room, player: existing, reconnected: true };
+    // Attempt reconnect if token OR persistent guestId matches an existing player
+    const existing = existingToken
+      ? room.players.find((p) => p.token === existingToken)
+      : playerInput.guestId
+        ? room.players.find((p) => p.guestId && p.guestId === playerInput.guestId)
+        : undefined;
+
+    if (existing) {
+      if (existing.socketId && existing.socketId !== socketId) {
+        this.socketToRoom.delete(existing.socketId);
       }
+      existing.socketId = socketId;
+      existing.connected = true;
+      room.lastActivity = Date.now();
+      this.syncPlayerConnectionInGameState(room);
+      this.socketToRoom.set(socketId, { code, playerId: existing.id });
+      return { ok: true, room, player: existing, reconnected: true };
     }
 
     if (room.status !== 'lobby') {
@@ -221,7 +238,10 @@ export class RoomManager {
     this.detachSocket(socketId);
 
     const name = sanitizeName(playerInput.name, `اللاعب ${room.players.length + 1}`);
-    const initial = sanitizeInitial(playerInput.initial, name);
+    const initial = pickUniqueInitial(
+      room.players.map((p) => p.initial),
+      sanitizeInitial(playerInput.initial, name),
+    );
     const color = pickUnusedColor(
       room.players.map((p) => p.color),
       playerInput.color,
@@ -229,6 +249,7 @@ export class RoomManager {
 
     const player: RoomPlayer = {
       id: `p_${crypto.randomBytes(5).toString('hex')}`,
+      guestId: playerInput.guestId,
       token: crypto.randomBytes(16).toString('hex'),
       socketId,
       name,
@@ -257,13 +278,26 @@ export class RoomManager {
     const player = room.players.find((p) => p.id === playerId);
     if (!player) return { ok: false, error: 'PLAYER_NOT_FOUND' };
 
+    const others = room.players.filter((p) => p.id !== playerId);
+
     if (patch.name !== undefined) {
       player.name = sanitizeName(patch.name, player.name);
     }
     if (patch.initial !== undefined) {
-      player.initial = sanitizeInitial(patch.initial, player.name);
+      const candidate = sanitizeInitial(patch.initial, player.name);
+      const duplicateInitial = others.some(
+        (o) => o.initial.trim().toLowerCase() === candidate.trim().toLowerCase(),
+      );
+      if (duplicateInitial) {
+        return { ok: false, error: 'INITIAL_TAKEN' };
+      }
+      player.initial = candidate;
     }
     if (patch.color !== undefined) {
+      const duplicateColor = others.some((o) => o.color === patch.color);
+      if (duplicateColor) {
+        return { ok: false, error: 'COLOR_TAKEN' };
+      }
       player.color = patch.color;
     }
 

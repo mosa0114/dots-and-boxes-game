@@ -21,6 +21,7 @@ export interface RoomTransportHandlers {
   onRoomState: (room: PublicRoomState) => void;
   onToast: (payload: { type: string }) => void;
   onReaction: (event: ReactionEvent) => void;
+  onRoomClosed?: () => void;
 }
 
 export interface RoomTransport {
@@ -30,7 +31,7 @@ export interface RoomTransport {
   updateProfile: (patch: PlayerInput) => void;
   updateSettings: (patch: Partial<RoomSettings>) => void;
   startGame: () => void;
-  makeMove: (move: Move) => void;
+  makeMove: (move: Move, expectedMoveCount?: number) => void;
   sendReaction: (emoji: string) => void;
   requestRematch: () => void;
   returnToLobby: () => void;
@@ -48,6 +49,7 @@ export function createRoomTransport(
       onToast: handlers.onToast,
       onReaction: handlers.onReaction,
       onConnectionChange: handlers.onConnectionChange,
+      onRoomClosed: handlers.onRoomClosed,
     });
 
     handlers.onConnectionChange(true);
@@ -59,7 +61,7 @@ export function createRoomTransport(
       updateProfile: (patch) => cloud.updateProfile(patch),
       updateSettings: (patch) => cloud.updateSettings(patch),
       startGame: () => cloud.startGame(),
-      makeMove: (move) => cloud.makeMove(move),
+      makeMove: (move, expectedMoveCount) => cloud.makeMove(move, expectedMoveCount),
       sendReaction: (emoji) => cloud.sendReaction(emoji),
       requestRematch: () => cloud.requestRematch(),
       returnToLobby: () => cloud.returnToLobby(),

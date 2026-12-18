@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Globe, Bot, Users, Play, LogIn, PlusCircle, Sparkles } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Globe, Bot, Users, Play, LogIn, PlusCircle, Sparkles, UserCheck, Eraser } from 'lucide-react';
 import {
   PEN_COLORS,
   PRESET_GRIDS,
@@ -12,24 +12,28 @@ import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 import type { RoomSettings } from '../socket';
 import type { TransportMode } from '../roomTransport';
 import { normalizeRoomCode } from '../cloudRoom';
+import type { GuestProfile } from '../guestProfile';
 
 export type SetupMode = 'online' | 'ai' | 'local';
 
 interface SetupPanelProps {
   lang: Lang;
   theme: BoardTheme;
+  guestProfile: GuestProfile;
   initialRoomCode?: string;
   serverConnected: boolean;
   isBusy?: boolean;
   transportMode?: TransportMode;
   errorText?: string | null;
+  onUpdateGuest: (patch: Partial<Pick<GuestProfile, 'name' | 'initial' | 'color'>>) => void;
+  onClearGuest: () => void;
   onCreateOnlineRoom: (
-    player: { name: string; initial: string; color: string },
+    player: { guestId: string; name: string; initial: string; color: string },
     settings: RoomSettings,
   ) => void;
   onJoinOnlineRoom: (
     code: string,
-    player: { name: string; initial: string; color: string },
+    player: { guestId: string; name: string; initial: string; color: string },
   ) => void;
   onStartLocalOrAI: (config: GameConfig) => void;
 }
@@ -39,11 +43,14 @@ const BLITZ_OPTIONS: (number | null)[] = [null, 10, 15, 30];
 export const SetupPanel: React.FC<SetupPanelProps> = ({
   lang,
   theme,
+  guestProfile,
   initialRoomCode = '',
   serverConnected,
   isBusy = false,
   transportMode = 'socket',
   errorText,
+  onUpdateGuest,
+  onClearGuest,
   onCreateOnlineRoom,
   onJoinOnlineRoom,
   onStartLocalOrAI,
@@ -52,11 +59,12 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   const isChalk = theme === 'chalkboard';
 
   const [mode, setMode] = useState<SetupMode>('online');
+  const [validationError, setValidationError] = useState<string | null>(null);
 
-  // Shared player profile for Online & AI
-  const [myName, setMyName] = useState(lang === 'ar' ? 'علي' : 'Ali');
-  const [myInitial, setMyInitial] = useState(lang === 'ar' ? 'ع' : 'A');
-  const [myColor, setMyColor] = useState<string>(PEN_COLORS[0].hex);
+  // Guest profile fields — empty by default until the user fills them in
+  const [myName, setMyName] = useState(guestProfile.name);
+  const [myInitial, setMyInitial] = useState(guestProfile.initial);
+  const [myColor, setMyColor] = useState<string>(guestProfile.color || PEN_COLORS[0].hex);
 
   // Room join code
   const [joinCode, setJoinCode] = useState(initialRoomCode);
@@ -71,16 +79,20 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   // AI settings
   const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>('medium');
 
-  // Local Pass & Play players
+  // Local Pass & Play players — empty names & symbols so every player enters their own
   const [localCount, setLocalCount] = useState(2);
   const [localPlayers, setLocalPlayers] = useState<
     { name: string; initial: string; color: string }[]
   >([
-    { name: lang === 'ar' ? 'علي' : 'Player 1', initial: 'ع', color: PEN_COLORS[0].hex },
-    { name: lang === 'ar' ? 'محمد' : 'Player 2', initial: 'M', color: PEN_COLORS[1].hex },
-    { name: lang === 'ar' ? 'سارة' : 'Player 3', initial: 'س', color: PEN_COLORS[2].hex },
-    { name: lang === 'ar' ? 'نور' : 'Player 4', initial: 'N', color: PEN_COLORS[3].hex },
+    { name: '', initial: '', color: PEN_COLORS[0].hex },
+    { name: '', initial: '', color: PEN_COLORS[1].hex },
+    { name: '', initial: '', color: PEN_COLORS[2].hex },
+    { name: '', initial: '', color: PEN_COLORS[3].hex },
   ]);
+
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const initialInputRef = useRef<HTMLInputElement | null>(null);
+  const codeInputRef = useRef<HTMLInputElement | null>(null);
 
   const cardCls = isChalk
     ? 'border-white/15 bg-black/20'
@@ -95,39 +107,68 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
     ? 'border-amber-300 bg-amber-300/20 text-amber-100 font-bold'
     : 'border-blue-600 bg-blue-50 text-blue-800 font-bold';
 
+  const validateSingleIdentity = (): { name: string; initial: string } | null => {
+    const cleanName = myName.trim();
+    const cleanInitial = Array.from(myInitial.trim()).slice(0, 2).join('');
+    if (!cleanName) {
+      setValidationError(t.valNameRequired);
+      nameInputRef.current?.focus();
+      return null;
+    }
+    if (!cleanInitial) {
+      setValidationError(t.valInitialRequired);
+      initialInputRef.current?.focus();
+      return null;
+    }
+    setValidationError(null);
+    onUpdateGuest({ name: cleanName, initial: cleanInitial, color: myColor });
+    return { name: cleanName, initial: cleanInitial };
+  };
+
   const handleCreateRoom = () => {
+    const id = validateSingleIdentity();
+    if (!id) return;
     onCreateOnlineRoom(
-      { name: myName.trim() || t.playerPlaceholder, initial: myInitial.trim() || 'ع', color: myColor },
+      { guestId: guestProfile.guestId, name: id.name, initial: id.initial, color: myColor },
       { boxRows, boxCols, variant, blitzSeconds, maxPlayers },
     );
   };
 
   const handleJoinRoom = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = normalizeRoomCode(joinCode);
-    if (!cleaned) return;
-    setJoinCode(cleaned);
-    onJoinOnlineRoom(cleaned, {
-      name: myName.trim() || t.playerPlaceholder,
-      initial: myInitial.trim() || 'M',
-      color: myColor === PEN_COLORS[0].hex ? PEN_COLORS[1].hex : myColor,
+    const id = validateSingleIdentity();
+    if (!id) return;
+    const cleanedCode = normalizeRoomCode(joinCode);
+    if (!cleanedCode || cleanedCode.length < 4) {
+      setValidationError(t.valCodeRequired);
+      codeInputRef.current?.focus();
+      return;
+    }
+    setJoinCode(cleanedCode);
+    onJoinOnlineRoom(cleanedCode, {
+      guestId: guestProfile.guestId,
+      name: id.name,
+      initial: id.initial,
+      color: myColor,
     });
   };
 
   const handleStartAI = () => {
-    const aiColor =
-      PEN_COLORS.find((c) => c.hex !== myColor)?.hex ?? PEN_COLORS[1].hex;
+    const id = validateSingleIdentity();
+    if (!id) return;
+    const aiColor = PEN_COLORS.find((c) => c.hex !== myColor)?.hex ?? PEN_COLORS[1].hex;
+    const aiInitial = id.initial.toUpperCase() === 'AI' ? 'BOT' : 'AI';
     const players: PlayerInfo[] = [
       {
         id: 'human',
-        name: myName.trim() || t.playerPlaceholder,
-        initial: myInitial.trim() || 'ع',
+        name: id.name,
+        initial: id.initial,
         color: myColor,
       },
       {
         id: 'ai-bot',
         name: lang === 'ar' ? 'الكمبيوتر' : 'AI Bot',
-        initial: 'AI',
+        initial: aiInitial,
         color: aiColor,
         isAI: true,
         aiDifficulty,
@@ -137,10 +178,29 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   };
 
   const handleStartLocal = () => {
-    const players: PlayerInfo[] = localPlayers.slice(0, localCount).map((p, idx) => ({
+    const active = localPlayers.slice(0, localCount);
+    for (const p of active) {
+      if (!p.name.trim() || !p.initial.trim()) {
+        setValidationError(t.valLocalIncomplete);
+        return;
+      }
+    }
+    const initials = new Set(active.map((p) => p.initial.trim().toLowerCase()));
+    if (initials.size < active.length) {
+      setValidationError(t.valDuplicateInitial);
+      return;
+    }
+    const colors = new Set(active.map((p) => p.color));
+    if (colors.size < active.length) {
+      setValidationError(t.valDuplicateColor);
+      return;
+    }
+
+    setValidationError(null);
+    const players: PlayerInfo[] = active.map((p, idx) => ({
       id: `local-${idx + 1}`,
-      name: p.name.trim() || `${t.playerPlaceholder} ${idx + 1}`,
-      initial: p.initial.trim() || String(idx + 1),
+      name: p.name.trim(),
+      initial: Array.from(p.initial.trim()).slice(0, 2).join(''),
       color: p.color,
     }));
     onStartLocalOrAI({ boxRows, boxCols, variant, blitzSeconds, players });
@@ -150,8 +210,19 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
     idx: number,
     patch: Partial<{ name: string; initial: string; color: string }>,
   ) => {
+    setValidationError(null);
     setLocalPlayers((prev) => prev.map((p, i) => (i === idx ? { ...p, ...patch } : p)));
   };
+
+  const handleClearFields = () => {
+    setMyName('');
+    setMyInitial('');
+    setValidationError(null);
+    onClearGuest();
+    nameInputRef.current?.focus();
+  };
+
+  const shownError = validationError || errorText;
 
   return (
     <div className="space-y-5">
@@ -181,7 +252,10 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             <button
               key={id}
               type="button"
-              onClick={() => setMode(id)}
+              onClick={() => {
+                setMode(id);
+                setValidationError(null);
+              }}
               className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs sm:text-sm transition ${
                 active ? chipActive : chipInactive
               }`}
@@ -193,33 +267,81 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         })}
       </div>
 
-      {errorText && (
-        <div className="rounded-xl border border-rose-400/50 bg-rose-500/15 px-3.5 py-2.5 text-sm font-semibold text-rose-600 dark:text-rose-200">
-          {errorText}
+      {shownError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-400/60 bg-rose-500/15 px-3.5 py-2.5 text-sm font-semibold text-rose-700 dark:text-rose-200"
+        >
+          {shownError}
         </div>
       )}
 
-      {/* Player Identity Section (for Online & AI) */}
+      {/* Zero-Login Guest Account + Identity Section (for Online & AI) */}
       {mode !== 'local' && (
         <section className={`rounded-xl border p-4 space-y-3 ${cardCls}`}>
+          {/* Guest Account Status Header */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5 border-current/10 text-xs">
+            <div className="flex items-center gap-1.5 font-bold opacity-85">
+              <UserCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-300" />
+              <span>{t.guestAccountLabel}</span>
+              <code
+                dir="ltr"
+                className={`rounded px-1.5 py-0.5 font-mono text-[11px] ${
+                  isChalk ? 'bg-white/10 text-amber-200' : 'bg-slate-200/80 text-slate-700'
+                }`}
+              >
+                {guestProfile.guestId}
+              </code>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {guestProfile.stats.gamesPlayed > 0 && (
+                <span className="text-[11px] font-semibold opacity-75">
+                  {guestProfile.stats.wins} {t.guestStatsWins} • {guestProfile.stats.gamesPlayed}{' '}
+                  {t.guestStatsGames} • {guestProfile.stats.boxesClosed} {t.guestStatsBoxes}
+                </span>
+              )}
+              {(myName || myInitial) && (
+                <button
+                  type="button"
+                  onClick={handleClearFields}
+                  className="inline-flex items-center gap-1 rounded-md border border-current/20 px-2 py-0.5 text-[11px] font-semibold opacity-80 hover:opacity-100"
+                >
+                  <Eraser className="h-3 w-3" />
+                  {t.clearIdentity}
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-bold opacity-80">{t.yourName}</label>
               <input
+                ref={nameInputRef}
                 type="text"
                 maxLength={18}
                 value={myName}
-                onChange={(e) => setMyName(e.target.value)}
+                placeholder={t.yourNamePlaceholder}
+                onChange={(e) => {
+                  setMyName(e.target.value);
+                  setValidationError(null);
+                }}
                 className={`w-full rounded-lg border px-3 py-2 text-sm outline-none transition ${inputCls}`}
               />
             </div>
             <div>
               <label className="mb-1 block text-xs font-bold opacity-80">{t.yourInitial}</label>
               <input
+                ref={initialInputRef}
                 type="text"
                 maxLength={2}
                 value={myInitial}
-                onChange={(e) => setMyInitial(e.target.value)}
+                placeholder={t.yourInitialPlaceholder}
+                onChange={(e) => {
+                  setMyInitial(e.target.value);
+                  setValidationError(null);
+                }}
                 className={`w-full rounded-lg border px-3 py-2 text-center text-lg font-bold font-hand-ar outline-none transition ${inputCls}`}
               />
             </div>
@@ -233,9 +355,14 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                   key={c.id}
                   type="button"
                   title={lang === 'ar' ? c.nameAr : c.nameEn}
-                  onClick={() => setMyColor(c.hex)}
+                  onClick={() => {
+                    setMyColor(c.hex);
+                    onUpdateGuest({ color: c.hex });
+                  }}
                   className={`h-8 w-8 rounded-full transition ${
-                    myColor === c.hex ? 'ring-2 ring-offset-2 ring-blue-500 scale-110' : 'opacity-80 hover:opacity-100'
+                    myColor === c.hex
+                      ? 'ring-2 ring-offset-2 ring-blue-500 scale-110'
+                      : 'opacity-80 hover:opacity-100'
                   }`}
                   style={{ backgroundColor: c.hex }}
                 />
@@ -245,7 +372,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         </section>
       )}
 
-      {/* Join Existing Online Room Card (highlighted when opened via invite link) */}
+      {/* Join Existing Online Room Card */}
       {mode === 'online' && (
         <form
           onSubmit={handleJoinRoom}
@@ -278,19 +405,24 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           </div>
           <div className="flex gap-2">
             <input
+              ref={codeInputRef}
               type="text"
               value={joinCode}
               onChange={(e) => {
                 const raw = e.target.value;
-                // Allow pasting full invite link or typing Arabic/English code
-                setJoinCode(raw.includes('http') || raw.includes('room=') ? normalizeRoomCode(raw) : raw.toUpperCase());
+                setValidationError(null);
+                setJoinCode(
+                  raw.includes('http') || raw.includes('room=')
+                    ? normalizeRoomCode(raw)
+                    : raw.toUpperCase(),
+                );
               }}
               placeholder={t.roomCodePlaceholder}
               className={`flex-1 rounded-lg border px-3 py-2.5 text-center font-mono text-base font-bold tracking-widest uppercase outline-none ${inputCls}`}
             />
             <button
               type="submit"
-              disabled={!serverConnected || isBusy || !joinCode.trim()}
+              disabled={!serverConnected || isBusy}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
             >
               <LogIn className="h-4 w-4" />
@@ -310,7 +442,10 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                 <button
                   key={n}
                   type="button"
-                  onClick={() => setLocalCount(n)}
+                  onClick={() => {
+                    setLocalCount(n);
+                    setValidationError(null);
+                  }}
                   className={`rounded-lg border px-3 py-1 text-xs transition ${
                     localCount === n ? chipActive : chipInactive
                   }`}
@@ -334,6 +469,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                     type="text"
                     maxLength={14}
                     value={p.name}
+                    placeholder={`${t.playerPlaceholder} ${idx + 1}`}
                     onChange={(e) => updateLocalPlayer(idx, { name: e.target.value })}
                     className={`flex-1 min-w-0 rounded-md border px-2 py-1 text-xs font-semibold outline-none ${inputCls}`}
                   />
@@ -341,8 +477,9 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                     type="text"
                     maxLength={2}
                     value={p.initial}
+                    placeholder={idx === 0 ? 'ع' : idx === 1 ? 'M' : `${idx + 1}`}
                     onChange={(e) => updateLocalPlayer(idx, { initial: e.target.value })}
-                    className={`w-12 rounded-md border px-1 py-1 text-center text-sm font-bold font-hand-ar outline-none ${inputCls}`}
+                    className={`w-14 rounded-md border px-1 py-1 text-center text-sm font-bold font-hand-ar outline-none ${inputCls}`}
                   />
                 </div>
                 <div className="flex gap-1.5">
@@ -352,7 +489,9 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                       type="button"
                       onClick={() => updateLocalPlayer(idx, { color: c.hex })}
                       className={`h-5 w-5 rounded-full transition ${
-                        p.color === c.hex ? 'ring-2 ring-offset-1 ring-blue-500 scale-110' : 'opacity-70'
+                        p.color === c.hex
+                          ? 'ring-2 ring-offset-1 ring-blue-500 scale-110'
+                          : 'opacity-70'
                       }`}
                       style={{ backgroundColor: c.hex }}
                     />
@@ -393,7 +532,6 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
 
       {/* Board Settings */}
       <section className={`rounded-xl border p-4 space-y-4 ${cardCls}`}>
-        {/* Grid Size */}
         <div>
           <label className="mb-1.5 block text-xs font-bold opacity-80">{t.gridSize}</label>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -418,7 +556,6 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           </div>
         </div>
 
-        {/* Variant + Blitz Timer + Max Players */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="mb-1.5 block text-xs font-bold opacity-80">{t.variant}</label>

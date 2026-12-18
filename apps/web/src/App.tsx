@@ -23,6 +23,13 @@ import {
   detectTransportMode,
   type RoomTransport,
 } from './roomTransport';
+import {
+  clearGuestFields,
+  loadGuestProfile,
+  recordGuestMatchResult,
+  updateGuestIdentity,
+  type GuestProfile,
+} from './guestProfile';
 import { playBoxClosed, playPenStroke, playWinFanfare, setSoundMuted } from './sound';
 import { NotebookShell } from './components/NotebookShell';
 import { SetupPanel } from './components/SetupPanel';
@@ -45,6 +52,7 @@ export const App: React.FC = () => {
   const [lang, setLang] = useState<Lang>('ar');
   const [theme, setTheme] = useState<BoardTheme>('notebook');
   const [muted, setMuted] = useState(false);
+  const [guestProfile, setGuestProfile] = useState<GuestProfile>(() => loadGuestProfile());
 
   const [transportMode] = useState(() => detectTransportMode());
   const [initialRoomCode] = useState(() => readRoomCodeFromUrl());
@@ -72,6 +80,7 @@ export const App: React.FC = () => {
   const aiWorkerRef = useRef<Worker | null>(null);
   const aiReqIdRef = useRef(0);
   const prevMoveCountRef = useRef(0);
+  const recordedMatchKeyRef = useRef<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const t = TRANSLATIONS[lang];
@@ -162,6 +171,8 @@ export const App: React.FC = () => {
       onToast: (payload) => {
         if (payload.type === 'timeout') {
           showToast(t.timeoutToast);
+        } else if (payload.type === 'player-left') {
+          showToast(t.playerLeftToast);
         }
       },
       onReaction: (event) => {
@@ -170,6 +181,14 @@ export const App: React.FC = () => {
           setReactions((prev) => prev.filter((r) => r.id !== event.id));
         }, 1750);
       },
+      onRoomClosed: () => {
+        clearRoomSession();
+        setOnlineRoom(null);
+        setMyPlayerId(null);
+        prevMoveCountRef.current = 0;
+        window.history.replaceState({}, '', window.location.pathname || '/');
+        setErrorText(t.hostClosedRoomToast);
+      },
     });
 
     transportRef.current = transport;
@@ -177,7 +196,46 @@ export const App: React.FC = () => {
       transport.dispose();
       transportRef.current = null;
     };
-  }, [transportMode, initialRoomCode, showToast, t.doubleBoxToast, t.extraTurnToast, t.timeoutToast]);
+  }, [
+    transportMode,
+    initialRoomCode,
+    showToast,
+    t.doubleBoxToast,
+    t.extraTurnToast,
+    t.timeoutToast,
+    t.playerLeftToast,
+    t.hostClosedRoomToast,
+  ]);
+
+  // Record finished match into the device's zero-login Guest Account stats (once per match)
+  useEffect(() => {
+    if (onlineRoom?.status === 'finished' && onlineRoom.gameState && myPlayerId) {
+      const key = `online-${onlineRoom.code}-${onlineRoom.roundNumber}`;
+      if (recordedMatchKeyRef.current !== key) {
+        recordedMatchKeyRef.current = key;
+        const gs = onlineRoom.gameState;
+        const draw = gs.winnerIds.length > 1;
+        const won = !draw && gs.winnerIds.includes(myPlayerId);
+        setGuestProfile(
+          recordGuestMatchResult({ won, draw, boxesClosed: gs.scores[myPlayerId] ?? 0 }),
+        );
+      }
+    }
+  }, [onlineRoom, myPlayerId]);
+
+  useEffect(() => {
+    if (localState?.status === 'finished' && localState.players.some((p) => p.isAI)) {
+      const key = `ai-${localState.moveCount}-${localState.scores['human'] ?? 0}`;
+      if (recordedMatchKeyRef.current !== key) {
+        recordedMatchKeyRef.current = key;
+        const draw = localState.winnerIds.length > 1;
+        const won = !draw && localState.winnerIds.includes('human');
+        setGuestProfile(
+          recordGuestMatchResult({ won, draw, boxesClosed: localState.scores['human'] ?? 0 }),
+        );
+      }
+    }
+  }, [localState]);
 
   // Apply a local/AI move
   const commitLocalMove = useCallback(
@@ -266,7 +324,7 @@ export const App: React.FC = () => {
 
   // Online room handlers
   const handleCreateOnlineRoom = async (
-    player: { name: string; initial: string; color: string },
+    player: { guestId: string; name: string; initial: string; color: string },
     settings: RoomSettings,
   ) => {
     if (!transportRef.current || isRoomBusy) return;
@@ -292,7 +350,7 @@ export const App: React.FC = () => {
 
   const handleJoinOnlineRoom = async (
     code: string,
-    player: { name: string; initial: string; color: string },
+    player: { guestId: string; name: string; initial: string; color: string },
   ) => {
     if (!transportRef.current || isRoomBusy) return;
     setErrorText(null);
@@ -317,7 +375,7 @@ export const App: React.FC = () => {
   };
 
   const handleOnlineMove = (move: Move) => {
-    transportRef.current?.makeMove(move);
+    transportRef.current?.makeMove(move, onlineRoom?.gameState?.moveCount);
   };
 
   const handleLeaveOnlineRoom = () => {
@@ -387,11 +445,14 @@ export const App: React.FC = () => {
         <SetupPanel
           lang={lang}
           theme={theme}
+          guestProfile={guestProfile}
           initialRoomCode={initialRoomCode}
           serverConnected={serverConnected}
           isBusy={isRoomBusy}
           transportMode={transportMode}
           errorText={errorText}
+          onUpdateGuest={(patch) => setGuestProfile(updateGuestIdentity(patch))}
+          onClearGuest={() => setGuestProfile(clearGuestFields())}
           onCreateOnlineRoom={handleCreateOnlineRoom}
           onJoinOnlineRoom={handleJoinOnlineRoom}
           onStartLocalOrAI={handleStartLocalOrAI}

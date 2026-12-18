@@ -83,4 +83,40 @@ describe('RoomManager', () => {
     expect(rm.getRoom(room.code)?.status).toBe('playing');
     expect(rm.getRoom(room.code)?.roundNumber).toBe(2);
   });
+
+  it('prevents duplicate guestId seats, auto-disambiguates colliding initials/colors, and blocks conflicting lobby edits', () => {
+    const rm = new RoomManager();
+    const { room, player: p1 } = rm.createRoom('s1', {
+      guestId: 'G-AAA111',
+      name: 'علي',
+      initial: 'ع',
+      color: '#1D4ED8',
+    });
+
+    // Same guestId joining again reconnects instead of creating a duplicate player
+    const dupJoin = rm.joinRoom(room.code, 's1-re', {
+      guestId: 'G-AAA111',
+      name: 'علي',
+      initial: 'ع',
+      color: '#1D4ED8',
+    });
+    expect(dupJoin.ok && dupJoin.reconnected).toBe(true);
+    expect(rm.getRoom(room.code)?.players).toHaveLength(1);
+
+    // Second player picks the EXACT same initial and color -> auto-disambiguated!
+    const join2 = rm.joinRoom(room.code, 's2', {
+      guestId: 'G-BBB222',
+      name: 'عمر',
+      initial: 'ع',
+      color: '#1D4ED8',
+    });
+    expect(join2.ok).toBe(true);
+    if (!join2.ok) return;
+    expect(join2.player.initial).toBe('ع2');
+    expect(join2.player.color).not.toBe('#1D4ED8');
+
+    // Editing lobby profile to collide with player 1's initial or color is rejected
+    expect(rm.updatePlayerProfile(room.code, join2.player.id, { initial: 'ع' }).ok).toBe(false);
+    expect(rm.updatePlayerProfile(room.code, join2.player.id, { color: p1.color }).ok).toBe(false);
+  });
 });
