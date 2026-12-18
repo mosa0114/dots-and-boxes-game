@@ -93,7 +93,7 @@ export const TRANSLATIONS = {
     errRoomFull: 'الغرفة ممتلئة بالفعل',
     errGameStarted: 'المباراة بدأت بالفعل في هذه الغرفة',
     errGeneric: 'حدث خطأ في الاتصال، حاول مرة أخرى',
-    cloudRoomTip: 'الغرفة تبقى نشطة لمدة 30 دقيقة وتعيد الاتصال تلقائياً بعد مشاركة الرابط.',
+    cloudRoomTip: 'الغرفة محفوظة سحابياً على Firebase لمدة ساعتين — يمكنك مشاركة الرابط عبر واتساب وسينضم صديقك فوراً.',
   },
   en: {
     appTitle: 'Dots & Boxes',
@@ -186,6 +186,6 @@ export const TRANSLATIONS = {
     errRoomFull: 'This room is already full',
     errGameStarted: 'Match already started in this room',
     errGeneric: 'Connection error, please try again',
-    cloudRoomTip: 'Room stays active for 30 minutes and auto-reconnects after sharing the invite.',
+    cloudRoomTip: 'Room is safely stored on Firebase for 2 hours — share via WhatsApp and your friend can join instantly.',
   },
 } as const;

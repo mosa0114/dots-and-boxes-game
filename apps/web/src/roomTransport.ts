@@ -1,17 +1,21 @@
 import type { Move } from '@dots/engine';
 import { getSocket, type PublicRoomState, type ReactionEvent, type RoomSettings } from './socket';
-import { CloudRoomController, type JoinAck, type PlayerInput } from './cloudRoom';
+import { FirebaseRoomController, type JoinAck, type PlayerInput } from './firebaseRoom';
 
-export type TransportMode = 'socket' | 'cloud';
+export type TransportMode = 'socket' | 'firebase';
 
 export function detectTransportMode(): TransportMode {
-  if (import.meta.env.VITE_TRANSPORT === 'p2p' || import.meta.env.VITE_TRANSPORT === 'cloud') {
-    return 'cloud';
+  if (
+    import.meta.env.VITE_TRANSPORT === 'firebase' ||
+    import.meta.env.VITE_TRANSPORT === 'cloud' ||
+    import.meta.env.VITE_TRANSPORT === 'p2p'
+  ) {
+    return 'firebase';
   }
   if (typeof window !== 'undefined') {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('transport') === 'cloud' || params.get('transport') === 'p2p') return 'cloud';
-    if (window.location.hostname.endsWith('.github.io')) return 'cloud';
+    if (params.get('transport') === 'firebase') return 'firebase';
+    if (window.location.hostname.endsWith('.github.io')) return 'firebase';
   }
   return 'socket';
 }
@@ -43,8 +47,8 @@ export function createRoomTransport(
   mode: TransportMode,
   handlers: RoomTransportHandlers,
 ): RoomTransport {
-  if (mode === 'cloud') {
-    const cloud = new CloudRoomController({
+  if (mode === 'firebase') {
+    const fb = new FirebaseRoomController({
       onRoomState: handlers.onRoomState,
       onToast: handlers.onToast,
       onReaction: handlers.onReaction,
@@ -52,25 +56,23 @@ export function createRoomTransport(
       onRoomClosed: handlers.onRoomClosed,
     });
 
-    handlers.onConnectionChange(true);
-
     return {
-      mode: 'cloud',
-      createRoom: (player, settings) => cloud.createRoom(player, settings),
-      joinRoom: (code, player, token) => cloud.joinRoom(code, player, token),
-      updateProfile: (patch) => cloud.updateProfile(patch),
-      updateSettings: (patch) => cloud.updateSettings(patch),
-      startGame: () => cloud.startGame(),
-      makeMove: (move, expectedMoveCount) => cloud.makeMove(move, expectedMoveCount),
-      sendReaction: (emoji) => cloud.sendReaction(emoji),
-      requestRematch: () => cloud.requestRematch(),
-      returnToLobby: () => cloud.returnToLobby(),
-      leaveRoom: () => cloud.leaveRoom(),
-      dispose: () => cloud.destroy(),
+      mode: 'firebase',
+      createRoom: (player, settings) => fb.createRoom(player, settings),
+      joinRoom: (code, player, token) => fb.joinRoom(code, player, token),
+      updateProfile: (patch) => fb.updateProfile(patch),
+      updateSettings: (patch) => fb.updateSettings(patch),
+      startGame: () => fb.startGame(),
+      makeMove: (move, expectedMoveCount) => fb.makeMove(move, expectedMoveCount),
+      sendReaction: (emoji) => fb.sendReaction(emoji),
+      requestRematch: () => fb.requestRematch(),
+      returnToLobby: () => fb.returnToLobby(),
+      leaveRoom: () => fb.leaveRoom(),
+      dispose: () => fb.destroy(),
     };
   }
 
-  // Socket.IO transport (Node.js room server)
+  // Socket.IO transport (Node.js local/self-hosted room server)
   const socket = getSocket();
 
   const onConnect = () => handlers.onConnectionChange(true);

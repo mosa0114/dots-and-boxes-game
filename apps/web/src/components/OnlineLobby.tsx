@@ -179,7 +179,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           {inviteUrl}
         </div>
 
-        {transportMode === 'cloud' && (
+        {transportMode === 'firebase' && (
           <p className="text-[11px] opacity-75">{t.cloudRoomTip}</p>
         )}
 

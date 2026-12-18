@@ -11,7 +11,7 @@ import {
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 import type { RoomSettings } from '../socket';
 import type { TransportMode } from '../roomTransport';
-import { normalizeRoomCode } from '../cloudRoom';
+import { normalizeRoomCode } from '../firebaseRoom';
 import type { GuestProfile } from '../guestProfile';
 
 export type SetupMode = 'online' | 'ai' | 'local';
@@ -397,8 +397,8 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                 }`}
               />
               {serverConnected
-                ? transportMode === 'cloud'
-                  ? `${t.connected} (Cloud)`
+                ? transportMode === 'firebase'
+                  ? `${t.connected} (Firebase)`
                   : t.connected
                 : t.connecting}
             </span>

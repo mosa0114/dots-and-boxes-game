@@ -31,7 +31,7 @@
 | :--- | :--- |
 | **📓 هوية الدفتر والقلم** | رسم يدوي طبيعي عبر **Rough.js** مع 3 ثيمات: **دفتر مسطّر بسلك أزرق**، **سبورة سوداء**، و**ورق مربعات هندسي**، وخطوط يدوية عربية وإنجليزية (`Aref Ruqaa` / `Caveat`). |
 | **🌐 غرف خاصة أونلاين (2–4 لاعبين)** | إنشاء غرفة بكود قصير (`4` أحرف) + رابط دعوة مباشر + **رمز QR** للمسح من أي جوال + زر مشاركة واتساب. |
-| **☁️ اتصال سحابي مستقر بدون سيرفر** | يعمل على GitHub Pages عبر **Cloud WSS Relay** مع حفظ حالة الغرفة لمدة 30 دقيقة وإعادة اتصال تلقائي (يعمل عبر 4G/5G وWi-Fi حتى عند التبديل لتطبيق واتساب). |
+| **☁️ اتصال سحابي مستقر عبر Firebase** | يعمل على GitHub Pages عبر **Firebase Realtime Database (منفذ `443`)**؛ تُحفظ الغرفة على خوادم Google لمدة ساعتين وتعمل على أي شبكة `4G/5G/Wi-Fi` حتى لو خرج المضيف لتطبيق واتساب. |
 | **👤 حساب ضيف بدون تسجيل دخول** | ينشئ التطبيق لكل جهاز معرّف حساب فريد تلقائياً (`G-XXXXXX`) يحفظ الاسم والرمز والإحصائيات (الفوز، المباريات، المربعات) بدون كلمة مرور. |
 | **🛡️ منع التضارب والأخطاء** | خانتا الاسم والرمز فارغتان ليمليهما المستخدم بنفسه، مع منع تكرار الرموز أو ألوان الأقلام بين اللاعبين، ودعم إدخال الأرقام العربية (`٠-٩`) أو لصق رابط الدعوة كاملاً في خانة الكود. |
 | **🤖 ذكاء اصطناعي بـ 3 مستويات** | **سهل**، **متوسط تكتيكي**، و**صعب** (خوارزمية Alpha-Beta ومنطق السلاسل Double-Deal) يعمل داخل `Web Worker` للحفاظ على سلاسة اللعب. |
@@ -84,7 +84,7 @@ npm test
 npm start
 ```
 
-> 💡 **ملاحظة:** عند النشر على **GitHub Pages** يعمل التطبيق تلقائياً عبر **Cloud WSS** بدون الحاجة لخادم Node.js، وعند التشغيل محلياً عبر `npm run dev` أو `npm start` يستخدم **Socket.IO** تلقائياً مع كشف عنوان الـ Wi-Fi المحلي (`LAN IP`) لمسح الـ QR من جوال آخر على نفس الشبكة.
+> 💡 **ملاحظة:** عند النشر على **GitHub Pages** يعمل التطبيق تلقائياً عبر **Firebase Realtime Database (Port 443)** بدون الحاجة لخادم Node.js، وعند التشغيل محلياً عبر `npm run dev` أو `npm start` يستخدم **Socket.IO** تلقائياً مع كشف عنوان الـ Wi-Fi المحلي (`LAN IP`) لمسح الـ QR من جوال آخر على نفس الشبكة.
 
 ---
 
@@ -92,6 +92,6 @@ npm start
 
 - **Core:** TypeScript, React 19, Vite 6, Tailwind CSS 4
 - **Hand-Drawn Graphics:** [Rough.js](https://github.com/rough-stuff/rough)
-- **Realtime Multiplayer:** [MQTT.js (Cloud WSS)](https://github.com/mqttjs/MQTT.js) & [Socket.IO](https://github.com/socketio/socket.io)
+- **Realtime Multiplayer:** [Firebase Realtime Database](https://firebase.google.com/products/realtime-database) & [Socket.IO](https://github.com/socketio/socket.io)
 - **QR & UX:** [qrcode.react](https://github.com/zpao/qrcode.react), [Lucide Icons](https://github.com/lucide-icons/lucide), [canvas-confetti](https://github.com/catdad/canvas-confetti)
 - **Testing:** [Vitest](https://github.com/vitest-dev/vitest)

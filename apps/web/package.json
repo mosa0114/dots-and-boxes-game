@@ -10,8 +10,8 @@
   "dependencies": {
     "@dots/engine": "*",
     "canvas-confetti": "^1.9.3",
+    "firebase": "^13.5.1",
     "lucide-react": "^0.482.0",
-    "mqtt": "^5.18.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

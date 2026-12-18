@@ -56,7 +56,7 @@ export const App: React.FC = () => {
 
   const [transportMode] = useState(() => detectTransportMode());
   const [initialRoomCode] = useState(() => readRoomCodeFromUrl());
-  const [serverConnected, setServerConnected] = useState(transportMode === 'cloud');
+  const [serverConnected, setServerConnected] = useState(false);
   const [isRoomBusy, setIsRoomBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 

@@ -36,9 +36,10 @@ jobs:
       - name: Run unit tests
         run: npm test
 
-      - name: Build GitHub Pages web bundle (Cloud WSS mode)
+      - name: Build GitHub Pages web bundle (Firebase Realtime mode)
         env:
-          VITE_TRANSPORT: cloud
+          VITE_TRANSPORT: firebase
+          VITE_FIREBASE_DB_URL: https://dots-and-boxes-2fcf8-default-rtdb.firebaseio.com
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
         run: npm run build --workspace=apps/web
 
