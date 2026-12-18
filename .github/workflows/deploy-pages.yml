@@ -30,16 +30,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Build shared game engine
+        run: npm run build --workspace=packages/engine
+
       - name: Run unit tests
         run: npm test
 
-      - name: Build engine and GitHub Pages web bundle (P2P mode)
+      - name: Build GitHub Pages web bundle (P2P mode)
         env:
           VITE_TRANSPORT: p2p
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
-        run: |
-          npm run build --workspace=packages/engine
-          npm run build --workspace=apps/web
+        run: npm run build --workspace=apps/web
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
