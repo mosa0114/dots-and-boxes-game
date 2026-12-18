@@ -1,36 +1,97 @@
-# لعبة النقاط والمربعات — Dots & Boxes (Notebook PWA + Online Rooms)
+<div align="center">
 
-لعبة الورقة والقلم الكلاسيكية بهوية **الدفتر السلك المسطّر والقلم** (عبر `Rough.js` وخطوط يدوية عربية وإنجليزية)، مع دعم كامل لـ:
-- **غرف خاصة أونلاين (2–4 لاعبين):** إنشاء غرفة بكود قصير (`K7M4`) + رابط دعوة مباشر + رمز **QR** + زر مشاركة واتساب + إعادة اتصال تلقائي (`Reconnect`) + إعادة اللعب الفوري (`Rematch`).
-- **ضد الذكاء الاصطناعي (AI Bot):** 3 مستويات (سهل، متوسط تكتيكي، صعب بخوارزمية Alpha-Beta ومنطق السلاسل Double-Deal) يعمل في `Web Worker`.
-- **لعب محلي (Pass & Play):** 2 إلى 4 لاعبين على نفس الجهاز بدون إنترنت.
-- **خيارات متعددة:** أحجام شبكة (`3×3`, `4×4`, `5×5`, `6×6`)، بداية كلاسيكية أو عشوائية، مؤقت دور سريع (`Blitz`)، 3 ثيمات (دفتر مسطّر، سبورة، ورق مربعات)، وأصوات قلم تفاعلية.
+# ✏️ لعبة النقاط والمربعات — Dots & Boxes
 
-## التشغيل المحلي (التطوير)
+**لعبة الورقة والقلم الكلاسيكية بهوية الدفتر السلك المسطّر، مع غرف خاصة أونلاين، دعوة عبر رمز QR، ذكاء اصطناعي، وتجربة تطبيق جوال (PWA).**
+
+[![العب الآن — Play Live](https://img.shields.io/badge/🎮_العب_الآن-Play_Live-1D4ED8?style=for-the-badge)](https://mosa0114.github.io/dots-and-boxes-game/)
+[![Deploy to GitHub Pages](https://github.com/mosa0114/dots-and-boxes-game/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/mosa0114/dots-and-boxes-game/actions/workflows/deploy-pages.yml)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
+[![PWA Ready](https://img.shields.io/badge/PWA-Installable-15803D?style=flat-square)](https://mosa0114.github.io/dots-and-boxes-game/)
+
+</div>
+
+---
+
+## 🎯 عن اللعبة (About)
+
+**النقاط والمربعات (Dots & Boxes)** هي لعبة الورقة والقلم الكلاسيكية التي ابتكرها عالم الرياضيات الفرنسي *إدوارد لوكاس* في القرن التاسع عشر:
+- يتناوب اللاعبون على رسم **خط واحد** بين نقطتين متجاورتين.
+- من يغلق الضلع الرابع لأي مربع يكتب **رمزه أو حرفه** (مثل `ع` أو `M`) بداخله، يحصل على نقطة، ويأخذ **دوراً إضافياً** فوراً.
+- الفائز في النهاية هو صاحب أكبر عدد من المربعات.
+
+> 🌐 **رابط اللعبة المباشر:** [https://mosa0114.github.io/dots-and-boxes-game/](https://mosa0114.github.io/dots-and-boxes-game/)
+
+---
+
+## ✨ المميزات الرئيسية (Features)
+
+| الميزة | التفاصيل |
+| :--- | :--- |
+| **📓 هوية الدفتر والقلم** | رسم يدوي طبيعي عبر **Rough.js** مع 3 ثيمات: **دفتر مسطّر بسلك أزرق**، **سبورة سوداء**، و**ورق مربعات هندسي**، وخطوط يدوية عربية وإنجليزية (`Aref Ruqaa` / `Caveat`). |
+| **🌐 غرف خاصة أونلاين (2–4 لاعبين)** | إنشاء غرفة بكود قصير (`4` أحرف) + رابط دعوة مباشر + **رمز QR** للمسح من أي جوال + زر مشاركة واتساب. |
+| **☁️ اتصال سحابي مستقر بدون سيرفر** | يعمل على GitHub Pages عبر **Cloud WSS Relay** مع حفظ حالة الغرفة لمدة 30 دقيقة وإعادة اتصال تلقائي (يعمل عبر 4G/5G وWi-Fi حتى عند التبديل لتطبيق واتساب). |
+| **👤 حساب ضيف بدون تسجيل دخول** | ينشئ التطبيق لكل جهاز معرّف حساب فريد تلقائياً (`G-XXXXXX`) يحفظ الاسم والرمز والإحصائيات (الفوز، المباريات، المربعات) بدون كلمة مرور. |
+| **🛡️ منع التضارب والأخطاء** | خانتا الاسم والرمز فارغتان ليمليهما المستخدم بنفسه، مع منع تكرار الرموز أو ألوان الأقلام بين اللاعبين، ودعم إدخال الأرقام العربية (`٠-٩`) أو لصق رابط الدعوة كاملاً في خانة الكود. |
+| **🤖 ذكاء اصطناعي بـ 3 مستويات** | **سهل**، **متوسط تكتيكي**، و**صعب** (خوارزمية Alpha-Beta ومنطق السلاسل Double-Deal) يعمل داخل `Web Worker` للحفاظ على سلاسة اللعب. |
+| **👥 لعب محلي (Pass & Play)** | من 2 إلى 4 لاعبين على نفس الجوال أو التابلت بدون إنترنت. |
+| **⚙️ تخصيص كامل للّعب** | أحجام شبكة متعددة (`3×3`، `4×4`، `5×5`، `6×6`)، بداية كلاسيكية أو عشوائية، مؤقت دور سريع (`Blitz`)، تفاعلات إيموجي، أصوات قلم تفاعلية، ودعم **العربية (RTL)** و**الإنجليزية (LTR)**. |
+| **📱 تطبيق ويب قابل للتثبيت (PWA)** | يمكن تثبيته مباشرة على شاشة الجوال الرئيسية للعب كـ App مستقل. |
+
+---
+
+## 🗂️ هيكل المشروع (Project Structure)
+
+```text
+dots-and-boxes/
+├── packages/
+│   └── engine/          # محرك قواعد اللعبة النقي + خوارزميات الذكاء الاصطناعي + اختبارات Vitest
+├── apps/
+│   ├── web/             # واجهة React + Vite + Tailwind + Rough.js + Cloud WSS + PWA
+│   └── server/          # خادم Node.js + Express + Socket.IO اختياري للتشغيل المحلي أو الذاتي
+└── .github/workflows/
+    └── deploy-pages.yml # بناء واختبار ونشر تلقائي على GitHub Pages
+```
+
+---
+
+## 🚀 التشغيل المحلي (Local Development)
+
+### المتطلبات
+- **Node.js 20+** و **npm 10+**
+
+### التثبيت والتشغيل
 ```bash
-cd dots-and-boxes
+git clone https://github.com/mosa0114/dots-and-boxes-game.git
+cd dots-and-boxes-game
 npm install
 npm run dev
 ```
-- واجهة اللعبة: `http://localhost:5173`
-- خادم الغرف اللحظي (Socket.IO): `http://localhost:3001`
 
-### دعوة جوال آخر على نفس شبكة الـ Wi-Fi
-عند إنشاء غرفة خاصة من الكمبيوتر، ستظهر لك **بطاقة QR** تلقائياً بعنوان الـ IP المحلي لجهازك (`http://192.168.x.x:5173/?room=XXXX`). افتح كاميرا الجوال الآخر وامسح الكود للانضمام واللعب فوراً!
+- **واجهة التطوير (Vite):** `http://localhost:5173`
+- **خادم الغرف المحلي (Socket.IO):** `http://localhost:3001`
 
-## التشغيل والنشر على GitHub Pages (بدون سيرفر!)
-تم تجهيز المشروع بملف [deploy-pages.yml](.github/workflows/deploy-pages.yml) ودعم **Cloud WSS Relay (MQTT over WebSockets)** مع حفظ حالة الغرفة تلقائياً لمدة 30 دقيقة للعمل كتطبيق ويب حي مباشرة على **GitHub Pages**:
-- يعمل بسلاسة عبر جميع شبكات الجوال (`4G/5G/Wi-Fi`) دون مشاكل `NAT`، وتستمر الغرفة نشطة حتى لو غادر المضيف المتصفح مؤقتاً لمشاركة الرابط عبر واتساب!
-- عند التشغيل محلياً أو على خادم Node.js، يستخدم التطبيق تلقائياً **Socket.IO**.
-
-## البناء والتشغيل الإنتاجي (Node.js Server)
+### تشغيل الاختبارات والبناء
 ```bash
+# بناء جميع الحزم (engine + server + web)
 npm run build
+
+# تشغيل اختبارات الوحدات (Vitest)
+npm test
+
+# تشغيل الخادم الإنتاجي محلياً (يخدم الواجهة والغرف معاً)
 npm start
 ```
-سيقوم الخادم في الإنتاج بتقديم الواجهة المبنية (`apps/web/dist`) وغرف `Socket.IO` معاً على منفذ واحد (`PORT=3001` افتراضياً)، مما يجعل نشره على **Railway** أو **Render** أو **Fly.io** عملية من خطوة واحدة.
 
-## الاختبارات
-```bash
-npm test
-```
+> 💡 **ملاحظة:** عند النشر على **GitHub Pages** يعمل التطبيق تلقائياً عبر **Cloud WSS** بدون الحاجة لخادم Node.js، وعند التشغيل محلياً عبر `npm run dev` أو `npm start` يستخدم **Socket.IO** تلقائياً مع كشف عنوان الـ Wi-Fi المحلي (`LAN IP`) لمسح الـ QR من جوال آخر على نفس الشبكة.
+
+---
+
+## 🧰 التقنيات والمصادر المفتوحة (Tech Stack)
+
+- **Core:** TypeScript, React 19, Vite 6, Tailwind CSS 4
+- **Hand-Drawn Graphics:** [Rough.js](https://github.com/rough-stuff/rough)
+- **Realtime Multiplayer:** [MQTT.js (Cloud WSS)](https://github.com/mqttjs/MQTT.js) & [Socket.IO](https://github.com/socketio/socket.io)
+- **QR & UX:** [qrcode.react](https://github.com/zpao/qrcode.react), [Lucide Icons](https://github.com/lucide-icons/lucide), [canvas-confetti](https://github.com/catdad/canvas-confetti)
+- **Testing:** [Vitest](https://github.com/vitest-dev/vitest)
