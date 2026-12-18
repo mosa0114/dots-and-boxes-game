@@ -14,13 +14,14 @@ import {
 import { PEN_COLORS, PRESET_GRIDS } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 import type { PublicRoomState, RoomSettings } from '../socket';
+import type { TransportMode } from '../roomTransport';
 
 interface OnlineLobbyProps {
   room: PublicRoomState;
   myPlayerId: string;
   lang: Lang;
   theme: BoardTheme;
-  transportMode?: 'socket' | 'p2p';
+  transportMode?: TransportMode;
   onUpdateProfile: (patch: { name?: string; initial?: string; color?: string }) => void;
   onUpdateSettings: (patch: Partial<RoomSettings>) => void;
   onStartGame: () => void;
@@ -172,6 +173,10 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
         >
           {inviteUrl}
         </div>
+
+        {transportMode === 'cloud' && (
+          <p className="text-[11px] opacity-75">{t.cloudRoomTip}</p>
+        )}
 
         {lanIp && (
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs opacity-85">

@@ -1,15 +1,17 @@
 import type { Move } from '@dots/engine';
 import { getSocket, type PublicRoomState, type ReactionEvent, type RoomSettings } from './socket';
-import { P2PRoomController, type JoinAck, type PlayerInput } from './p2pRoom';
+import { CloudRoomController, type JoinAck, type PlayerInput } from './cloudRoom';
 
-export type TransportMode = 'socket' | 'p2p';
+export type TransportMode = 'socket' | 'cloud';
 
 export function detectTransportMode(): TransportMode {
-  if (import.meta.env.VITE_TRANSPORT === 'p2p') return 'p2p';
+  if (import.meta.env.VITE_TRANSPORT === 'p2p' || import.meta.env.VITE_TRANSPORT === 'cloud') {
+    return 'cloud';
+  }
   if (typeof window !== 'undefined') {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('transport') === 'p2p') return 'p2p';
-    if (window.location.hostname.endsWith('.github.io')) return 'p2p';
+    if (params.get('transport') === 'cloud' || params.get('transport') === 'p2p') return 'cloud';
+    if (window.location.hostname.endsWith('.github.io')) return 'cloud';
   }
   return 'socket';
 }
@@ -40,29 +42,29 @@ export function createRoomTransport(
   mode: TransportMode,
   handlers: RoomTransportHandlers,
 ): RoomTransport {
-  if (mode === 'p2p') {
-    const p2p = new P2PRoomController({
+  if (mode === 'cloud') {
+    const cloud = new CloudRoomController({
       onRoomState: handlers.onRoomState,
       onToast: handlers.onToast,
       onReaction: handlers.onReaction,
+      onConnectionChange: handlers.onConnectionChange,
     });
 
-    // PeerJS connects on demand when creating/joining a room, so it is ready immediately
     handlers.onConnectionChange(true);
 
     return {
-      mode: 'p2p',
-      createRoom: (player, settings) => p2p.createRoom(player, settings),
-      joinRoom: (code, player, token) => p2p.joinRoom(code, player, token),
-      updateProfile: (patch) => p2p.updateProfile(patch),
-      updateSettings: (patch) => p2p.updateSettings(patch),
-      startGame: () => p2p.startGame(),
-      makeMove: (move) => p2p.makeMove(move),
-      sendReaction: (emoji) => p2p.sendReaction(emoji),
-      requestRematch: () => p2p.requestRematch(),
-      returnToLobby: () => p2p.returnToLobby(),
-      leaveRoom: () => p2p.leaveRoom(),
-      dispose: () => p2p.destroy(),
+      mode: 'cloud',
+      createRoom: (player, settings) => cloud.createRoom(player, settings),
+      joinRoom: (code, player, token) => cloud.joinRoom(code, player, token),
+      updateProfile: (patch) => cloud.updateProfile(patch),
+      updateSettings: (patch) => cloud.updateSettings(patch),
+      startGame: () => cloud.startGame(),
+      makeMove: (move) => cloud.makeMove(move),
+      sendReaction: (emoji) => cloud.sendReaction(emoji),
+      requestRematch: () => cloud.requestRematch(),
+      returnToLobby: () => cloud.returnToLobby(),
+      leaveRoom: () => cloud.leaveRoom(),
+      dispose: () => cloud.destroy(),
     };
   }
 

@@ -10,6 +10,8 @@ import {
 } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 import type { RoomSettings } from '../socket';
+import type { TransportMode } from '../roomTransport';
+import { normalizeRoomCode } from '../cloudRoom';
 
 export type SetupMode = 'online' | 'ai' | 'local';
 
@@ -19,7 +21,7 @@ interface SetupPanelProps {
   initialRoomCode?: string;
   serverConnected: boolean;
   isBusy?: boolean;
-  transportMode?: 'socket' | 'p2p';
+  transportMode?: TransportMode;
   errorText?: string | null;
   onCreateOnlineRoom: (
     player: { name: string; initial: string; color: string },
@@ -102,8 +104,10 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
 
   const handleJoinRoom = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!joinCode.trim()) return;
-    onJoinOnlineRoom(joinCode.trim().toUpperCase(), {
+    const cleaned = normalizeRoomCode(joinCode);
+    if (!cleaned) return;
+    setJoinCode(cleaned);
+    onJoinOnlineRoom(cleaned, {
       name: myName.trim() || t.playerPlaceholder,
       initial: myInitial.trim() || 'M',
       color: myColor === PEN_COLORS[0].hex ? PEN_COLORS[1].hex : myColor,
@@ -266,8 +270,8 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                 }`}
               />
               {serverConnected
-                ? transportMode === 'p2p'
-                  ? `${t.connected} (P2P)`
+                ? transportMode === 'cloud'
+                  ? `${t.connected} (Cloud)`
                   : t.connected
                 : t.connecting}
             </span>
@@ -275,9 +279,12 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           <div className="flex gap-2">
             <input
               type="text"
-              maxLength={6}
               value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+              onChange={(e) => {
+                const raw = e.target.value;
+                // Allow pasting full invite link or typing Arabic/English code
+                setJoinCode(raw.includes('http') || raw.includes('room=') ? normalizeRoomCode(raw) : raw.toUpperCase());
+              }}
               placeholder={t.roomCodePlaceholder}
               className={`flex-1 rounded-lg border px-3 py-2.5 text-center font-mono text-base font-bold tracking-widest uppercase outline-none ${inputCls}`}
             />

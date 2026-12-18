@@ -48,7 +48,7 @@ export const App: React.FC = () => {
 
   const [transportMode] = useState(() => detectTransportMode());
   const [initialRoomCode] = useState(() => readRoomCodeFromUrl());
-  const [serverConnected, setServerConnected] = useState(transportMode === 'p2p');
+  const [serverConnected, setServerConnected] = useState(transportMode === 'cloud');
   const [isRoomBusy, setIsRoomBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -85,6 +85,7 @@ export const App: React.FC = () => {
   const mapServerError = useCallback(
     (code?: string) => {
       if (code === 'ROOM_NOT_FOUND') return t.errRoomNotFound;
+      if (code === 'HOST_BUSY_TIMEOUT') return t.errHostBusy;
       if (code === 'ROOM_FULL') return t.errRoomFull;
       if (code === 'GAME_ALREADY_STARTED') return t.errGameStarted;
       return t.errGeneric;
@@ -110,27 +111,31 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Initialize unified room transport (Socket.IO on Node server OR PeerJS WebRTC P2P on GitHub Pages)
+  // Initialize unified room transport (Socket.IO on Node server OR Cloud WSS on GitHub Pages)
   useEffect(() => {
     let attemptedReconnect = false;
+
+    const tryRestoreSession = () => {
+      if (attemptedReconnect || !transportRef.current) return;
+      attemptedReconnect = true;
+      const saved = loadRoomSession(initialRoomCode || undefined);
+      if (!saved) return;
+      transportRef.current.joinRoom(saved.code, {}, saved.token).then((res) => {
+        if (res?.ok && res.room && res.playerId) {
+          setOnlineRoom(res.room);
+          setMyPlayerId(res.playerId);
+          setClockOffsetMs(res.room.serverNow - Date.now());
+        } else {
+          clearRoomSession();
+        }
+      });
+    };
 
     const transport = createRoomTransport(transportMode, {
       onConnectionChange: (connected) => {
         setServerConnected(connected);
-        if (connected && !attemptedReconnect) {
-          attemptedReconnect = true;
-          const saved = loadRoomSession(initialRoomCode || undefined);
-          if (saved && transportMode === 'socket') {
-            transport.joinRoom(saved.code, {}, saved.token).then((res) => {
-              if (res?.ok && res.room && res.playerId) {
-                setOnlineRoom(res.room);
-                setMyPlayerId(res.playerId);
-                setClockOffsetMs(res.room.serverNow - Date.now());
-              } else {
-                clearRoomSession();
-              }
-            });
-          }
+        if (connected) {
+          queueMicrotask(tryRestoreSession);
         }
       },
       onRoomState: (room) => {
