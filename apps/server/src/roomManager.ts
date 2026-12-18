@@ -31,6 +31,23 @@ export interface RoomSettings {
   maxPlayers: number;
 }
 
+export interface SeriesPlayerStats {
+  wins: number;
+  draws: number;
+  totalBoxes: number;
+  gamesPlayed: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  playerId: string;
+  playerName: string;
+  playerInitial: string;
+  playerColor: string;
+  text: string;
+  ts: number;
+}
+
 export interface Room {
   code: string;
   status: 'lobby' | 'playing' | 'finished';
@@ -39,6 +56,8 @@ export interface Room {
   gameState: GameState | null;
   turnDeadline: number | null;
   roundNumber: number;
+  seriesStats: Record<string, SeriesPlayerStats>;
+  messages: ChatMessage[];
   createdAt: number;
   lastActivity: number;
 }
@@ -62,6 +81,8 @@ export interface PublicRoomState {
   turnDeadline: number | null;
   serverNow: number;
   roundNumber: number;
+  seriesStats: Record<string, SeriesPlayerStats>;
+  messages: ChatMessage[];
 }
 
 export interface PlayerJoinInput {
@@ -185,6 +206,10 @@ export class RoomManager {
       gameState: null,
       turnDeadline: null,
       roundNumber: 0,
+      seriesStats: {
+        [host.id]: { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 },
+      },
+      messages: [],
       createdAt: now,
       lastActivity: now,
     };
@@ -261,6 +286,9 @@ export class RoomManager {
     };
 
     room.players.push(player);
+    if (!room.seriesStats[player.id]) {
+      room.seriesStats[player.id] = { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
+    }
     room.lastActivity = Date.now();
     this.socketToRoom.set(socketId, { code, playerId: player.id });
     return { ok: true, room, player, reconnected: false };
@@ -414,6 +442,7 @@ export class RoomManager {
     if (res.state.status === 'finished') {
       room.status = 'finished';
       room.turnDeadline = null;
+      this.recordRoundIntoSeries(room, res.state);
     } else {
       room.turnDeadline = room.settings.blitzSeconds
         ? Date.now() + room.settings.blitzSeconds * 1000
@@ -556,6 +585,46 @@ export class RoomManager {
     return removed;
   }
 
+  private recordRoundIntoSeries(room: Room, finishedState: GameState): void {
+    const isDraw = finishedState.winnerIds.length > 1;
+    for (const p of finishedState.players) {
+      const prev = room.seriesStats[p.id] ?? { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
+      const won = !isDraw && finishedState.winnerIds.includes(p.id);
+      room.seriesStats[p.id] = {
+        wins: prev.wins + (won ? 1 : 0),
+        draws: prev.draws + (isDraw ? 1 : 0),
+        totalBoxes: prev.totalBoxes + (finishedState.scores[p.id] ?? 0),
+        gamesPlayed: prev.gamesPlayed + 1,
+      };
+    }
+  }
+
+  addChatMessage(
+    code: string,
+    playerId: string,
+    rawText: string,
+  ): { ok: true; room: Room; message: ChatMessage } | { ok: false } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) return { ok: false };
+    const sender = room.players.find((p) => p.id === playerId);
+    if (!sender) return { ok: false };
+    const text = String(rawText ?? '').trim().slice(0, 240);
+    if (!text) return { ok: false };
+
+    const message: ChatMessage = {
+      id: `m_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      playerId: sender.id,
+      playerName: sender.name,
+      playerInitial: sender.initial,
+      playerColor: sender.color,
+      text,
+      ts: Date.now(),
+    };
+    room.messages = [...room.messages.slice(-59), message];
+    room.lastActivity = Date.now();
+    return { ok: true, room, message };
+  }
+
   private syncPlayerConnectionInGameState(room: Room): void {
     if (!room.gameState) return;
     for (const gp of room.gameState.players) {
@@ -584,6 +653,8 @@ export class RoomManager {
       turnDeadline: room.turnDeadline,
       serverNow: Date.now(),
       roundNumber: room.roundNumber,
+      seriesStats: { ...room.seriesStats },
+      messages: [...room.messages],
     };
   }
 }

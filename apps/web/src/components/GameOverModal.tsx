@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import confetti from 'canvas-confetti';
-import { Trophy, RotateCcw, Home, Users } from 'lucide-react';
+import { Trophy, RotateCcw, Home, Users, Award } from 'lucide-react';
 import type { GameState } from '@dots/engine';
+import type { SeriesPlayerStats } from '../socket';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 
 interface GameOverModalProps {
@@ -10,6 +11,8 @@ interface GameOverModalProps {
   lang: Lang;
   isOnline?: boolean;
   isHost?: boolean;
+  roundNumber?: number;
+  seriesStats?: Record<string, SeriesPlayerStats>;
   rematchReadyCount?: number;
   connectedCount?: number;
   hasRequestedRematch?: boolean;
@@ -24,6 +27,8 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   lang,
   isOnline,
   isHost,
+  roundNumber = 1,
+  seriesStats,
   rematchReadyCount = 0,
   connectedCount = 0,
   hasRequestedRematch = false,
@@ -40,6 +45,20 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   );
   const winner = sortedPlayers[0];
 
+  const hasSeries = Boolean(
+    seriesStats && Object.values(seriesStats).some((s) => s.gamesPlayed >= 1),
+  );
+  const sortedSeries = hasSeries
+    ? [...state.players].sort((a, b) => {
+        const sb = seriesStats?.[b.id];
+        const sa = seriesStats?.[a.id];
+        if ((sb?.totalBoxes ?? 0) !== (sa?.totalBoxes ?? 0)) {
+          return (sb?.totalBoxes ?? 0) - (sa?.totalBoxes ?? 0);
+        }
+        return (sb?.wins ?? 0) - (sa?.wins ?? 0);
+      })
+    : [];
+
   useEffect(() => {
     confetti({
       particleCount: 75,
@@ -51,7 +70,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]">
       <div
-        className={`w-full max-w-md rounded-2xl border p-6 shadow-2xl ${
+        className={`w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border p-6 shadow-2xl ${
           isChalk
             ? 'border-amber-200/30 bg-[#1c3129] text-white'
             : 'border-slate-300 bg-[#fcfdfd] text-slate-900'
@@ -79,15 +98,17 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           )}
         </div>
 
-        {/* Final Scorecard */}
-        <div className="mt-5 space-y-2">
-          <div className="text-xs font-bold opacity-70">{t.finalScores}</div>
+        {/* Current Match Scorecard */}
+        <div className="mt-4 space-y-2">
+          <div className="text-xs font-bold opacity-70">
+            {t.finalScores} ({t.roundLabel} #{roundNumber})
+          </div>
           {sortedPlayers.map((p) => {
             const isWin = state.winnerIds.includes(p.id);
             return (
               <div
                 key={p.id}
-                className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 ${
+                className={`flex items-center justify-between rounded-xl border px-3.5 py-2 ${
                   isWin
                     ? isChalk
                       ? 'border-amber-300/60 bg-white/10'
@@ -114,8 +135,52 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           })}
         </div>
 
+        {/* Cumulative Continuous Series Standings */}
+        {hasSeries && seriesStats && (
+          <div
+            className={`mt-4 rounded-xl border p-3 space-y-1.5 ${
+              isChalk
+                ? 'border-amber-300/30 bg-amber-300/10'
+                : 'border-amber-300/80 bg-amber-50/70'
+            }`}
+          >
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-700 dark:text-amber-200">
+              <Award className="h-4 w-4" />
+              <span>{t.seriesTitle}</span>
+            </div>
+            {sortedSeries.map((p, idx) => {
+              const st = seriesStats[p.id] ?? { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
+              return (
+                <div
+                  key={`series-${p.id}`}
+                  className="flex items-center justify-between text-xs font-bold"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="opacity-65">#{idx + 1}</span>
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: p.color }}
+                    />
+                    <span>
+                      {p.name} ({p.initial})
+                    </span>
+                  </div>
+                  <div className="tabular-nums">
+                    <span className="font-extrabold">
+                      {st.totalBoxes} {t.boxesCount}
+                    </span>{' '}
+                    <span className="opacity-75">
+                      • {st.wins} {t.seriesWinsShort}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {/* Actions */}
-        <div className="mt-6 flex flex-col gap-2">
+        <div className="mt-5 flex flex-col gap-2">
           <button
             type="button"
             disabled={isOnline && hasRequestedRematch}

@@ -119,4 +119,41 @@ describe('RoomManager', () => {
     expect(rm.updatePlayerProfile(room.code, join2.player.id, { initial: 'ع' }).ok).toBe(false);
     expect(rm.updatePlayerProfile(room.code, join2.player.id, { color: p1.color }).ok).toBe(false);
   });
+
+  it('accumulates cumulative seriesStats across continuous rounds and stores chat messages', () => {
+    const rm = new RoomManager();
+    const { room, player: p1 } = rm.createRoom(
+      's1',
+      { name: 'موسى', initial: 'م' },
+      { boxRows: 2, boxCols: 2 },
+    );
+    const join = rm.joinRoom(room.code, 's2', { name: 'علي', initial: 'ع' });
+    if (!join.ok) throw new Error('join failed');
+    const p2 = join.player;
+
+    // Chat message
+    const chatRes = rm.addChatMessage(room.code, p1.id, 'هلا باللعبة!');
+    expect(chatRes.ok).toBe(true);
+    expect(rm.getRoom(room.code)?.messages).toHaveLength(1);
+
+    // Play 2 consecutive 2x2 matches (4 boxes per match = 8 cumulative boxes total)
+    rm.startGame(room.code, p1.id);
+    for (let i = 0; i < 16; i++) {
+      if (rm.getRoom(room.code)?.status === 'finished') break;
+      rm.applyBlitzTimeout(room.code);
+    }
+    rm.requestRematch(room.code, p1.id);
+    rm.requestRematch(room.code, p2.id);
+    for (let i = 0; i < 16; i++) {
+      if (rm.getRoom(room.code)?.status === 'finished') break;
+      rm.applyBlitzTimeout(room.code);
+    }
+
+    const stats = rm.getRoom(room.code)!.seriesStats;
+    const totalBoxesAcrossBothRounds =
+      (stats[p1.id]?.totalBoxes ?? 0) + (stats[p2.id]?.totalBoxes ?? 0);
+    expect(totalBoxesAcrossBothRounds).toBe(8);
+    expect(stats[p1.id].gamesPlayed).toBe(2);
+    expect(stats[p2.id].gamesPlayed).toBe(2);
+  });
 });

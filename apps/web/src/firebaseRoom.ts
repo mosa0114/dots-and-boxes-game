@@ -3,7 +3,9 @@ import {
   getDatabase,
   ref,
   get,
+  push,
   onValue,
+  onChildAdded,
   onDisconnect,
   runTransaction,
   set,
@@ -21,7 +23,19 @@ import {
   type Move,
   type PlayerInfo,
 } from '@dots/engine';
-import type { PublicRoomState, ReactionEvent, RoomSettings } from './socket';
+import type {
+  ChatMessage,
+  PublicRoomState,
+  ReactionEvent,
+  RoomSettings,
+  SeriesPlayerStats,
+} from './socket';
+
+export interface VoiceSignalPayload {
+  from: string;
+  to: string;
+  signal: Record<string, unknown>;
+}
 
 export interface PlayerInput {
   guestId?: string;
@@ -56,6 +70,9 @@ interface StoredFirebaseRoom {
   settings: RoomSettings;
   players: StoredRoomPlayer[];
   presence?: Record<string, boolean>;
+  voiceActive?: Record<string, boolean>;
+  seriesStats?: Record<string, SeriesPlayerStats> | null;
+  chat?: Record<string, ChatMessage>;
   gameStateJson: string | null;
   turnDeadline: number | null;
   roundNumber: number;
@@ -151,6 +168,25 @@ function toPlayersArray(raw: StoredRoomPlayer[] | Record<string, StoredRoomPlaye
   return Object.values(raw).filter(Boolean);
 }
 
+function accumulateSeriesStats(
+  existing: Record<string, SeriesPlayerStats> | null | undefined,
+  finishedState: GameState,
+): Record<string, SeriesPlayerStats> {
+  const next: Record<string, SeriesPlayerStats> = { ...(existing ?? {}) };
+  const isDraw = finishedState.winnerIds.length > 1;
+  for (const p of finishedState.players) {
+    const prev = next[p.id] ?? { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
+    const won = !isDraw && finishedState.winnerIds.includes(p.id);
+    next[p.id] = {
+      wins: prev.wins + (won ? 1 : 0),
+      draws: prev.draws + (isDraw ? 1 : 0),
+      totalBoxes: prev.totalBoxes + (finishedState.scores[p.id] ?? 0),
+      gamesPlayed: prev.gamesPlayed + 1,
+    };
+  }
+  return next;
+}
+
 function serializePublicRoom(raw: StoredFirebaseRoom): PublicRoomState {
   const playersArr = toPlayersArray(raw.players);
   const presence = raw.presence ?? {};
@@ -165,6 +201,13 @@ function serializePublicRoom(raw: StoredFirebaseRoom): PublicRoomState {
       gameState = null;
     }
   }
+
+  const messages: ChatMessage[] = raw.chat
+    ? Object.values(raw.chat)
+        .filter((m): m is ChatMessage => Boolean(m && m.text))
+        .sort((a, b) => a.ts - b.ts)
+        .slice(-60)
+    : [];
 
   return {
     code: raw.code,
@@ -183,6 +226,8 @@ function serializePublicRoom(raw: StoredFirebaseRoom): PublicRoomState {
     turnDeadline: raw.turnDeadline ?? null,
     serverNow: Date.now(),
     roundNumber: raw.roundNumber ?? 0,
+    seriesStats: { ...(raw.seriesStats ?? {}) },
+    messages,
   };
 }
 
@@ -231,6 +276,8 @@ export interface FirebaseRoomCallbacks {
   onReaction: (event: ReactionEvent) => void;
   onConnectionChange: (connected: boolean) => void;
   onRoomClosed?: () => void;
+  onVoiceSignal?: (payload: VoiceSignalPayload) => void;
+  onVoicePeersChange?: (activePeerIds: string[]) => void;
 }
 
 export class FirebaseRoomController {
@@ -238,17 +285,29 @@ export class FirebaseRoomController {
   private activeCode: string | null = null;
   private myPlayerId: string | null = null;
   private myToken: string | null = null;
+  private myProfileCache: { name: string; initial: string; color: string } | null = null;
   private isHostRole = false;
   private unsubRoom: Unsubscribe | null = null;
+  private unsubVoiceSignals: Unsubscribe | null = null;
   private unsubConnected: Unsubscribe | null = null;
   private blitzTimer: number | null = null;
   private lastReactionId: string | null = null;
   private lastToastId: string | null = null;
   private callbacks: FirebaseRoomCallbacks;
+  private boundVisHandler: () => void;
 
   constructor(callbacks: FirebaseRoomCallbacks) {
     this.callbacks = callbacks;
     this.db = getFirebaseDb();
+
+    this.boundVisHandler = () => {
+      if (document.visibilityState === 'visible' && this.activeCode && this.myPlayerId) {
+        this.registerPresence(this.activeCode, this.myPlayerId);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.boundVisHandler);
+    }
 
     // Monitor Firebase WebSocket connection state (.info/connected)
     const connRef = ref(this.db, '.info/connected');
@@ -309,16 +368,19 @@ export class FirebaseRoomController {
         if (!res.ok) return current;
 
         const now = Date.now();
+        const finished = res.state.status === 'finished';
         return {
           ...current,
           gameStateJson: JSON.stringify(res.state),
-          status: res.state.status === 'finished' ? 'finished' : 'playing',
-          turnDeadline:
-            res.state.status === 'finished'
-              ? null
-              : current.settings.blitzSeconds
-                ? now + current.settings.blitzSeconds * 1000
-                : null,
+          status: finished ? 'finished' : 'playing',
+          seriesStats: finished
+            ? accumulateSeriesStats(current.seriesStats, res.state)
+            : (current.seriesStats ?? null),
+          turnDeadline: finished
+            ? null
+            : current.settings.blitzSeconds
+              ? now + current.settings.blitzSeconds * 1000
+              : null,
           lastToast: { id: `to_${now}_${randomHex(3)}`, type: 'timeout', ts: now },
           updatedAt: now,
         };
@@ -326,16 +388,33 @@ export class FirebaseRoomController {
     }, delay);
   }
 
-  private subscribeToRoom(code: string, playerId: string, token: string, isHost: boolean) {
+  private subscribeToRoom(
+    code: string,
+    playerId: string,
+    token: string,
+    isHost: boolean,
+    initialProfile?: { name: string; initial: string; color: string },
+  ) {
     this.detachRoomListener();
     this.activeCode = code;
     this.myPlayerId = playerId;
     this.myToken = token;
     this.isHostRole = isHost;
+    this.myProfileCache = initialProfile ?? null;
     this.lastReactionId = null;
     this.lastToastId = null;
 
     this.registerPresence(code, playerId);
+
+    // Subscribe to targeted WebRTC voice signaling inbox for this player
+    const inboxRef = ref(this.db, `rooms/${code.toUpperCase()}/voiceSignals/${playerId}`);
+    this.unsubVoiceSignals = onChildAdded(inboxRef, (snap) => {
+      const payload = snap.val() as VoiceSignalPayload | null;
+      remove(snap.ref).catch(() => {});
+      if (payload && payload.from && payload.from !== playerId) {
+        this.callbacks.onVoiceSignal?.(payload);
+      }
+    });
 
     this.unsubRoom = onValue(this.roomRef(code), (snap) => {
       const val = snap.val() as StoredFirebaseRoom | null;
@@ -351,7 +430,13 @@ export class FirebaseRoomController {
       const me = playersArr.find((p) => p.id === this.myPlayerId);
       if (me) {
         this.isHostRole = me.isHost;
+        this.myProfileCache = { name: me.name, initial: me.initial, color: me.color };
       }
+
+      // Report active voice chat peers
+      const voiceMap = val.voiceActive ?? {};
+      const activeVoiceIds = Object.keys(voiceMap).filter((id) => Boolean(voiceMap[id]));
+      this.callbacks.onVoicePeersChange?.(activeVoiceIds);
 
       // Emit new quick reaction if fresh (< 8s)
       if (
@@ -384,6 +469,13 @@ export class FirebaseRoomController {
 
   private detachRoomListener() {
     this.clearBlitzTimer();
+    if (this.activeCode && this.myPlayerId) {
+      remove(ref(this.db, `rooms/${this.activeCode.toUpperCase()}/voiceActive/${this.myPlayerId}`)).catch(() => {});
+    }
+    if (this.unsubVoiceSignals) {
+      this.unsubVoiceSignals();
+      this.unsubVoiceSignals = null;
+    }
     if (this.unsubRoom) {
       this.unsubRoom();
       this.unsubRoom = null;
@@ -391,6 +483,7 @@ export class FirebaseRoomController {
     this.activeCode = null;
     this.myPlayerId = null;
     this.myToken = null;
+    this.myProfileCache = null;
     this.isHostRole = false;
   }
 
@@ -406,7 +499,7 @@ export class FirebaseRoomController {
 
       const hostPlayer: StoredRoomPlayer = {
         id: `p_${randomHex(5)}`,
-        guestId: playerInput.guestId,
+        guestId: playerInput.guestId ?? '',
         token: randomHex(12),
         name,
         initial,
@@ -434,6 +527,7 @@ export class FirebaseRoomController {
         settings,
         players: [hostPlayer],
         presence: { [hostPlayer.id]: true },
+        seriesStats: {},
         gameStateJson: null,
         turnDeadline: null,
         roundNumber: 0,
@@ -465,7 +559,11 @@ export class FirebaseRoomController {
         if (!tx.committed) continue;
 
         const committedRoom = tx.snapshot.val() as StoredFirebaseRoom;
-        this.subscribeToRoom(code, hostPlayer.id, hostPlayer.token, true);
+        this.subscribeToRoom(code, hostPlayer.id, hostPlayer.token, true, {
+          name: hostPlayer.name,
+          initial: hostPlayer.initial,
+          color: hostPlayer.color,
+        });
         return {
           ok: true,
           code,
@@ -562,7 +660,7 @@ export class FirebaseRoomController {
 
         const newPlayer: StoredRoomPlayer = {
           id: `p_${randomHex(5)}`,
-          guestId: playerInput.guestId,
+          guestId: playerInput.guestId ?? '',
           token: randomHex(12),
           name,
           initial,
@@ -588,7 +686,11 @@ export class FirebaseRoomController {
 
       const finalPlayer = assignedPlayer as StoredRoomPlayer;
       const committedRoom = tx.snapshot.val() as StoredFirebaseRoom;
-      this.subscribeToRoom(code, finalPlayer.id, finalPlayer.token, finalPlayer.isHost);
+      this.subscribeToRoom(code, finalPlayer.id, finalPlayer.token, finalPlayer.isHost, {
+        name: finalPlayer.name,
+        initial: finalPlayer.initial,
+        color: finalPlayer.color,
+      });
 
       return {
         ok: true,
@@ -705,19 +807,63 @@ export class FirebaseRoomController {
       if (!res.ok) return current;
 
       const now = Date.now();
+      const finished = res.state.status === 'finished';
       return {
         ...current,
         gameStateJson: JSON.stringify(res.state),
-        status: res.state.status === 'finished' ? 'finished' : 'playing',
-        turnDeadline:
-          res.state.status === 'finished'
-            ? null
-            : current.settings.blitzSeconds
-              ? now + current.settings.blitzSeconds * 1000
-              : null,
+        status: finished ? 'finished' : 'playing',
+        seriesStats: finished
+          ? accumulateSeriesStats(current.seriesStats, res.state)
+          : (current.seriesStats ?? null),
+        turnDeadline: finished
+          ? null
+          : current.settings.blitzSeconds
+            ? now + current.settings.blitzSeconds * 1000
+            : null,
         updatedAt: now,
       };
     }).catch(() => {});
+  }
+
+  sendChat(rawText: string) {
+    if (!this.activeCode || !this.myPlayerId || !this.myProfileCache) return;
+    const text = String(rawText ?? '').trim().slice(0, 240);
+    if (!text) return;
+    const now = Date.now();
+    const chatRef = ref(this.db, `rooms/${this.activeCode.toUpperCase()}/chat`);
+    const msg: ChatMessage = {
+      id: `m_${now}_${randomHex(3)}`,
+      playerId: this.myPlayerId,
+      playerName: this.myProfileCache.name,
+      playerInitial: this.myProfileCache.initial,
+      playerColor: this.myProfileCache.color,
+      text,
+      ts: now,
+    };
+    push(chatRef, msg).catch(() => {});
+  }
+
+  setVoiceActive(active: boolean) {
+    if (!this.activeCode || !this.myPlayerId) return;
+    const vRef = ref(this.db, `rooms/${this.activeCode.toUpperCase()}/voiceActive/${this.myPlayerId}`);
+    if (active) {
+      onDisconnect(vRef)
+        .remove()
+        .catch(() => {});
+      set(vRef, true).catch(() => {});
+    } else {
+      remove(vRef).catch(() => {});
+    }
+  }
+
+  sendVoiceSignal(to: string, signal: Record<string, unknown>) {
+    if (!this.activeCode || !this.myPlayerId || !to) return;
+    const targetInbox = ref(this.db, `rooms/${this.activeCode.toUpperCase()}/voiceSignals/${to}`);
+    push(targetInbox, {
+      from: this.myPlayerId,
+      to,
+      signal,
+    } satisfies VoiceSignalPayload).catch(() => {});
   }
 
   sendReaction(emoji: string) {
@@ -829,6 +975,9 @@ export class FirebaseRoomController {
 
   destroy() {
     this.detachRoomListener();
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.boundVisHandler);
+    }
     if (this.unsubConnected) {
       this.unsubConnected();
       this.unsubConnected = null;

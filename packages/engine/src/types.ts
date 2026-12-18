@@ -71,12 +71,14 @@ export type MoveResult =
     };
 
 export const PEN_COLORS = [
-  { id: 'blue', hex: '#1D4ED8', nameAr: 'أزرق جاف', nameEn: 'Ballpoint Blue' },
-  { id: 'red', hex: '#DC2626', nameAr: 'أحمر', nameEn: 'Crimson Ink' },
-  { id: 'green', hex: '#15803D', nameAr: 'أخضر', nameEn: 'Forest Pen' },
-  { id: 'purple', hex: '#7C3AED', nameAr: 'بنفسجي', nameEn: 'Violet Gel' },
-  { id: 'amber', hex: '#B45309', nameAr: 'برتقالي داكن', nameEn: 'Amber Ink' },
-  { id: 'ink', hex: '#0F172A', nameAr: 'أسود حبر', nameEn: 'Black Ink' },
+  { id: 'blue', hex: '#1D4ED8', nameAr: 'أزرق ملكي', nameEn: 'Royal Blue' },
+  { id: 'red', hex: '#DC2626', nameAr: 'أحمر ياقوتي', nameEn: 'Ruby Red' },
+  { id: 'emerald', hex: '#059669', nameAr: 'أخضر زمردي', nameEn: 'Emerald Ink' },
+  { id: 'violet', hex: '#7C3AED', nameAr: 'بنفسجي', nameEn: 'Deep Violet' },
+  { id: 'orange', hex: '#EA580C', nameAr: 'برتقالي', nameEn: 'Burnt Orange' },
+  { id: 'teal', hex: '#0D9488', nameAr: 'تركواز', nameEn: 'Teal Pen' },
+  { id: 'magenta', hex: '#DB2777', nameAr: 'وردي غامق', nameEn: 'Magenta Gel' },
+  { id: 'ink', hex: '#1E293B', nameAr: 'أسود حبر', nameEn: 'Charcoal Ink' },
 ] as const;
 
 export const PRESET_GRIDS = [

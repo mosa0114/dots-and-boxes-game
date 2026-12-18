@@ -19,6 +19,23 @@ export interface RoomSettings {
   maxPlayers: number;
 }
 
+export interface SeriesPlayerStats {
+  wins: number;
+  draws: number;
+  totalBoxes: number;
+  gamesPlayed: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  playerId: string;
+  playerName: string;
+  playerInitial: string;
+  playerColor: string;
+  text: string;
+  ts: number;
+}
+
 export interface PublicRoomState {
   code: string;
   status: 'lobby' | 'playing' | 'finished';
@@ -28,6 +45,8 @@ export interface PublicRoomState {
   turnDeadline: number | null;
   serverNow: number;
   roundNumber: number;
+  seriesStats: Record<string, SeriesPlayerStats>;
+  messages: ChatMessage[];
 }
 
 export interface ReactionEvent {

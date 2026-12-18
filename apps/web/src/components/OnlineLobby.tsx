@@ -8,7 +8,6 @@ import {
   Play,
   LogOut,
   Crown,
-  WifiOff,
   Smartphone,
 } from 'lucide-react';
 import { PEN_COLORS, PRESET_GRIDS } from '@dots/engine';
@@ -253,11 +252,28 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                           </span>
                         )}
                       </div>
-                      {!p.connected && (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-rose-500">
-                          <WifiOff className="h-3 w-3" /> {t.offlineBadge}
+                      <div className="mt-0.5 flex items-center gap-2 text-[11px] font-semibold">
+                        <span
+                          className={`inline-flex items-center gap-1 ${
+                            p.connected
+                              ? 'text-emerald-600 dark:text-emerald-300'
+                              : 'text-rose-500'
+                          }`}
+                        >
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              p.connected ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
+                            }`}
+                          />
+                          {p.connected ? t.onlineBadge : t.offlineBadge}
                         </span>
-                      )}
+                        {room.seriesStats?.[p.id]?.gamesPlayed ? (
+                          <span className="opacity-75">
+                            • {room.seriesStats[p.id].totalBoxes} {t.boxesCount} ({room.seriesStats[p.id].wins}{' '}
+                            {t.seriesWinsShort})
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
                 </div>

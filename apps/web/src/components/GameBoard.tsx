@@ -13,13 +13,18 @@ interface GameBoardProps {
   onMove: (move: Move) => void;
 }
 
-// Convert dark ink colors to bright chalk equivalents on chalkboard theme
+// Convert dark ink colors to vibrant chalk pastels on chalkboard theme
 const CHALK_MAP: Record<string, string> = {
-  '#1D4ED8': '#7DD3FC',
-  '#DC2626': '#FDA4AF',
-  '#15803D': '#86EFAC',
-  '#7C3AED': '#D8B4FE',
-  '#B45309': '#FDE047',
+  '#1D4ED8': '#60A5FA',
+  '#DC2626': '#FB7185',
+  '#059669': '#34D399',
+  '#15803D': '#4ADE80',
+  '#7C3AED': '#C084FC',
+  '#EA580C': '#FB923C',
+  '#B45309': '#FACC15',
+  '#0D9488': '#2DD4BF',
+  '#DB2777': '#F472B6',
+  '#1E293B': '#F8FAFC',
   '#0F172A': '#F8FAFC',
 };
 
@@ -101,17 +106,18 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         const y = pad + r * spacing + 6;
         const size = spacing - 12;
 
+        const isFreshBox = cell.closedAtMove === state.moveCount;
         const rect = rc.rectangle(x, y, size, size, {
           fill: ink,
-          fillStyle: 'hachure',
-          fillWeight: 0.7,
-          hachureGap: 10,
+          fillStyle: isFreshBox ? 'cross-hatch' : 'hachure',
+          fillWeight: isFreshBox ? 0.95 : 0.72,
+          hachureGap: isFreshBox ? 8 : 10,
           hachureAngle: (r + c) % 2 === 0 ? -42 : 42,
           stroke: 'none',
           roughness: 0.9,
           seed: 900 + r * 31 + c * 17,
         });
-        rect.setAttribute('opacity', isChalk ? '0.2' : '0.13');
+        rect.setAttribute('opacity', isFreshBox ? (isChalk ? '0.30' : '0.22') : isChalk ? '0.20' : '0.14');
         layer.appendChild(rect);
       }
     }
@@ -235,10 +241,21 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   };
 
   const previewMove = pendingMove ?? hoveredMove;
+  const totalBoxes = boxRows * boxCols;
+  const claimedBoxes = Object.values(state.scores).reduce((sum, n) => sum + n, 0);
+  const remainingBoxes = Math.max(0, totalBoxes - claimedBoxes);
 
   return (
     <div className="flex flex-col items-center w-full">
-      <div className="relative w-full max-w-[540px] flex items-center justify-center">
+      <div
+        className={`relative w-full max-w-[540px] flex items-center justify-center rounded-2xl border-2 p-1 transition-colors duration-200 ${
+          theme === 'chalkboard' ? 'bg-black/15' : 'bg-white/35'
+        }`}
+        style={{
+          borderColor:
+            state.status === 'playing' ? `${currentInk}55` : 'transparent',
+        }}
+      >
         <svg
           ref={svgRef}
           viewBox={`0 0 ${width} ${height}`}
@@ -409,6 +426,13 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             </g>
           )}
         </svg>
+      </div>
+
+      {/* Remaining boxes progress pill */}
+      <div className="mt-2 flex items-center gap-2 text-[11px] font-bold opacity-75">
+        <span>
+          {t.boxesLeftLabel}: {remainingBoxes} / {totalBoxes}
+        </span>
       </div>
 
       {/* Confirm button when Tap-to-Confirm mode is active and an edge is previewed */}

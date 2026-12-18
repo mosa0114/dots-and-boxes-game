@@ -213,6 +213,23 @@ io.on('connection', (socket) => {
     });
   });
 
+  socket.on('room:chat', (payload: { text: string }) => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding || !payload?.text) return;
+    const res = roomManager.addChatMessage(binding.code, binding.playerId, payload.text);
+    if (res.ok) broadcastRoom(binding.code);
+  });
+
+  socket.on('room:voice-signal', (payload: { to: string; signal: unknown }) => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding || !payload?.to) return;
+    io.to(binding.code).emit('room:voice-signal', {
+      from: binding.playerId,
+      to: payload.to,
+      signal: payload.signal,
+    });
+  });
+
   socket.on('room:rematch', () => {
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding) return;
