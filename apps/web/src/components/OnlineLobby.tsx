@@ -20,6 +20,7 @@ interface OnlineLobbyProps {
   myPlayerId: string;
   lang: Lang;
   theme: BoardTheme;
+  transportMode?: 'socket' | 'p2p';
   onUpdateProfile: (patch: { name?: string; initial?: string; color?: string }) => void;
   onUpdateSettings: (patch: Partial<RoomSettings>) => void;
   onStartGame: () => void;
@@ -31,6 +32,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   myPlayerId,
   lang,
   theme,
+  transportMode = 'socket',
   onUpdateProfile,
   onUpdateSettings,
   onStartGame,
@@ -56,28 +58,30 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
     }
   }, [me?.name, me?.initial]);
 
-  // If opened on localhost, fetch LAN IP so a second phone on Wi-Fi can scan the QR code!
+  // If opened on localhost (with Node server), fetch LAN IP so a second phone on Wi-Fi can scan the QR code!
   useEffect(() => {
+    if (transportMode !== 'socket') return;
     const host = window.location.hostname;
     if (host === 'localhost' || host === '127.0.0.1') {
       fetch('/api/network-info')
-        .then((r) => r.json())
-        .then((data: { lanIps?: string[] }) => {
-          if (data.lanIps && data.lanIps.length > 0) {
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { lanIps?: string[] } | null) => {
+          if (data?.lanIps && data.lanIps.length > 0) {
             setLanIp(data.lanIps[0]);
             setUseLanUrl(true);
           }
         })
         .catch(() => {});
     }
-  }, []);
+  }, [transportMode]);
 
   const baseOrigin =
     useLanUrl && lanIp
       ? `${window.location.protocol}//${lanIp}${window.location.port ? `:${window.location.port}` : ''}`
       : window.location.origin;
 
-  const inviteUrl = `${baseOrigin}/?room=${room.code}`;
+  const basePath = window.location.pathname || '/';
+  const inviteUrl = `${baseOrigin}${basePath}?room=${room.code}`;
 
   const handleCopy = async () => {
     try {

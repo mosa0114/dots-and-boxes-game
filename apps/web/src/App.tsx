@@ -12,13 +12,17 @@ import {
 import { TRANSLATIONS, type BoardTheme, type Lang } from './i18n';
 import {
   clearRoomSession,
-  getSocket,
   loadRoomSession,
   saveRoomSession,
   type PublicRoomState,
   type ReactionEvent,
   type RoomSettings,
 } from './socket';
+import {
+  createRoomTransport,
+  detectTransportMode,
+  type RoomTransport,
+} from './roomTransport';
 import { playBoxClosed, playPenStroke, playWinFanfare, setSoundMuted } from './sound';
 import { NotebookShell } from './components/NotebookShell';
 import { SetupPanel } from './components/SetupPanel';
@@ -42,8 +46,10 @@ export const App: React.FC = () => {
   const [theme, setTheme] = useState<BoardTheme>('notebook');
   const [muted, setMuted] = useState(false);
 
+  const [transportMode] = useState(() => detectTransportMode());
   const [initialRoomCode] = useState(() => readRoomCodeFromUrl());
-  const [serverConnected, setServerConnected] = useState(false);
+  const [serverConnected, setServerConnected] = useState(transportMode === 'p2p');
+  const [isRoomBusy, setIsRoomBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   // Offline (Local / AI) game state
@@ -62,6 +68,7 @@ export const App: React.FC = () => {
   const [confirmTapMode, setConfirmTapMode] = useState(false);
   const [toastText, setToastText] = useState<string | null>(null);
 
+  const transportRef = useRef<RoomTransport | null>(null);
   const aiWorkerRef = useRef<Worker | null>(null);
   const aiReqIdRef = useRef(0);
   const prevMoveCountRef = useRef(0);
@@ -103,83 +110,69 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Initialize Socket.IO listeners + auto-reconnect to active room if token saved
+  // Initialize unified room transport (Socket.IO on Node server OR PeerJS WebRTC P2P on GitHub Pages)
   useEffect(() => {
-    const socket = getSocket();
+    let attemptedReconnect = false;
 
-    const onConnect = () => {
-      setServerConnected(true);
-      const saved = loadRoomSession(initialRoomCode || undefined);
-      if (saved) {
-        socket.emit(
-          'room:join',
-          { code: saved.code, token: saved.token },
-          (res: { ok?: boolean; room?: PublicRoomState; playerId?: string; token?: string }) => {
-            if (res?.ok && res.room && res.playerId) {
-              setOnlineRoom(res.room);
-              setMyPlayerId(res.playerId);
-              setClockOffsetMs(res.room.serverNow - Date.now());
-            } else {
-              clearRoomSession();
-            }
-          },
-        );
-      }
-    };
-
-    const onDisconnect = () => setServerConnected(false);
-
-    const onRoomState = (room: PublicRoomState) => {
-      setOnlineRoom(room);
-      setClockOffsetMs(room.serverNow - Date.now());
-      if (room.gameState) {
-        const mc = room.gameState.moveCount;
-        if (mc > prevMoveCountRef.current) {
-          const lm = room.gameState.lastMove;
-          if (room.gameState.status === 'finished') {
-            playWinFanfare();
-          } else if (lm && lm.closedBoxes.length > 0) {
-            playBoxClosed(lm.closedBoxes.length);
-            showToast(lm.closedBoxes.length >= 2 ? t.doubleBoxToast : t.extraTurnToast);
-          } else {
-            playPenStroke();
+    const transport = createRoomTransport(transportMode, {
+      onConnectionChange: (connected) => {
+        setServerConnected(connected);
+        if (connected && !attemptedReconnect) {
+          attemptedReconnect = true;
+          const saved = loadRoomSession(initialRoomCode || undefined);
+          if (saved && transportMode === 'socket') {
+            transport.joinRoom(saved.code, {}, saved.token).then((res) => {
+              if (res?.ok && res.room && res.playerId) {
+                setOnlineRoom(res.room);
+                setMyPlayerId(res.playerId);
+                setClockOffsetMs(res.room.serverNow - Date.now());
+              } else {
+                clearRoomSession();
+              }
+            });
           }
         }
-        prevMoveCountRef.current = mc;
-      } else {
-        prevMoveCountRef.current = 0;
-      }
-    };
+      },
+      onRoomState: (room) => {
+        setOnlineRoom(room);
+        setClockOffsetMs(room.serverNow - Date.now());
+        if (room.gameState) {
+          const mc = room.gameState.moveCount;
+          if (mc > prevMoveCountRef.current) {
+            const lm = room.gameState.lastMove;
+            if (room.gameState.status === 'finished') {
+              playWinFanfare();
+            } else if (lm && lm.closedBoxes.length > 0) {
+              playBoxClosed(lm.closedBoxes.length);
+              showToast(lm.closedBoxes.length >= 2 ? t.doubleBoxToast : t.extraTurnToast);
+            } else {
+              playPenStroke();
+            }
+          }
+          prevMoveCountRef.current = mc;
+        } else {
+          prevMoveCountRef.current = 0;
+        }
+      },
+      onToast: (payload) => {
+        if (payload.type === 'timeout') {
+          showToast(t.timeoutToast);
+        }
+      },
+      onReaction: (event) => {
+        setReactions((prev) => [...prev.slice(-4), event]);
+        window.setTimeout(() => {
+          setReactions((prev) => prev.filter((r) => r.id !== event.id));
+        }, 1750);
+      },
+    });
 
-    const onRoomToast = (payload: { type: string }) => {
-      if (payload.type === 'timeout') {
-        showToast(t.timeoutToast);
-      }
-    };
-
-    const onReaction = (event: ReactionEvent) => {
-      setReactions((prev) => [...prev.slice(-4), event]);
-      window.setTimeout(() => {
-        setReactions((prev) => prev.filter((r) => r.id !== event.id));
-      }, 1750);
-    };
-
-    socket.on('connect', onConnect);
-    socket.on('disconnect', onDisconnect);
-    socket.on('room:state', onRoomState);
-    socket.on('room:toast', onRoomToast);
-    socket.on('room:reaction', onReaction);
-
-    if (socket.connected) onConnect();
-
+    transportRef.current = transport;
     return () => {
-      socket.off('connect', onConnect);
-      socket.off('disconnect', onDisconnect);
-      socket.off('room:state', onRoomState);
-      socket.off('room:toast', onRoomToast);
-      socket.off('room:reaction', onReaction);
+      transport.dispose();
+      transportRef.current = null;
     };
-  }, [initialRoomCode, showToast, t.doubleBoxToast, t.extraTurnToast, t.timeoutToast]);
+  }, [transportMode, initialRoomCode, showToast, t.doubleBoxToast, t.extraTurnToast, t.timeoutToast]);
 
   // Apply a local/AI move
   const commitLocalMove = useCallback(
@@ -267,66 +260,68 @@ export const App: React.FC = () => {
   }, [localState, localTurnDeadline, commitLocalMove, showToast, t.timeoutToast]);
 
   // Online room handlers
-  const handleCreateOnlineRoom = (
+  const handleCreateOnlineRoom = async (
     player: { name: string; initial: string; color: string },
     settings: RoomSettings,
   ) => {
+    if (!transportRef.current || isRoomBusy) return;
     setErrorText(null);
-    const socket = getSocket();
-    socket.emit(
-      'room:create',
-      { player, settings },
-      (res: { ok?: boolean; code?: string; playerId?: string; token?: string; room?: PublicRoomState; error?: string }) => {
-        if (!res?.ok || !res.room || !res.playerId || !res.token || !res.code) {
-          setErrorText(mapServerError(res?.error));
-          return;
-        }
-        saveRoomSession({ code: res.code, playerId: res.playerId, token: res.token });
-        setOnlineRoom(res.room);
-        setMyPlayerId(res.playerId);
-        setClockOffsetMs(res.room.serverNow - Date.now());
-        setConfirmTapMode(res.room.settings.boxRows >= 6);
-        window.history.replaceState({}, '', `/?room=${res.code}`);
-      },
-    );
+    setIsRoomBusy(true);
+    try {
+      const res = await transportRef.current.createRoom(player, settings);
+      if (!res?.ok || !res.room || !res.playerId || !res.token || !res.code) {
+        setErrorText(mapServerError(res?.error));
+        return;
+      }
+      saveRoomSession({ code: res.code, playerId: res.playerId, token: res.token });
+      setOnlineRoom(res.room);
+      setMyPlayerId(res.playerId);
+      setClockOffsetMs(res.room.serverNow - Date.now());
+      setConfirmTapMode(res.room.settings.boxRows >= 6);
+      const basePath = window.location.pathname || '/';
+      window.history.replaceState({}, '', `${basePath}?room=${res.code}`);
+    } finally {
+      setIsRoomBusy(false);
+    }
   };
 
-  const handleJoinOnlineRoom = (
+  const handleJoinOnlineRoom = async (
     code: string,
     player: { name: string; initial: string; color: string },
   ) => {
+    if (!transportRef.current || isRoomBusy) return;
     setErrorText(null);
-    const socket = getSocket();
-    const existing = loadRoomSession(code);
-    socket.emit(
-      'room:join',
-      { code, player, token: existing?.token },
-      (res: { ok?: boolean; code?: string; playerId?: string; token?: string; room?: PublicRoomState; error?: string }) => {
-        if (!res?.ok || !res.room || !res.playerId || !res.token || !res.code) {
-          setErrorText(mapServerError(res?.error));
-          return;
-        }
-        saveRoomSession({ code: res.code, playerId: res.playerId, token: res.token });
-        setOnlineRoom(res.room);
-        setMyPlayerId(res.playerId);
-        setClockOffsetMs(res.room.serverNow - Date.now());
-        setConfirmTapMode(res.room.settings.boxRows >= 6);
-        window.history.replaceState({}, '', `/?room=${res.code}`);
-      },
-    );
+    setIsRoomBusy(true);
+    try {
+      const existing = loadRoomSession(code);
+      const res = await transportRef.current.joinRoom(code, player, existing?.token);
+      if (!res?.ok || !res.room || !res.playerId || !res.token || !res.code) {
+        setErrorText(mapServerError(res?.error));
+        return;
+      }
+      saveRoomSession({ code: res.code, playerId: res.playerId, token: res.token });
+      setOnlineRoom(res.room);
+      setMyPlayerId(res.playerId);
+      setClockOffsetMs(res.room.serverNow - Date.now());
+      setConfirmTapMode(res.room.settings.boxRows >= 6);
+      const basePath = window.location.pathname || '/';
+      window.history.replaceState({}, '', `${basePath}?room=${res.code}`);
+    } finally {
+      setIsRoomBusy(false);
+    }
   };
 
   const handleOnlineMove = (move: Move) => {
-    getSocket().emit('room:move', move);
+    transportRef.current?.makeMove(move);
   };
 
   const handleLeaveOnlineRoom = () => {
-    getSocket().emit('room:leave');
+    transportRef.current?.leaveRoom();
     clearRoomSession();
     setOnlineRoom(null);
     setMyPlayerId(null);
     prevMoveCountRef.current = 0;
-    window.history.replaceState({}, '', '/');
+    window.history.replaceState({}, '', window.location.pathname || '/');
   };
 
   const handleStartLocalOrAI = (config: GameConfig) => {
@@ -389,6 +384,8 @@ export const App: React.FC = () => {
           theme={theme}
           initialRoomCode={initialRoomCode}
           serverConnected={serverConnected}
+          isBusy={isRoomBusy}
+          transportMode={transportMode}
           errorText={errorText}
           onCreateOnlineRoom={handleCreateOnlineRoom}
           onJoinOnlineRoom={handleJoinOnlineRoom}
@@ -403,9 +400,10 @@ export const App: React.FC = () => {
           myPlayerId={myPlayerId}
           lang={lang}
           theme={theme}
-          onUpdateProfile={(patch) => getSocket().emit('room:update-profile', patch)}
-          onUpdateSettings={(patch) => getSocket().emit('room:update-settings', patch)}
-          onStartGame={() => getSocket().emit('room:start')}
+          transportMode={transportMode}
+          onUpdateProfile={(patch) => transportRef.current?.updateProfile(patch)}
+          onUpdateSettings={(patch) => transportRef.current?.updateSettings(patch)}
+          onStartGame={() => transportRef.current?.startGame()}
           onLeaveRoom={handleLeaveOnlineRoom}
         />
       )}
@@ -476,7 +474,7 @@ export const App: React.FC = () => {
                 <button
                   key={emoji}
                   type="button"
-                  onClick={() => getSocket().emit('room:reaction', { emoji })}
+                  onClick={() => transportRef.current?.sendReaction(emoji)}
                   className={`rounded-lg border px-2 py-1 text-base transition active:scale-90 ${
                     isChalk
                       ? 'border-white/15 bg-white/10 hover:bg-white/20'
@@ -512,8 +510,8 @@ export const App: React.FC = () => {
               rematchReadyCount={onlineRoom.players.filter((p) => p.rematchReady).length}
               connectedCount={onlineRoom.players.filter((p) => p.connected).length}
               hasRequestedRematch={Boolean(myOnlinePlayer?.rematchReady)}
-              onRematch={() => getSocket().emit('room:rematch')}
-              onBackToLobby={() => getSocket().emit('room:back-to-lobby')}
+              onRematch={() => transportRef.current?.requestRematch()}
+              onBackToLobby={() => transportRef.current?.returnToLobby()}
               onBackToMenu={handleLeaveOnlineRoom}
             />
           )}

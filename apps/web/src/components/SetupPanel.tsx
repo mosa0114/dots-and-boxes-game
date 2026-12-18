@@ -18,6 +18,8 @@ interface SetupPanelProps {
   theme: BoardTheme;
   initialRoomCode?: string;
   serverConnected: boolean;
+  isBusy?: boolean;
+  transportMode?: 'socket' | 'p2p';
   errorText?: string | null;
   onCreateOnlineRoom: (
     player: { name: string; initial: string; color: string },
@@ -37,6 +39,8 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   theme,
   initialRoomCode = '',
   serverConnected,
+  isBusy = false,
+  transportMode = 'socket',
   errorText,
   onCreateOnlineRoom,
   onJoinOnlineRoom,
@@ -261,7 +265,11 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                   serverConnected ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'
                 }`}
               />
-              {serverConnected ? t.connected : t.connecting}
+              {serverConnected
+                ? transportMode === 'p2p'
+                  ? `${t.connected} (P2P)`
+                  : t.connected
+                : t.connecting}
             </span>
           </div>
           <div className="flex gap-2">
@@ -275,11 +283,11 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             />
             <button
               type="submit"
-              disabled={!serverConnected || !joinCode.trim()}
+              disabled={!serverConnected || isBusy || !joinCode.trim()}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
             >
               <LogIn className="h-4 w-4" />
-              {t.joinRoomBtn}
+              {isBusy ? t.connecting : t.joinRoomBtn}
             </button>
           </div>
         </form>
@@ -473,12 +481,12 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       {mode === 'online' ? (
         <button
           type="button"
-          disabled={!serverConnected}
+          disabled={!serverConnected || isBusy}
           onClick={handleCreateRoom}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-base font-extrabold text-white shadow-md transition hover:bg-blue-700 active:scale-[0.99] disabled:opacity-50"
         >
           <PlusCircle className="h-5 w-5" />
-          {t.createRoom}
+          {isBusy ? t.connecting : t.createRoom}
         </button>
       ) : (
         <button
