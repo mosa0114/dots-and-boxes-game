@@ -1,0 +1,165 @@
+import React, { useEffect } from 'react';
+import confetti from 'canvas-confetti';
+import { Trophy, RotateCcw, Home, Users } from 'lucide-react';
+import type { GameState } from '@dots/engine';
+import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
+
+interface GameOverModalProps {
+  state: GameState;
+  theme: BoardTheme;
+  lang: Lang;
+  isOnline?: boolean;
+  isHost?: boolean;
+  rematchReadyCount?: number;
+  connectedCount?: number;
+  hasRequestedRematch?: boolean;
+  onRematch: () => void;
+  onBackToLobby?: () => void;
+  onBackToMenu: () => void;
+}
+
+export const GameOverModal: React.FC<GameOverModalProps> = ({
+  state,
+  theme,
+  lang,
+  isOnline,
+  isHost,
+  rematchReadyCount = 0,
+  connectedCount = 0,
+  hasRequestedRematch = false,
+  onRematch,
+  onBackToLobby,
+  onBackToMenu,
+}) => {
+  const t = TRANSLATIONS[lang];
+  const isChalk = theme === 'chalkboard';
+  const isDraw = state.winnerIds.length > 1;
+
+  const sortedPlayers = [...state.players].sort(
+    (a, b) => (state.scores[b.id] ?? 0) - (state.scores[a.id] ?? 0),
+  );
+  const winner = sortedPlayers[0];
+
+  useEffect(() => {
+    confetti({
+      particleCount: 75,
+      spread: 65,
+      origin: { y: 0.65 },
+    });
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]">
+      <div
+        className={`w-full max-w-md rounded-2xl border p-6 shadow-2xl ${
+          isChalk
+            ? 'border-amber-200/30 bg-[#1c3129] text-white'
+            : 'border-slate-300 bg-[#fcfdfd] text-slate-900'
+        }`}
+      >
+        <div className="flex flex-col items-center text-center">
+          <div
+            className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-md"
+            style={{ backgroundColor: isDraw ? '#64748B' : winner.color }}
+          >
+            <Trophy className="h-7 w-7" />
+          </div>
+
+          <h2 className="text-2xl font-extrabold">
+            {isDraw ? t.drawTitle : `${t.winnerTitle} ${winner.name}`}
+          </h2>
+
+          {!isDraw && (
+            <div
+              className="mt-1 text-3xl font-bold font-hand-ar"
+              style={{ color: isChalk ? '#FDE047' : winner.color }}
+            >
+              {winner.initial}
+            </div>
+          )}
+        </div>
+
+        {/* Final Scorecard */}
+        <div className="mt-5 space-y-2">
+          <div className="text-xs font-bold opacity-70">{t.finalScores}</div>
+          {sortedPlayers.map((p) => {
+            const isWin = state.winnerIds.includes(p.id);
+            return (
+              <div
+                key={p.id}
+                className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 ${
+                  isWin
+                    ? isChalk
+                      ? 'border-amber-300/60 bg-white/10'
+                      : 'border-blue-300 bg-blue-50/70'
+                    : isChalk
+                      ? 'border-white/15 bg-black/20'
+                      : 'border-slate-200 bg-slate-50/70'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="flex h-8 w-8 items-center justify-center rounded-lg font-bold text-white font-hand-ar"
+                    style={{ backgroundColor: p.color }}
+                  >
+                    {p.initial}
+                  </span>
+                  <span className="font-bold">{p.name}</span>
+                </div>
+                <span className="font-extrabold tabular-nums">
+                  {state.scores[p.id] ?? 0} {t.boxesCount}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Actions */}
+        <div className="mt-6 flex flex-col gap-2">
+          <button
+            type="button"
+            disabled={isOnline && hasRequestedRematch}
+            onClick={onRematch}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-65"
+          >
+            <RotateCcw className="h-4 w-4" />
+            {isOnline && hasRequestedRematch
+              ? `${t.waitingRematch} (${rematchReadyCount}/${connectedCount})`
+              : isOnline && rematchReadyCount > 0
+                ? `${t.rematch} (${rematchReadyCount}/${connectedCount})`
+                : t.rematch}
+          </button>
+
+          <div className="flex gap-2">
+            {isOnline && isHost && onBackToLobby && (
+              <button
+                type="button"
+                onClick={onBackToLobby}
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-sm font-bold transition ${
+                  isChalk
+                    ? 'border-white/20 bg-white/10 hover:bg-white/20'
+                    : 'border-slate-300 bg-white hover:bg-slate-100'
+                }`}
+              >
+                <Users className="h-4 w-4" />
+                {t.backToLobby}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onBackToMenu}
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-sm font-bold transition ${
+                isChalk
+                  ? 'border-white/20 bg-white/10 hover:bg-white/20'
+                  : 'border-slate-300 bg-white hover:bg-slate-100'
+              }`}
+            >
+              <Home className="h-4 w-4" />
+              {t.backToMenu}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

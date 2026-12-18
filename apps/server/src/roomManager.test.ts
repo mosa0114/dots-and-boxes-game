@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { RoomManager } from './roomManager.js';
+
+describe('RoomManager', () => {
+  it('creates a private room, lets a second device join, plays moves, and supports reconnect', () => {
+    const rm = new RoomManager();
+    const { room, player: p1 } = rm.createRoom(
+      'sock-1',
+      { name: 'علي', initial: 'ع', color: '#1D4ED8' },
+      { boxRows: 2, boxCols: 2, blitzSeconds: 15, maxPlayers: 2 },
+    );
+
+    expect(room.code).toHaveLength(4);
+    expect(room.players).toHaveLength(1);
+
+    const joinRes = rm.joinRoom(room.code, 'sock-2', {
+      name: 'محمد',
+      initial: 'M',
+      color: '#DC2626',
+    });
+    expect(joinRes.ok).toBe(true);
+    if (!joinRes.ok) return;
+    const p2 = joinRes.player;
+
+    // Non-host cannot start
+    expect(rm.startGame(room.code, p2.id).ok).toBe(false);
+
+    // Host starts game
+    const startRes = rm.startGame(room.code, p1.id);
+    expect(startRes.ok).toBe(true);
+    if (!startRes.ok) return;
+    expect(startRes.room.status).toBe('playing');
+    expect(startRes.room.turnDeadline).not.toBeNull();
+
+    // p2 plays out of turn -> rejected
+    expect(rm.makeMove(room.code, p2.id, { orientation: 'h', row: 0, col: 0 }).ok).toBe(false);
+
+    // p1 plays valid move
+    const m1 = rm.makeMove(room.code, p1.id, { orientation: 'h', row: 0, col: 0 });
+    expect(m1.ok).toBe(true);
+
+    // p2 disconnects and reconnects with saved token on a new socket
+    rm.detachSocket('sock-2');
+    expect(rm.getRoom(room.code)?.players[1].connected).toBe(false);
+
+    const reconn = rm.joinRoom(room.code, 'sock-2-new', {}, p2.token);
+    expect(reconn.ok).toBe(true);
+    if (!reconn.ok) return;
+    expect(reconn.reconnected).toBe(true);
+    expect(rm.getRoom(room.code)?.players[1].connected).toBe(true);
+
+    // Blitz timeout auto-plays a valid move for current player (p2)
+    const timeoutRes = rm.applyBlitzTimeout(room.code);
+    expect(timeoutRes.ok).toBe(true);
+    expect(rm.getRoom(room.code)?.gameState?.moveCount).toBe(2);
+  });
+
+  it('triggers rematch when all connected players confirm', () => {
+    const rm = new RoomManager();
+    const { room, player: p1 } = rm.createRoom(
+      's1',
+      { name: 'A', initial: 'A' },
+      { boxRows: 2, boxCols: 2 },
+    );
+    const join = rm.joinRoom(room.code, 's2', { name: 'B', initial: 'B' });
+    if (!join.ok) throw new Error('join failed');
+    const p2 = join.player;
+
+    rm.startGame(room.code, p1.id);
+
+    // Finish the 2x2 game via blitz timeouts
+    for (let i = 0; i < 12; i++) {
+      if (rm.getRoom(room.code)?.status === 'finished') break;
+      rm.applyBlitzTimeout(room.code);
+    }
+    expect(rm.getRoom(room.code)?.status).toBe('finished');
+
+    const r1 = rm.requestRematch(room.code, p1.id);
+    expect(r1.ok && !r1.started).toBe(true);
+
+    const r2 = rm.requestRematch(room.code, p2.id);
+    expect(r2.ok && r2.started).toBe(true);
+    expect(rm.getRoom(room.code)?.status).toBe('playing');
+    expect(rm.getRoom(room.code)?.roundNumber).toBe(2);
+  });
+});

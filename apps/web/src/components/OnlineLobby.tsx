@@ -1,0 +1,357 @@
+import React, { useEffect, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
+import {
+  Copy,
+  Check,
+  Share2,
+  QrCode,
+  Play,
+  LogOut,
+  Crown,
+  WifiOff,
+  Smartphone,
+} from 'lucide-react';
+import { PEN_COLORS, PRESET_GRIDS } from '@dots/engine';
+import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
+import type { PublicRoomState, RoomSettings } from '../socket';
+
+interface OnlineLobbyProps {
+  room: PublicRoomState;
+  myPlayerId: string;
+  lang: Lang;
+  theme: BoardTheme;
+  onUpdateProfile: (patch: { name?: string; initial?: string; color?: string }) => void;
+  onUpdateSettings: (patch: Partial<RoomSettings>) => void;
+  onStartGame: () => void;
+  onLeaveRoom: () => void;
+}
+
+export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
+  room,
+  myPlayerId,
+  lang,
+  theme,
+  onUpdateProfile,
+  onUpdateSettings,
+  onStartGame,
+  onLeaveRoom,
+}) => {
+  const t = TRANSLATIONS[lang];
+  const isChalk = theme === 'chalkboard';
+  const me = room.players.find((p) => p.id === myPlayerId);
+  const isHost = Boolean(me?.isHost);
+
+  const [copied, setCopied] = useState(false);
+  const [showQr, setShowQr] = useState(true);
+  const [lanIp, setLanIp] = useState<string | null>(null);
+  const [useLanUrl, setUseLanUrl] = useState(false);
+
+  const [editName, setEditName] = useState(me?.name ?? '');
+  const [editInitial, setEditInitial] = useState(me?.initial ?? '');
+
+  useEffect(() => {
+    if (me) {
+      setEditName(me.name);
+      setEditInitial(me.initial);
+    }
+  }, [me?.name, me?.initial]);
+
+  // If opened on localhost, fetch LAN IP so a second phone on Wi-Fi can scan the QR code!
+  useEffect(() => {
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') {
+      fetch('/api/network-info')
+        .then((r) => r.json())
+        .then((data: { lanIps?: string[] }) => {
+          if (data.lanIps && data.lanIps.length > 0) {
+            setLanIp(data.lanIps[0]);
+            setUseLanUrl(true);
+          }
+        })
+        .catch(() => {});
+    }
+  }, []);
+
+  const baseOrigin =
+    useLanUrl && lanIp
+      ? `${window.location.protocol}//${lanIp}${window.location.port ? `:${window.location.port}` : ''}`
+      : window.location.origin;
+
+  const inviteUrl = `${baseOrigin}/?room=${room.code}`;
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // fallback
+    }
+  };
+
+  const handleShare = async () => {
+    const shareText =
+      lang === 'ar'
+        ? `تعال العب معي «النقاط والمربعات»! كود الغرفة: ${room.code}`
+        : `Join my Dots & Boxes room! Code: ${room.code}`;
+
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: t.appTitle, text: shareText, url: inviteUrl });
+        return;
+      } catch {
+        // user cancelled
+      }
+    }
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(`${shareText}\n${inviteUrl}`)}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const cardCls = isChalk
+    ? 'border-white/15 bg-black/20'
+    : 'border-slate-300/80 bg-white/80';
+
+  const inputCls = isChalk
+    ? 'border-white/20 bg-black/30 text-white'
+    : 'border-slate-300 bg-white text-slate-900';
+
+  return (
+    <div className="space-y-4">
+      {/* Room Code & Invite Card */}
+      <section className={`rounded-xl border p-4 space-y-3 ${cardCls}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-bold opacity-75">{t.roomCode}</div>
+            <div className="font-mono text-3xl font-extrabold tracking-[0.22em] text-blue-600 dark:text-amber-300">
+              {room.code}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700"
+            >
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? t.copied : t.copyLink}
+            </button>
+            <button
+              type="button"
+              onClick={handleShare}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              {t.shareInvite}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowQr((s) => !s)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold transition ${
+                isChalk
+                  ? 'border-white/20 bg-white/10 hover:bg-white/20'
+                  : 'border-slate-300 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              {showQr ? t.hideQr : t.showQr}
+            </button>
+          </div>
+        </div>
+
+        {/* Invite Link + Optional LAN IP Toggle */}
+        <div
+          dir="ltr"
+          className={`rounded-lg border px-3 py-2 font-mono text-xs break-all ${
+            isChalk ? 'border-white/15 bg-black/25 text-emerald-100' : 'border-slate-200 bg-slate-50 text-slate-700'
+          }`}
+        >
+          {inviteUrl}
+        </div>
+
+        {lanIp && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs opacity-85">
+            <span className="inline-flex items-center gap-1">
+              <Smartphone className="h-3.5 w-3.5 text-blue-500" />
+              {t.lanTip} <code dir="ltr" className="font-mono font-bold">{lanIp}</code>
+            </span>
+            <button
+              type="button"
+              onClick={() => setUseLanUrl((v) => !v)}
+              className="underline font-bold"
+            >
+              {useLanUrl ? 'localhost' : `LAN (${lanIp})`}
+            </button>
+          </div>
+        )}
+
+        {showQr && (
+          <div className="flex flex-col items-center justify-center rounded-xl bg-white p-4 text-slate-800 shadow-inner">
+            <QRCodeSVG value={inviteUrl} size={156} level="M" includeMargin />
+            <p className="mt-2 text-xs font-semibold text-slate-600 text-center">{t.qrHint}</p>
+          </div>
+        )}
+      </section>
+
+      {/* Players Roster */}
+      <section className={`rounded-xl border p-4 space-y-2.5 ${cardCls}`}>
+        <div className="flex items-center justify-between text-xs font-bold opacity-80">
+          <span>
+            {room.players.length} / {room.settings.maxPlayers} {t.playersUnit}
+          </span>
+          {room.players.length < 2 && (
+            <span className="text-amber-600 dark:text-amber-300 animate-pulse">
+              {t.waitingPlayers}
+            </span>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          {room.players.map((p) => {
+            const isMe = p.id === myPlayerId;
+            return (
+              <div
+                key={p.id}
+                className={`rounded-xl border p-3 ${
+                  isChalk ? 'border-white/15 bg-black/20' : 'border-slate-200 bg-white'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="flex h-9 w-9 items-center justify-center rounded-lg text-lg font-bold text-white font-hand-ar"
+                      style={{ backgroundColor: p.color }}
+                    >
+                      {p.initial}
+                    </span>
+                    <div>
+                      <div className="flex items-center gap-1.5 text-sm font-bold">
+                        <span>{p.name}</span>
+                        {p.isHost && (
+                          <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-200">
+                            <Crown className="h-3 w-3" />
+                            {t.hostBadge}
+                          </span>
+                        )}
+                        {isMe && (
+                          <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-700 dark:text-blue-200">
+                            {t.youBadge}
+                          </span>
+                        )}
+                      </div>
+                      {!p.connected && (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-rose-500">
+                          <WifiOff className="h-3 w-3" /> {t.offlineBadge}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live self-customization inside lobby */}
+                {isMe && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-2.5 border-current/10">
+                    <input
+                      type="text"
+                      maxLength={16}
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onBlur={() => onUpdateProfile({ name: editName })}
+                      className={`w-32 rounded-md border px-2 py-1 text-xs font-semibold outline-none ${inputCls}`}
+                    />
+                    <input
+                      type="text"
+                      maxLength={2}
+                      value={editInitial}
+                      onChange={(e) => {
+                        setEditInitial(e.target.value);
+                        if (e.target.value.trim()) {
+                          onUpdateProfile({ initial: e.target.value });
+                        }
+                      }}
+                      className={`w-12 rounded-md border px-1 py-1 text-center text-sm font-bold font-hand-ar outline-none ${inputCls}`}
+                    />
+                    <div className="flex gap-1.5">
+                      {PEN_COLORS.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => onUpdateProfile({ color: c.hex })}
+                          className={`h-6 w-6 rounded-full transition ${
+                            p.color === c.hex ? 'ring-2 ring-offset-1 ring-blue-500 scale-110' : 'opacity-75'
+                          }`}
+                          style={{ backgroundColor: c.hex }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Host Settings Quick Tweak */}
+      {isHost && (
+        <section className={`rounded-xl border p-3.5 space-y-2.5 ${cardCls}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-bold opacity-80">{t.gridSize}</span>
+            <div className="flex flex-wrap gap-1.5">
+              {PRESET_GRIDS.map((g) => {
+                const active =
+                  room.settings.boxRows === g.boxRows && room.settings.boxCols === g.boxCols;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => onUpdateSettings({ boxRows: g.boxRows, boxCols: g.boxCols })}
+                    className={`rounded-md border px-2.5 py-1 font-semibold transition ${
+                      active
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : isChalk
+                          ? 'border-white/20 bg-white/10'
+                          : 'border-slate-300 bg-white'
+                    }`}
+                  >
+                    {g.id}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Lobby Controls */}
+      <div className="flex gap-2">
+        {isHost ? (
+          <button
+            type="button"
+            disabled={room.players.length < 2}
+            onClick={onStartGame}
+            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm sm:text-base font-extrabold text-white shadow-md transition hover:bg-blue-700 disabled:opacity-50"
+          >
+            <Play className="h-5 w-5" />
+            {room.players.length < 2 ? t.needTwoPlayers : t.startMatch}
+          </button>
+        ) : (
+          <div
+            className={`flex flex-1 items-center justify-center rounded-xl border px-4 py-3 text-sm font-bold ${cardCls}`}
+          >
+            {t.waitingPlayers}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={onLeaveRoom}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/50 bg-rose-500/10 px-4 py-3 text-sm font-bold text-rose-600 dark:text-rose-200 transition hover:bg-rose-500/20"
+        >
+          <LogOut className="h-4 w-4" />
+          {t.leaveRoom}
+        </button>
+      </div>
+    </div>
+  );
+};

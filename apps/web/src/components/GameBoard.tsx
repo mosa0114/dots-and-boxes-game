@@ -1,0 +1,431 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import rough from 'roughjs';
+import type { GameState, Move } from '@dots/engine';
+import type { BoardTheme, Lang } from '../i18n';
+import { TRANSLATIONS } from '../i18n';
+
+interface GameBoardProps {
+  state: GameState;
+  theme: BoardTheme;
+  lang: Lang;
+  canInteract: boolean;
+  confirmTapMode: boolean;
+  onMove: (move: Move) => void;
+}
+
+// Convert dark ink colors to bright chalk equivalents on chalkboard theme
+const CHALK_MAP: Record<string, string> = {
+  '#1D4ED8': '#7DD3FC',
+  '#DC2626': '#FDA4AF',
+  '#15803D': '#86EFAC',
+  '#7C3AED': '#D8B4FE',
+  '#B45309': '#FDE047',
+  '#0F172A': '#F8FAFC',
+};
+
+function getThemedInk(hex: string, theme: BoardTheme): string {
+  if (theme === 'chalkboard') {
+    return CHALK_MAP[hex.toUpperCase()] ?? CHALK_MAP[hex] ?? '#F8FAFC';
+  }
+  return hex;
+}
+
+function isArabicText(text: string): boolean {
+  return /[\u0600-\u06FF]/.test(text);
+}
+
+function moveEquals(a: Move | null, b: Move | null): boolean {
+  if (!a || !b) return false;
+  return a.orientation === b.orientation && a.row === b.row && a.col === b.col;
+}
+
+export const GameBoard: React.FC<GameBoardProps> = ({
+  state,
+  theme,
+  lang,
+  canInteract,
+  confirmTapMode,
+  onMove,
+}) => {
+  const t = TRANSLATIONS[lang];
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const roughLayerRef = useRef<SVGGElement | null>(null);
+
+  const [hoveredMove, setHoveredMove] = useState<Move | null>(null);
+  const [pendingMove, setPendingMove] = useState<Move | null>(null);
+
+  const { boxRows, boxCols } = state;
+  const maxDim = Math.max(boxRows, boxCols);
+  const spacing = maxDim <= 3 ? 110 : maxDim <= 4 ? 92 : maxDim <= 5 ? 78 : 66;
+  const pad = 38;
+  const width = boxCols * spacing + pad * 2;
+  const height = boxRows * spacing + pad * 2;
+
+  const playerMap = useMemo(() => {
+    const map = new Map(state.players.map((p) => [p.id, p]));
+    return map;
+  }, [state.players]);
+
+  const currentPlayer = state.players[state.currentPlayerIndex];
+  const currentInk = getThemedInk(currentPlayer?.color ?? '#1D4ED8', theme);
+  const dotStroke = theme === 'chalkboard' ? '#E2E8F0' : '#1E293B';
+  const neutralStroke = theme === 'chalkboard' ? '#94A3B8' : '#64748B';
+
+  // Clear pending move when board changes or turn ends
+  useEffect(() => {
+    setPendingMove(null);
+  }, [state.moveCount, canInteract]);
+
+  // Render hand-drawn Rough.js elements (closed box shading, drawn lines, hand-drawn dots)
+  useEffect(() => {
+    const svg = svgRef.current;
+    const layer = roughLayerRef.current;
+    if (!svg || !layer) return;
+
+    while (layer.firstChild) {
+      layer.removeChild(layer.firstChild);
+    }
+
+    const rc = rough.svg(svg);
+    const isChalk = theme === 'chalkboard';
+    const roughness = theme === 'graph' ? 0.45 : isChalk ? 1.55 : 1.25;
+
+    // 1. Subtle hachure fill for closed boxes
+    for (let r = 0; r < boxRows; r++) {
+      for (let c = 0; c < boxCols; c++) {
+        const cell = state.boxes[r][c];
+        if (!cell) continue;
+        const owner = playerMap.get(cell.ownerId);
+        const ink = getThemedInk(owner?.color ?? '#1D4ED8', theme);
+        const x = pad + c * spacing + 6;
+        const y = pad + r * spacing + 6;
+        const size = spacing - 12;
+
+        const rect = rc.rectangle(x, y, size, size, {
+          fill: ink,
+          fillStyle: 'hachure',
+          fillWeight: 0.7,
+          hachureGap: 10,
+          hachureAngle: (r + c) % 2 === 0 ? -42 : 42,
+          stroke: 'none',
+          roughness: 0.9,
+          seed: 900 + r * 31 + c * 17,
+        });
+        rect.setAttribute('opacity', isChalk ? '0.2' : '0.13');
+        layer.appendChild(rect);
+      }
+    }
+
+    // 2. Drawn horizontal lines
+    for (let r = 0; r <= boxRows; r++) {
+      for (let c = 0; c < boxCols; c++) {
+        const ownerId = state.hLines[r][c];
+        if (!ownerId) continue;
+        const isLast =
+          state.lastMove?.orientation === 'h' &&
+          state.lastMove.row === r &&
+          state.lastMove.col === c;
+        const ink =
+          ownerId === 'neutral'
+            ? neutralStroke
+            : getThemedInk(playerMap.get(ownerId)?.color ?? '#1D4ED8', theme);
+
+        const x1 = pad + c * spacing;
+        const y1 = pad + r * spacing;
+        const x2 = pad + (c + 1) * spacing;
+        const y2 = y1;
+
+        if (isLast) {
+          const glow = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          glow.setAttribute('x1', String(x1));
+          glow.setAttribute('y1', String(y1));
+          glow.setAttribute('x2', String(x2));
+          glow.setAttribute('y2', String(y2));
+          glow.setAttribute('stroke', ink);
+          glow.setAttribute('stroke-width', '12');
+          glow.setAttribute('stroke-linecap', 'round');
+          glow.setAttribute('opacity', '0.22');
+          layer.appendChild(glow);
+        }
+
+        const line = rc.line(x1, y1, x2, y2, {
+          stroke: ink,
+          strokeWidth: isLast ? 4.2 : 3.3,
+          roughness,
+          bowing: 1.1,
+          seed: 100 + r * 29 + c * 13,
+        });
+        layer.appendChild(line);
+      }
+    }
+
+    // 3. Drawn vertical lines
+    for (let r = 0; r < boxRows; r++) {
+      for (let c = 0; c <= boxCols; c++) {
+        const ownerId = state.vLines[r][c];
+        if (!ownerId) continue;
+        const isLast =
+          state.lastMove?.orientation === 'v' &&
+          state.lastMove.row === r &&
+          state.lastMove.col === c;
+        const ink =
+          ownerId === 'neutral'
+            ? neutralStroke
+            : getThemedInk(playerMap.get(ownerId)?.color ?? '#1D4ED8', theme);
+
+        const x1 = pad + c * spacing;
+        const y1 = pad + r * spacing;
+        const x2 = x1;
+        const y2 = pad + (r + 1) * spacing;
+
+        if (isLast) {
+          const glow = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          glow.setAttribute('x1', String(x1));
+          glow.setAttribute('y1', String(y1));
+          glow.setAttribute('x2', String(x2));
+          glow.setAttribute('y2', String(y2));
+          glow.setAttribute('stroke', ink);
+          glow.setAttribute('stroke-width', '12');
+          glow.setAttribute('stroke-linecap', 'round');
+          glow.setAttribute('opacity', '0.22');
+          layer.appendChild(glow);
+        }
+
+        const line = rc.line(x1, y1, x2, y2, {
+          stroke: ink,
+          strokeWidth: isLast ? 4.2 : 3.3,
+          roughness,
+          bowing: 1.1,
+          seed: 500 + r * 37 + c * 19,
+        });
+        layer.appendChild(line);
+      }
+    }
+
+    // 4. Hand-drawn circle dots (matching the pen-drawn dots in the notebook photo!)
+    for (let r = 0; r <= boxRows; r++) {
+      for (let c = 0; c <= boxCols; c++) {
+        const cx = pad + c * spacing;
+        const cy = pad + r * spacing;
+        const dot = rc.circle(cx, cy, maxDim >= 6 ? 10 : 12, {
+          stroke: dotStroke,
+          strokeWidth: 2,
+          fill: theme === 'notebook' ? '#FCFDFD' : isChalk ? '#1C3129' : '#0F172A',
+          fillStyle: 'solid',
+          roughness: theme === 'graph' ? 0.3 : 1.15,
+          seed: 1700 + r * 43 + c * 23,
+        });
+        layer.appendChild(dot);
+      }
+    }
+  }, [state, theme, boxRows, boxCols, spacing, pad, playerMap, dotStroke, neutralStroke, maxDim]);
+
+  const handleEdgeClick = (move: Move) => {
+    if (!canInteract || state.status !== 'playing') return;
+    if (confirmTapMode) {
+      if (moveEquals(pendingMove, move)) {
+        setPendingMove(null);
+        onMove(move);
+      } else {
+        setPendingMove(move);
+      }
+    } else {
+      onMove(move);
+    }
+  };
+
+  const previewMove = pendingMove ?? hoveredMove;
+
+  return (
+    <div className="flex flex-col items-center w-full">
+      <div className="relative w-full max-w-[540px] flex items-center justify-center">
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${width} ${height}`}
+          className="w-full h-auto touch-manipulation select-none overflow-visible"
+          role="grid"
+          aria-label={t.appTitle}
+        >
+          {/* Faint dashed guide lines for undrawn edges */}
+          <g aria-hidden="true" opacity={theme === 'chalkboard' ? 0.16 : 0.2}>
+            {state.hLines.map((rowArr, r) =>
+              rowArr.map((val, c) =>
+                val === null ? (
+                  <line
+                    key={`gh-${r}-${c}`}
+                    x1={pad + c * spacing + 10}
+                    y1={pad + r * spacing}
+                    x2={pad + (c + 1) * spacing - 10}
+                    y2={pad + r * spacing}
+                    stroke={dotStroke}
+                    strokeWidth={1.25}
+                    strokeDasharray="3 6"
+                  />
+                ) : null,
+              ),
+            )}
+            {state.vLines.map((rowArr, r) =>
+              rowArr.map((val, c) =>
+                val === null ? (
+                  <line
+                    key={`gv-${r}-${c}`}
+                    x1={pad + c * spacing}
+                    y1={pad + r * spacing + 10}
+                    x2={pad + c * spacing}
+                    y2={pad + (r + 1) * spacing - 10}
+                    stroke={dotStroke}
+                    strokeWidth={1.25}
+                    strokeDasharray="3 6"
+                  />
+                ) : null,
+              ),
+            )}
+          </g>
+
+          {/* Preview line on hover or pending tap */}
+          {canInteract && previewMove && (
+            <line
+              x1={pad + previewMove.col * spacing}
+              y1={pad + previewMove.row * spacing}
+              x2={
+                pad +
+                (previewMove.orientation === 'h' ? previewMove.col + 1 : previewMove.col) * spacing
+              }
+              y2={
+                pad +
+                (previewMove.orientation === 'v' ? previewMove.row + 1 : previewMove.row) * spacing
+              }
+              stroke={currentInk}
+              strokeWidth={pendingMove ? 5 : 4}
+              strokeLinecap="round"
+              strokeDasharray={pendingMove ? '8 5' : '5 5'}
+              opacity={pendingMove ? 0.9 : 0.55}
+              className="pointer-events-none"
+            />
+          )}
+
+          {/* Rough.js hand-drawn ink layer */}
+          <g ref={roughLayerRef} className="pointer-events-none" />
+
+          {/* Handwritten player initials inside closed boxes */}
+          <g className="pointer-events-none">
+            {state.boxes.map((rowArr, r) =>
+              rowArr.map((cell, c) => {
+                if (!cell) return null;
+                const owner = playerMap.get(cell.ownerId);
+                const initial = owner?.initial ?? '★';
+                const ink = getThemedInk(owner?.color ?? '#1D4ED8', theme);
+                const cx = pad + c * spacing + spacing / 2;
+                const cy = pad + r * spacing + spacing / 2;
+                const fontSize = Math.round(spacing * (isArabicText(initial) ? 0.54 : 0.58));
+
+                return (
+                  <g key={`box-${r}-${c}-${cell.closedAtMove}`} transform={`translate(${cx}, ${cy})`}>
+                    <text
+                      x={0}
+                      y={isArabicText(initial) ? fontSize * 0.14 : fontSize * 0.24}
+                      textAnchor="middle"
+                      fill={ink}
+                      fontSize={fontSize}
+                      fontWeight={700}
+                      className={`animate-ink-pop ${
+                        isArabicText(initial) ? 'font-hand-ar' : 'font-hand-en'
+                      }`}
+                    >
+                      {initial}
+                    </text>
+                  </g>
+                );
+              }),
+            )}
+          </g>
+
+          {/* Wide invisible touch hitboxes (real-area SVG rects for reliable mobile touch & keyboard access) */}
+          {canInteract && state.status === 'playing' && (
+            <g>
+              {state.hLines.map((rowArr, r) =>
+                rowArr.map((val, c) => {
+                  if (val !== null) return null;
+                  const move: Move = { orientation: 'h', row: r, col: c };
+                  return (
+                    <rect
+                      key={`hit-h-${r}-${c}`}
+                      data-testid={`edge-h-${r}-${c}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Horizontal line row ${r} col ${c}`}
+                      x={pad + c * spacing + 8}
+                      y={pad + r * spacing - 15}
+                      width={spacing - 16}
+                      height={30}
+                      rx={10}
+                      fill="transparent"
+                      className="cursor-pointer focus:outline-none"
+                      onMouseEnter={() => setHoveredMove(move)}
+                      onMouseLeave={() => setHoveredMove(null)}
+                      onClick={() => handleEdgeClick(move)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleEdgeClick(move);
+                        }
+                      }}
+                    />
+                  );
+                }),
+              )}
+
+              {state.vLines.map((rowArr, r) =>
+                rowArr.map((val, c) => {
+                  if (val !== null) return null;
+                  const move: Move = { orientation: 'v', row: r, col: c };
+                  return (
+                    <rect
+                      key={`hit-v-${r}-${c}`}
+                      data-testid={`edge-v-${r}-${c}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Vertical line row ${r} col ${c}`}
+                      x={pad + c * spacing - 15}
+                      y={pad + r * spacing + 8}
+                      width={30}
+                      height={spacing - 16}
+                      rx={10}
+                      fill="transparent"
+                      className="cursor-pointer focus:outline-none"
+                      onMouseEnter={() => setHoveredMove(move)}
+                      onMouseLeave={() => setHoveredMove(null)}
+                      onClick={() => handleEdgeClick(move)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleEdgeClick(move);
+                        }
+                      }}
+                    />
+                  );
+                }),
+              )}
+            </g>
+          )}
+        </svg>
+      </div>
+
+      {/* Confirm button when Tap-to-Confirm mode is active and an edge is previewed */}
+      {confirmTapMode && pendingMove && canInteract && (
+        <button
+          type="button"
+          onClick={() => {
+            const m = pendingMove;
+            setPendingMove(null);
+            onMove(m);
+          }}
+          className="mt-2 rounded-xl px-5 py-2 text-sm font-bold text-white shadow-md transition active:scale-95"
+          style={{ backgroundColor: currentInk }}
+        >
+          {t.confirmLineBtn}
+        </button>
+      )}
+    </div>
+  );
+};

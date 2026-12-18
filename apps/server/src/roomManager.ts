@@ -1,0 +1,555 @@
+import crypto from 'node:crypto';
+import {
+  applyMove,
+  createGameState,
+  getAvailableMoves,
+  PEN_COLORS,
+  type GameState,
+  type GameVariant,
+  type Move,
+  type PlayerInfo,
+} from '@dots/engine';
+
+export interface RoomPlayer {
+  id: string;
+  token: string;
+  socketId: string | null;
+  name: string;
+  initial: string;
+  color: string;
+  connected: boolean;
+  isHost: boolean;
+  rematchReady: boolean;
+}
+
+export interface RoomSettings {
+  boxRows: number;
+  boxCols: number;
+  variant: GameVariant;
+  blitzSeconds: number | null;
+  maxPlayers: number;
+}
+
+export interface Room {
+  code: string;
+  status: 'lobby' | 'playing' | 'finished';
+  settings: RoomSettings;
+  players: RoomPlayer[];
+  gameState: GameState | null;
+  turnDeadline: number | null;
+  roundNumber: number;
+  createdAt: number;
+  lastActivity: number;
+}
+
+export interface PublicRoomPlayer {
+  id: string;
+  name: string;
+  initial: string;
+  color: string;
+  connected: boolean;
+  isHost: boolean;
+  rematchReady: boolean;
+}
+
+export interface PublicRoomState {
+  code: string;
+  status: 'lobby' | 'playing' | 'finished';
+  settings: RoomSettings;
+  players: PublicRoomPlayer[];
+  gameState: GameState | null;
+  turnDeadline: number | null;
+  serverNow: number;
+  roundNumber: number;
+}
+
+export interface PlayerJoinInput {
+  name?: string;
+  initial?: string;
+  color?: string;
+}
+
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+function sanitizeName(name?: string, fallback = 'لاعب'): string {
+  const trimmed = (name ?? '').trim().slice(0, 18);
+  return trimmed || fallback;
+}
+
+function sanitizeInitial(initial?: string, name?: string): string {
+  const trimmed = (initial ?? '').trim();
+  if (trimmed) {
+    return Array.from(trimmed).slice(0, 2).join('');
+  }
+  const fromName = (name ?? '').trim();
+  if (fromName) {
+    return Array.from(fromName)[0] ?? '★';
+  }
+  return '★';
+}
+
+function pickUnusedColor(existingColors: string[], preferred?: string): string {
+  if (preferred && !existingColors.includes(preferred)) {
+    return preferred;
+  }
+  for (const preset of PEN_COLORS) {
+    if (!existingColors.includes(preset.hex)) {
+      return preset.hex;
+    }
+  }
+  return preferred || PEN_COLORS[existingColors.length % PEN_COLORS.length].hex;
+}
+
+export class RoomManager {
+  private rooms = new Map<string, Room>();
+  private socketToRoom = new Map<string, { code: string; playerId: string }>();
+
+  getRoomCount(): number {
+    return this.rooms.size;
+  }
+
+  getRoom(code: string): Room | undefined {
+    return this.rooms.get(code.toUpperCase());
+  }
+
+  getSocketBinding(socketId: string): { code: string; playerId: string } | undefined {
+    return this.socketToRoom.get(socketId);
+  }
+
+  private generateUniqueCode(): string {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      let code = '';
+      for (let i = 0; i < 4; i++) {
+        code += CODE_ALPHABET[crypto.randomInt(0, CODE_ALPHABET.length)];
+      }
+      if (!this.rooms.has(code)) return code;
+    }
+    return crypto.randomBytes(3).toString('hex').toUpperCase();
+  }
+
+  createRoom(
+    socketId: string,
+    playerInput: PlayerJoinInput,
+    settingsInput?: Partial<RoomSettings>,
+  ): { room: Room; player: RoomPlayer } {
+    this.detachSocket(socketId);
+
+    const code = this.generateUniqueCode();
+    const now = Date.now();
+    const name = sanitizeName(playerInput.name, 'اللاعب 1');
+    const initial = sanitizeInitial(playerInput.initial, name);
+    const color = pickUnusedColor([], playerInput.color);
+
+    const host: RoomPlayer = {
+      id: `p_${crypto.randomBytes(5).toString('hex')}`,
+      token: crypto.randomBytes(16).toString('hex'),
+      socketId,
+      name,
+      initial,
+      color,
+      connected: true,
+      isHost: true,
+      rematchReady: false,
+    };
+
+    const settings: RoomSettings = {
+      boxRows: Math.max(2, Math.min(8, settingsInput?.boxRows ?? 4)),
+      boxCols: Math.max(2, Math.min(8, settingsInput?.boxCols ?? 4)),
+      variant: settingsInput?.variant === 'random-start' ? 'random-start' : 'classic',
+      blitzSeconds:
+        settingsInput?.blitzSeconds && settingsInput.blitzSeconds >= 5
+          ? Math.min(60, Math.floor(settingsInput.blitzSeconds))
+          : null,
+      maxPlayers: Math.max(2, Math.min(4, settingsInput?.maxPlayers ?? 2)),
+    };
+
+    const room: Room = {
+      code,
+      status: 'lobby',
+      settings,
+      players: [host],
+      gameState: null,
+      turnDeadline: null,
+      roundNumber: 0,
+      createdAt: now,
+      lastActivity: now,
+    };
+
+    this.rooms.set(code, room);
+    this.socketToRoom.set(socketId, { code, playerId: host.id });
+    return { room, player: host };
+  }
+
+  joinRoom(
+    rawCode: string,
+    socketId: string,
+    playerInput: PlayerJoinInput,
+    existingToken?: string,
+  ):
+    | { ok: true; room: Room; player: RoomPlayer; reconnected: boolean }
+    | { ok: false; error: string } {
+    const code = rawCode.trim().toUpperCase();
+    const room = this.rooms.get(code);
+    if (!room) {
+      return { ok: false, error: 'ROOM_NOT_FOUND' };
+    }
+
+    // Attempt reconnect if token matches an existing player
+    if (existingToken) {
+      const existing = room.players.find((p) => p.token === existingToken);
+      if (existing) {
+        if (existing.socketId && existing.socketId !== socketId) {
+          this.socketToRoom.delete(existing.socketId);
+        }
+        existing.socketId = socketId;
+        existing.connected = true;
+        room.lastActivity = Date.now();
+        this.syncPlayerConnectionInGameState(room);
+        this.socketToRoom.set(socketId, { code, playerId: existing.id });
+        return { ok: true, room, player: existing, reconnected: true };
+      }
+    }
+
+    if (room.status !== 'lobby') {
+      return { ok: false, error: 'GAME_ALREADY_STARTED' };
+    }
+
+    if (room.players.length >= room.settings.maxPlayers) {
+      return { ok: false, error: 'ROOM_FULL' };
+    }
+
+    this.detachSocket(socketId);
+
+    const name = sanitizeName(playerInput.name, `اللاعب ${room.players.length + 1}`);
+    const initial = sanitizeInitial(playerInput.initial, name);
+    const color = pickUnusedColor(
+      room.players.map((p) => p.color),
+      playerInput.color,
+    );
+
+    const player: RoomPlayer = {
+      id: `p_${crypto.randomBytes(5).toString('hex')}`,
+      token: crypto.randomBytes(16).toString('hex'),
+      socketId,
+      name,
+      initial,
+      color,
+      connected: true,
+      isHost: false,
+      rematchReady: false,
+    };
+
+    room.players.push(player);
+    room.lastActivity = Date.now();
+    this.socketToRoom.set(socketId, { code, playerId: player.id });
+    return { ok: true, room, player, reconnected: false };
+  }
+
+  updatePlayerProfile(
+    code: string,
+    playerId: string,
+    patch: PlayerJoinInput,
+  ): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) return { ok: false, error: 'ROOM_NOT_FOUND' };
+    if (room.status !== 'lobby') return { ok: false, error: 'GAME_ALREADY_STARTED' };
+
+    const player = room.players.find((p) => p.id === playerId);
+    if (!player) return { ok: false, error: 'PLAYER_NOT_FOUND' };
+
+    if (patch.name !== undefined) {
+      player.name = sanitizeName(patch.name, player.name);
+    }
+    if (patch.initial !== undefined) {
+      player.initial = sanitizeInitial(patch.initial, player.name);
+    }
+    if (patch.color !== undefined) {
+      player.color = patch.color;
+    }
+
+    room.lastActivity = Date.now();
+    return { ok: true, room };
+  }
+
+  updateSettings(
+    code: string,
+    hostId: string,
+    patch: Partial<RoomSettings>,
+  ): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) return { ok: false, error: 'ROOM_NOT_FOUND' };
+    if (room.status !== 'lobby') return { ok: false, error: 'GAME_ALREADY_STARTED' };
+
+    const host = room.players.find((p) => p.id === hostId && p.isHost);
+    if (!host) return { ok: false, error: 'HOST_ONLY' };
+
+    if (patch.boxRows !== undefined) {
+      room.settings.boxRows = Math.max(2, Math.min(8, Math.floor(patch.boxRows)));
+    }
+    if (patch.boxCols !== undefined) {
+      room.settings.boxCols = Math.max(2, Math.min(8, Math.floor(patch.boxCols)));
+    }
+    if (patch.variant !== undefined) {
+      room.settings.variant = patch.variant === 'random-start' ? 'random-start' : 'classic';
+    }
+    if (patch.blitzSeconds !== undefined) {
+      room.settings.blitzSeconds =
+        patch.blitzSeconds && patch.blitzSeconds >= 5
+          ? Math.min(60, Math.floor(patch.blitzSeconds))
+          : null;
+    }
+    if (patch.maxPlayers !== undefined) {
+      const clamped = Math.max(room.players.length, Math.min(4, Math.floor(patch.maxPlayers)));
+      room.settings.maxPlayers = Math.max(2, clamped);
+    }
+
+    room.lastActivity = Date.now();
+    return { ok: true, room };
+  }
+
+  startGame(
+    code: string,
+    hostId: string,
+  ): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) return { ok: false, error: 'ROOM_NOT_FOUND' };
+
+    const host = room.players.find((p) => p.id === hostId && p.isHost);
+    if (!host) return { ok: false, error: 'HOST_ONLY' };
+    if (room.players.length < 2) return { ok: false, error: 'NEED_TWO_PLAYERS' };
+
+    return this.beginMatch(room);
+  }
+
+  private beginMatch(room: Room): { ok: true; room: Room } {
+    room.roundNumber += 1;
+    for (const p of room.players) {
+      p.rematchReady = false;
+    }
+
+    // Rotate starting order each round for fairness
+    const offset = (room.roundNumber - 1) % room.players.length;
+    const orderedPlayers: PlayerInfo[] = [];
+    for (let i = 0; i < room.players.length; i++) {
+      const rp = room.players[(i + offset) % room.players.length];
+      orderedPlayers.push({
+        id: rp.id,
+        name: rp.name,
+        initial: rp.initial,
+        color: rp.color,
+        connected: rp.connected,
+      });
+    }
+
+    room.gameState = createGameState({
+      boxRows: room.settings.boxRows,
+      boxCols: room.settings.boxCols,
+      variant: room.settings.variant,
+      blitzSeconds: room.settings.blitzSeconds,
+      players: orderedPlayers,
+    });
+    room.status = 'playing';
+    room.turnDeadline = room.settings.blitzSeconds
+      ? Date.now() + room.settings.blitzSeconds * 1000
+      : null;
+    room.lastActivity = Date.now();
+
+    return { ok: true, room };
+  }
+
+  makeMove(
+    code: string,
+    playerId: string,
+    move: Move,
+  ):
+    | { ok: true; room: Room; closedCount: number; extraTurn: boolean }
+    | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room || !room.gameState || room.status !== 'playing') {
+      return { ok: false, error: 'GAME_NOT_ACTIVE' };
+    }
+
+    const res = applyMove(room.gameState, move, playerId);
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+
+    room.gameState = res.state;
+    room.lastActivity = Date.now();
+
+    if (res.state.status === 'finished') {
+      room.status = 'finished';
+      room.turnDeadline = null;
+    } else {
+      room.turnDeadline = room.settings.blitzSeconds
+        ? Date.now() + room.settings.blitzSeconds * 1000
+        : null;
+    }
+
+    return {
+      ok: true,
+      room,
+      closedCount: res.closedBoxes.length,
+      extraTurn: res.extraTurn,
+    };
+  }
+
+  applyBlitzTimeout(code: string): { ok: true; room: Room } | { ok: false } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room || !room.gameState || room.status !== 'playing') {
+      return { ok: false };
+    }
+    const available = getAvailableMoves(room.gameState);
+    if (available.length === 0) return { ok: false };
+
+    const randomMove = available[crypto.randomInt(0, available.length)];
+    const currentPlayer = room.gameState.players[room.gameState.currentPlayerIndex];
+    const res = this.makeMove(code, currentPlayer.id, randomMove);
+    return res.ok ? { ok: true, room: res.room } : { ok: false };
+  }
+
+  requestRematch(
+    code: string,
+    playerId: string,
+  ): { ok: true; room: Room; started: boolean } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) return { ok: false, error: 'ROOM_NOT_FOUND' };
+    if (room.status !== 'finished') return { ok: false, error: 'GAME_NOT_FINISHED' };
+
+    const player = room.players.find((p) => p.id === playerId);
+    if (!player) return { ok: false, error: 'PLAYER_NOT_FOUND' };
+
+    player.rematchReady = true;
+    room.lastActivity = Date.now();
+
+    const connectedPlayers = room.players.filter((p) => p.connected);
+    const allReady =
+      connectedPlayers.length >= 2 && connectedPlayers.every((p) => p.rematchReady);
+
+    if (allReady) {
+      this.beginMatch(room);
+      return { ok: true, room, started: true };
+    }
+
+    return { ok: true, room, started: false };
+  }
+
+  returnToLobby(
+    code: string,
+    hostId: string,
+  ): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) return { ok: false, error: 'ROOM_NOT_FOUND' };
+
+    const host = room.players.find((p) => p.id === hostId && p.isHost);
+    if (!host) return { ok: false, error: 'HOST_ONLY' };
+
+    room.status = 'lobby';
+    room.gameState = null;
+    room.turnDeadline = null;
+    for (const p of room.players) {
+      p.rematchReady = false;
+    }
+    room.lastActivity = Date.now();
+    return { ok: true, room };
+  }
+
+  detachSocket(socketId: string): Room | null {
+    const binding = this.socketToRoom.get(socketId);
+    if (!binding) return null;
+    this.socketToRoom.delete(socketId);
+
+    const room = this.rooms.get(binding.code);
+    if (!room) return null;
+
+    const player = room.players.find((p) => p.id === binding.playerId);
+    if (player && player.socketId === socketId) {
+      player.socketId = null;
+      player.connected = false;
+      this.syncPlayerConnectionInGameState(room);
+      room.lastActivity = Date.now();
+    }
+    return room;
+  }
+
+  leaveRoom(code: string, playerId: string): { room: Room | null; deleted: boolean } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) return { room: null, deleted: false };
+
+    const idx = room.players.findIndex((p) => p.id === playerId);
+    if (idx === -1) return { room, deleted: false };
+
+    const [removed] = room.players.splice(idx, 1);
+    if (removed.socketId) {
+      this.socketToRoom.delete(removed.socketId);
+    }
+
+    if (room.players.length === 0) {
+      this.rooms.delete(room.code);
+      return { room: null, deleted: true };
+    }
+
+    if (removed.isHost) {
+      const nextHost = room.players.find((p) => p.connected) ?? room.players[0];
+      if (nextHost) nextHost.isHost = true;
+    }
+
+    // If someone explicitly leaves during an active 2-player game, return remaining player to lobby
+    if (room.status === 'playing' && room.players.length < 2) {
+      room.status = 'lobby';
+      room.gameState = null;
+      room.turnDeadline = null;
+    }
+
+    room.lastActivity = Date.now();
+    return { room, deleted: false };
+  }
+
+  cleanupStaleRooms(maxIdleMs = 30 * 60 * 1000): number {
+    const now = Date.now();
+    let removed = 0;
+    for (const [code, room] of this.rooms.entries()) {
+      const anyConnected = room.players.some((p) => p.connected);
+      const limit = anyConnected ? maxIdleMs : 5 * 60 * 1000;
+      if (now - room.lastActivity > limit) {
+        for (const p of room.players) {
+          if (p.socketId) this.socketToRoom.delete(p.socketId);
+        }
+        this.rooms.delete(code);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
+  private syncPlayerConnectionInGameState(room: Room): void {
+    if (!room.gameState) return;
+    for (const gp of room.gameState.players) {
+      const rp = room.players.find((p) => p.id === gp.id);
+      if (rp) {
+        gp.connected = rp.connected;
+      }
+    }
+  }
+
+  serializeRoom(room: Room): PublicRoomState {
+    return {
+      code: room.code,
+      status: room.status,
+      settings: { ...room.settings },
+      players: room.players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        initial: p.initial,
+        color: p.color,
+        connected: p.connected,
+        isHost: p.isHost,
+        rematchReady: p.rematchReady,
+      })),
+      gameState: room.gameState,
+      turnDeadline: room.turnDeadline,
+      serverNow: Date.now(),
+      roundNumber: room.roundNumber,
+    };
+  }
+}

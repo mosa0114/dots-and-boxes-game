@@ -1,0 +1,88 @@
+import { io, type Socket } from 'socket.io-client';
+import type { GameState, GameVariant } from '@dots/engine';
+
+export interface PublicRoomPlayer {
+  id: string;
+  name: string;
+  initial: string;
+  color: string;
+  connected: boolean;
+  isHost: boolean;
+  rematchReady: boolean;
+}
+
+export interface RoomSettings {
+  boxRows: number;
+  boxCols: number;
+  variant: GameVariant;
+  blitzSeconds: number | null;
+  maxPlayers: number;
+}
+
+export interface PublicRoomState {
+  code: string;
+  status: 'lobby' | 'playing' | 'finished';
+  settings: RoomSettings;
+  players: PublicRoomPlayer[];
+  gameState: GameState | null;
+  turnDeadline: number | null;
+  serverNow: number;
+  roundNumber: number;
+}
+
+export interface ReactionEvent {
+  id: string;
+  playerId: string;
+  emoji: string;
+}
+
+let socketInstance: Socket | null = null;
+
+export function getSocket(): Socket {
+  if (!socketInstance) {
+    const serverUrl = import.meta.env.VITE_SERVER_URL || undefined;
+    socketInstance = io(serverUrl, {
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 600,
+    });
+  }
+  return socketInstance;
+}
+
+const SESSION_KEY = 'dots_boxes_room_session';
+
+export interface StoredSession {
+  code: string;
+  playerId: string;
+  token: string;
+}
+
+export function saveRoomSession(session: StoredSession) {
+  try {
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function loadRoomSession(code?: string): StoredSession | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredSession;
+    if (code && parsed.code.toUpperCase() !== code.toUpperCase()) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearRoomSession() {
+  try {
+    sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
