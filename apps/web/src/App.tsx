@@ -1,13 +1,20 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Home, CheckSquare, Square, Users } from 'lucide-react';
 import {
   applyMove,
+  applyXOMove,
   createGameState,
+  createXOState,
   getAvailableMoves,
+  getAvailableXOMoves,
   type AIDifficulty,
   type GameConfig,
   type GameState,
+  type GameType,
   type Move,
+  type XOConfig,
+  type XOMove,
+  type XOState,
 } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from './i18n';
 import {
@@ -36,9 +43,10 @@ import { playBoxClosed, playPenStroke, playWinFanfare, setSoundMuted } from './s
 import { NotebookShell } from './components/NotebookShell';
 import { SetupPanel } from './components/SetupPanel';
 import { OnlineLobby } from './components/OnlineLobby';
-import { ScoreBar } from './components/ScoreBar';
+import { ScoreBar, type ScoreBarGameView } from './components/ScoreBar';
 import { GameBoard } from './components/GameBoard';
-import { GameOverModal } from './components/GameOverModal';
+import { XOBoard } from './components/XOBoard';
+import { GameOverModal, type GameOverStateView } from './components/GameOverModal';
 import { RoomCommsBar } from './components/RoomCommsBar';
 
 const QUICK_EMOJIS = ['👏', '🔥', '😅', '🎯', '🧠'];
@@ -59,9 +67,41 @@ function readRoomCodeFromUrl(): string {
   return match ? match[1].toUpperCase() : '';
 }
 
+function xoToScoreView(
+  xo: XOState,
+  seriesStats?: Record<string, SeriesPlayerStats>,
+): ScoreBarGameView {
+  const scores: Record<string, number> = {};
+  for (const p of xo.players) {
+    scores[p.id] = seriesStats?.[p.id]?.wins ?? 0;
+  }
+  return {
+    players: xo.players,
+    currentPlayerIndex: xo.currentPlayerIndex,
+    scores,
+    status: xo.status,
+  };
+}
+
+function xoToGameOverView(
+  xo: XOState,
+  seriesStats?: Record<string, SeriesPlayerStats>,
+): GameOverStateView {
+  const scores: Record<string, number> = {};
+  for (const p of xo.players) {
+    scores[p.id] = seriesStats?.[p.id]?.wins ?? 0;
+  }
+  return {
+    players: xo.players,
+    scores,
+    winnerIds: xo.winnerIds,
+  };
+}
+
 export const App: React.FC = () => {
   const [lang, setLang] = useState<Lang>('ar');
   const [theme, setTheme] = useState<BoardTheme>('notebook');
+  const [activeGame, setActiveGame] = useState<GameType>('dots');
   const [muted, setMuted] = useState(false);
   const [guestProfile, setGuestProfile] = useState<GuestProfile>(() => loadGuestProfile());
 
@@ -71,19 +111,29 @@ export const App: React.FC = () => {
   const [isRoomBusy, setIsRoomBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
-  // Offline (Local / AI) game state + continuous series score
+  // Offline (Local / AI) state for Dots & Boxes
   const [localConfig, setLocalConfig] = useState<GameConfig | null>(null);
   const [localState, setLocalState] = useState<GameState | null>(null);
+
+  // Offline (Local / AI) state for X-O
+  const [localXOConfig, setLocalXOConfig] = useState<XOConfig | null>(null);
+  const [localXOState, setLocalXOState] = useState<XOState | null>(null);
+
+  // Shared local series stats & timer
   const [localRoundNumber, setLocalRoundNumber] = useState(1);
   const [localSeriesStats, setLocalSeriesStats] = useState<Record<string, SeriesPlayerStats>>({});
   const [localTurnDeadline, setLocalTurnDeadline] = useState<number | null>(null);
   const [isAIThinking, setIsAIThinking] = useState(false);
 
-  // Online room state + 0ms optimistic move state
+  // Online room state + 0ms optimistic move state (for both Dots & X-O)
   const [onlineRoom, setOnlineRoom] = useState<PublicRoomState | null>(null);
   const [optimisticOnline, setOptimisticOnline] = useState<{
     roundNumber: number;
     state: GameState;
+  } | null>(null);
+  const [optimisticXO, setOptimisticXO] = useState<{
+    roundNumber: number;
+    state: XOState;
   } | null>(null);
   const [myPlayerId, setMyPlayerId] = useState<string | null>(null);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
@@ -181,6 +231,7 @@ export const App: React.FC = () => {
       transportRef.current.joinRoom(saved.code, {}, saved.token).then((res) => {
         if (res?.ok && res.room && res.playerId) {
           setOnlineRoom(res.room);
+          setActiveGame(res.room.settings.gameType === 'xo' ? 'xo' : 'dots');
           setMyPlayerId(res.playerId);
           setClockOffsetMs(res.room.serverNow - Date.now());
         } else {
@@ -198,13 +249,22 @@ export const App: React.FC = () => {
       },
       onRoomState: (room) => {
         setOnlineRoom(room);
+        setActiveGame(room.settings.gameType === 'xo' ? 'xo' : 'dots');
         setClockOffsetMs(room.serverNow - Date.now());
 
-        // Reconcile optimistic move once server confirms or round changes
+        // Reconcile optimistic Dots move
         setOptimisticOnline((prevOpt) => {
           if (!prevOpt) return null;
           if (!room.gameState || room.roundNumber !== prevOpt.roundNumber) return null;
           if (room.gameState.moveCount >= prevOpt.state.moveCount) return null;
+          return prevOpt;
+        });
+
+        // Reconcile optimistic X-O move
+        setOptimisticXO((prevOpt) => {
+          if (!prevOpt) return null;
+          if (!room.xoState || room.roundNumber !== prevOpt.roundNumber) return null;
+          if (room.xoState.moveCount >= prevOpt.state.moveCount) return null;
           return prevOpt;
         });
 
@@ -221,6 +281,20 @@ export const App: React.FC = () => {
             } else if (lm && lm.closedBoxes.length > 0) {
               playBoxClosed(lm.closedBoxes.length);
               showToast(lm.closedBoxes.length >= 2 ? t.doubleBoxToast : t.extraTurnToast);
+            } else {
+              playPenStroke();
+            }
+            prevMoveCountRef.current = mc;
+          }
+        } else if (room.xoState) {
+          if (room.roundNumber !== prevRoundRef.current) {
+            prevRoundRef.current = room.roundNumber;
+            prevMoveCountRef.current = 0;
+          }
+          const mc = room.xoState.moveCount;
+          if (mc > prevMoveCountRef.current) {
+            if (room.xoState.status === 'finished') {
+              playWinFanfare();
             } else {
               playPenStroke();
             }
@@ -248,6 +322,7 @@ export const App: React.FC = () => {
         clearRoomSession();
         setOnlineRoom(null);
         setOptimisticOnline(null);
+        setOptimisticXO(null);
         setMyPlayerId(null);
         prevMoveCountRef.current = 0;
         window.history.replaceState({}, '', window.location.pathname || '/');
@@ -279,23 +354,31 @@ export const App: React.FC = () => {
     t.hostClosedRoomToast,
   ]);
 
-  // Record finished match into zero-login Guest Account stats (once per match)
+  // Record finished online match into zero-login Guest Account stats (once per match)
   useEffect(() => {
-    if (onlineRoom?.status === 'finished' && onlineRoom.gameState && myPlayerId) {
+    if (onlineRoom?.status === 'finished' && myPlayerId) {
       const key = `online-${onlineRoom.code}-${onlineRoom.roundNumber}`;
       if (recordedMatchKeyRef.current !== key) {
-        recordedMatchKeyRef.current = key;
-        const gs = onlineRoom.gameState;
-        const draw = gs.winnerIds.length > 1;
-        const won = !draw && gs.winnerIds.includes(myPlayerId);
-        setGuestProfile(
-          recordGuestMatchResult({ won, draw, boxesClosed: gs.scores[myPlayerId] ?? 0 }),
-        );
+        if (onlineRoom.gameState) {
+          recordedMatchKeyRef.current = key;
+          const gs = onlineRoom.gameState;
+          const draw = gs.winnerIds.length > 1;
+          const won = !draw && gs.winnerIds.includes(myPlayerId);
+          setGuestProfile(
+            recordGuestMatchResult({ won, draw, boxesClosed: gs.scores[myPlayerId] ?? 0 }),
+          );
+        } else if (onlineRoom.xoState) {
+          recordedMatchKeyRef.current = key;
+          const xs = onlineRoom.xoState;
+          const draw = xs.winnerIds.length > 1;
+          const won = !draw && xs.winnerIds.includes(myPlayerId);
+          setGuestProfile(recordGuestMatchResult({ won, draw, boxesClosed: 0 }));
+        }
       }
     }
   }, [onlineRoom, myPlayerId]);
 
-  // Record Local / AI finished match into both Local Series Stats and Guest Account Stats
+  // Record Local / AI Dots finished match
   useEffect(() => {
     if (!localState || localState.status !== 'finished') return;
 
@@ -319,7 +402,7 @@ export const App: React.FC = () => {
     }
 
     if (localState.players.some((p) => p.isAI)) {
-      const key = `ai-${localRoundNumber}-${localState.moveCount}`;
+      const key = `ai-dots-${localRoundNumber}-${localState.moveCount}`;
       if (recordedMatchKeyRef.current !== key) {
         recordedMatchKeyRef.current = key;
         const draw = localState.winnerIds.length > 1;
@@ -331,7 +414,41 @@ export const App: React.FC = () => {
     }
   }, [localState, localRoundNumber]);
 
-  // Apply a local/AI move
+  // Record Local / AI X-O finished match
+  useEffect(() => {
+    if (!localXOState || localXOState.status !== 'finished') return;
+
+    if (recordedLocalSeriesRoundRef.current !== localRoundNumber) {
+      recordedLocalSeriesRoundRef.current = localRoundNumber;
+      const isDraw = localXOState.winnerIds.length > 1;
+      setLocalSeriesStats((prev) => {
+        const next: Record<string, SeriesPlayerStats> = { ...prev };
+        for (const p of localXOState.players) {
+          const cur = next[p.id] ?? { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
+          const won = !isDraw && localXOState.winnerIds.includes(p.id);
+          next[p.id] = {
+            wins: cur.wins + (won ? 1 : 0),
+            draws: cur.draws + (isDraw ? 1 : 0),
+            totalBoxes: cur.totalBoxes + (won ? 1 : 0),
+            gamesPlayed: cur.gamesPlayed + 1,
+          };
+        }
+        return next;
+      });
+    }
+
+    if (localXOState.players.some((p) => p.isAI)) {
+      const key = `ai-xo-${localRoundNumber}-${localXOState.moveCount}`;
+      if (recordedMatchKeyRef.current !== key) {
+        recordedMatchKeyRef.current = key;
+        const draw = localXOState.winnerIds.length > 1;
+        const won = !draw && localXOState.winnerIds.includes('human');
+        setGuestProfile(recordGuestMatchResult({ won, draw, boxesClosed: 0 }));
+      }
+    }
+  }, [localXOState, localRoundNumber]);
+
+  // Apply local/AI Dots move
   const commitLocalMove = useCallback(
     (move: Move) => {
       setLocalState((prev) => {
@@ -360,10 +477,30 @@ export const App: React.FC = () => {
     [showToast, t.doubleBoxToast, t.extraTurnToast],
   );
 
-  // Trigger AI turn when current player is AI
+  // Apply local/AI X-O move
+  const commitLocalXOMove = useCallback((move: XOMove) => {
+    setLocalXOState((prev) => {
+      if (!prev || prev.status !== 'playing') return prev;
+      const res = applyXOMove(prev, move);
+      if (!res.ok) return prev;
+
+      if (res.state.status === 'finished') {
+        playWinFanfare();
+        setLocalTurnDeadline(null);
+      } else {
+        playPenStroke();
+        if (res.state.blitzSeconds) {
+          setLocalTurnDeadline(Date.now() + res.state.blitzSeconds * 1000);
+        }
+      }
+      return res.state;
+    });
+  }, []);
+
+  // Trigger AI turn for Dots & Boxes
   useEffect(() => {
     if (!localState || localState.status !== 'playing') {
-      setIsAIThinking(false);
+      if (!localXOState) setIsAIThinking(false);
       return;
     }
     const current = localState.players[localState.currentPlayerIndex];
@@ -388,33 +525,86 @@ export const App: React.FC = () => {
         }
       };
       worker.addEventListener('message', handleMessage);
-      worker.postMessage({ requestId: reqId, state: localState, difficulty });
+      worker.postMessage({ kind: 'dots', requestId: reqId, state: localState, difficulty });
     }, 320);
 
     return () => {
       cancelled = true;
       window.clearTimeout(delayTimer);
     };
-  }, [localState, commitLocalMove]);
+  }, [localState, localXOState, commitLocalMove]);
 
-  // Local Blitz timer auto-move
+  // Trigger AI turn for X-O
   useEffect(() => {
-    if (!localState || localState.status !== 'playing' || !localTurnDeadline) return;
-    const current = localState.players[localState.currentPlayerIndex];
-    if (current?.isAI) return;
+    if (!localXOState || localXOState.status !== 'playing') {
+      if (!localState) setIsAIThinking(false);
+      return;
+    }
+    const current = localXOState.players[localXOState.currentPlayerIndex];
+    if (!current?.isAI) {
+      setIsAIThinking(false);
+      return;
+    }
 
-    const ms = Math.max(150, localTurnDeadline - Date.now());
-    const timer = window.setTimeout(() => {
-      const avail = getAvailableMoves(localState);
-      if (avail.length > 0) {
-        const randMove = avail[Math.floor(Math.random() * avail.length)];
-        showToast(t.timeoutToast);
-        commitLocalMove(randMove);
-      }
-    }, ms);
+    setIsAIThinking(true);
+    const worker = aiWorkerRef.current;
+    const reqId = ++aiReqIdRef.current;
+    const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
 
-    return () => window.clearTimeout(timer);
-  }, [localState, localTurnDeadline, commitLocalMove, showToast, t.timeoutToast]);
+    let cancelled = false;
+    const delayTimer = window.setTimeout(() => {
+      if (cancelled || !worker) return;
+      const handleMessage = (ev: MessageEvent<{ requestId: number; move: XOMove | null }>) => {
+        if (ev.data.requestId !== reqId) return;
+        worker.removeEventListener('message', handleMessage);
+        if (!cancelled && ev.data.move) {
+          commitLocalXOMove(ev.data.move);
+        }
+      };
+      worker.addEventListener('message', handleMessage);
+      worker.postMessage({ kind: 'xo', requestId: reqId, state: localXOState, difficulty });
+    }, 320);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(delayTimer);
+    };
+  }, [localXOState, localState, commitLocalXOMove]);
+
+  // Local Blitz timer auto-move (supports both Dots & X-O)
+  useEffect(() => {
+    if (!localTurnDeadline) return;
+
+    if (localState && localState.status === 'playing') {
+      const current = localState.players[localState.currentPlayerIndex];
+      if (current?.isAI) return;
+      const ms = Math.max(150, localTurnDeadline - Date.now());
+      const timer = window.setTimeout(() => {
+        const avail = getAvailableMoves(localState);
+        if (avail.length > 0) {
+          const randMove = avail[Math.floor(Math.random() * avail.length)];
+          showToast(t.timeoutToast);
+          commitLocalMove(randMove);
+        }
+      }, ms);
+      return () => window.clearTimeout(timer);
+    }
+
+    if (localXOState && localXOState.status === 'playing') {
+      const current = localXOState.players[localXOState.currentPlayerIndex];
+      if (current?.isAI) return;
+      const ms = Math.max(150, localTurnDeadline - Date.now());
+      const timer = window.setTimeout(() => {
+        const avail = getAvailableXOMoves(localXOState);
+        if (avail.length > 0) {
+          const randMove = avail[Math.floor(Math.random() * avail.length)];
+          showToast(t.timeoutToast);
+          commitLocalXOMove(randMove);
+        }
+      }, ms);
+      return () => window.clearTimeout(timer);
+    }
+  }, [localState, localXOState, localTurnDeadline, commitLocalMove, commitLocalXOMove, showToast, t.timeoutToast]);
 
   // Online room handlers
   const handleCreateOnlineRoom = async (
@@ -432,7 +622,9 @@ export const App: React.FC = () => {
       }
       saveRoomSession({ code: res.code, playerId: res.playerId, token: res.token });
       setOnlineRoom(res.room);
+      setActiveGame(res.room.settings.gameType === 'xo' ? 'xo' : 'dots');
       setOptimisticOnline(null);
+      setOptimisticXO(null);
       setMyPlayerId(res.playerId);
       setClockOffsetMs(res.room.serverNow - Date.now());
       setConfirmTapMode(res.room.settings.boxRows >= 6);
@@ -459,7 +651,9 @@ export const App: React.FC = () => {
       }
       saveRoomSession({ code: res.code, playerId: res.playerId, token: res.token });
       setOnlineRoom(res.room);
+      setActiveGame(res.room.settings.gameType === 'xo' ? 'xo' : 'dots');
       setOptimisticOnline(null);
+      setOptimisticXO(null);
       setMyPlayerId(res.playerId);
       setClockOffsetMs(res.room.serverNow - Date.now());
       setConfirmTapMode(res.room.settings.boxRows >= 6);
@@ -470,7 +664,7 @@ export const App: React.FC = () => {
     }
   };
 
-  // ZERO-LAG Optimistic Move: renders locally in 0ms while committing atomically to Firebase!
+  // ZERO-LAG Optimistic Move for Dots & Boxes
   const handleOnlineMove = (move: Move) => {
     if (!onlineRoom || !onlineRoom.gameState || !myPlayerId) return;
     const baseState =
@@ -482,7 +676,6 @@ export const App: React.FC = () => {
     const optRes = applyMove(baseState, move, myPlayerId);
     if (!optRes.ok) return;
 
-    // Instant 0ms local visual + audio feedback!
     prevRoundRef.current = onlineRoom.roundNumber;
     prevMoveCountRef.current = optRes.state.moveCount;
     if (optRes.state.status === 'finished') {
@@ -496,11 +689,36 @@ export const App: React.FC = () => {
 
     setOptimisticOnline({ roundNumber: onlineRoom.roundNumber, state: optRes.state });
     if (optimisticTimerRef.current) window.clearTimeout(optimisticTimerRef.current);
-    optimisticTimerRef.current = window.setTimeout(() => {
-      setOptimisticOnline(null);
-    }, 3500);
+    optimisticTimerRef.current = window.setTimeout(() => setOptimisticOnline(null), 3500);
 
     transportRef.current?.makeMove(move, expectedCount);
+  };
+
+  // ZERO-LAG Optimistic Move for X-O
+  const handleOnlineXOMove = (move: XOMove) => {
+    if (!onlineRoom || !onlineRoom.xoState || !myPlayerId) return;
+    const baseState =
+      optimisticXO && optimisticXO.roundNumber === onlineRoom.roundNumber
+        ? optimisticXO.state
+        : onlineRoom.xoState;
+
+    const expectedCount = baseState.moveCount;
+    const optRes = applyXOMove(baseState, move, myPlayerId);
+    if (!optRes.ok) return;
+
+    prevRoundRef.current = onlineRoom.roundNumber;
+    prevMoveCountRef.current = optRes.state.moveCount;
+    if (optRes.state.status === 'finished') {
+      playWinFanfare();
+    } else {
+      playPenStroke();
+    }
+
+    setOptimisticXO({ roundNumber: onlineRoom.roundNumber, state: optRes.state });
+    if (optimisticTimerRef.current) window.clearTimeout(optimisticTimerRef.current);
+    optimisticTimerRef.current = window.setTimeout(() => setOptimisticXO(null), 3500);
+
+    transportRef.current?.makeXOMove(move, expectedCount);
   };
 
   const handleLeaveOnlineRoom = () => {
@@ -509,6 +727,7 @@ export const App: React.FC = () => {
     clearRoomSession();
     setOnlineRoom(null);
     setOptimisticOnline(null);
+    setOptimisticXO(null);
     setMyPlayerId(null);
     prevMoveCountRef.current = 0;
     window.history.replaceState({}, '', window.location.pathname || '/');
@@ -516,6 +735,8 @@ export const App: React.FC = () => {
 
   const handleStartLocalOrAI = (config: GameConfig) => {
     setErrorText(null);
+    setLocalXOState(null);
+    setLocalXOConfig(null);
     const state = createGameState(config);
     setLocalConfig(config);
     setLocalState(state);
@@ -526,28 +747,73 @@ export const App: React.FC = () => {
     setLocalTurnDeadline(config.blitzSeconds ? Date.now() + config.blitzSeconds * 1000 : null);
   };
 
+  const handleStartLocalOrAIXO = (config: XOConfig) => {
+    setErrorText(null);
+    setLocalState(null);
+    setLocalConfig(null);
+    const state = createXOState(config);
+    setLocalXOConfig(config);
+    setLocalXOState(state);
+    setLocalRoundNumber(1);
+    setLocalSeriesStats({});
+    recordedLocalSeriesRoundRef.current = 0;
+    setLocalTurnDeadline(config.blitzSeconds ? Date.now() + config.blitzSeconds * 1000 : null);
+  };
+
   const handleLocalRematch = () => {
-    if (!localConfig) return;
-    const nextRound = localRoundNumber + 1;
-    // Rotate starting player each round for fairness
-    const rotated = localConfig.players.map(
-      (_, i) => localConfig.players[(i + (nextRound - 1)) % localConfig.players.length],
-    );
-    const nextState = createGameState({ ...localConfig, players: rotated });
-    setLocalRoundNumber(nextRound);
-    setLocalState(nextState);
-    setLocalTurnDeadline(
-      localConfig.blitzSeconds ? Date.now() + localConfig.blitzSeconds * 1000 : null,
-    );
+    if (localConfig) {
+      const nextRound = localRoundNumber + 1;
+      const rotated = localConfig.players.map(
+        (_, i) => localConfig.players[(i + (nextRound - 1)) % localConfig.players.length],
+      );
+      const nextState = createGameState({ ...localConfig, players: rotated });
+      setLocalRoundNumber(nextRound);
+      setLocalState(nextState);
+      setLocalTurnDeadline(
+        localConfig.blitzSeconds ? Date.now() + localConfig.blitzSeconds * 1000 : null,
+      );
+      return;
+    }
+    if (localXOConfig) {
+      const nextRound = localRoundNumber + 1;
+      const swap = nextRound % 2 === 0;
+      const [a, b] = localXOConfig.players;
+      const players: [typeof a, typeof b] = swap
+        ? [{ ...b, initial: 'X' }, { ...a, initial: 'O' }]
+        : [{ ...a, initial: 'X' }, { ...b, initial: 'O' }];
+      const nextState = createXOState({ ...localXOConfig, players });
+      setLocalRoundNumber(nextRound);
+      setLocalXOState(nextState);
+      setLocalTurnDeadline(
+        localXOConfig.blitzSeconds ? Date.now() + localXOConfig.blitzSeconds * 1000 : null,
+      );
+    }
   };
 
   const handleExitLocal = () => {
     setLocalState(null);
     setLocalConfig(null);
+    setLocalXOState(null);
+    setLocalXOConfig(null);
     setLocalSeriesStats({});
     setLocalRoundNumber(1);
     recordedLocalSeriesRoundRef.current = 0;
     setLocalTurnDeadline(null);
+  };
+
+  const handleCornerGameSwitch = (nextGame: GameType) => {
+    if (nextGame === activeGame) return;
+    setErrorText(null);
+    // Allow Host to switch the room's game live while in Lobby!
+    if (onlineRoom && onlineRoom.status === 'lobby') {
+      const me = onlineRoom.players.find((p) => p.id === myPlayerId);
+      if (me?.isHost) {
+        transportRef.current?.updateSettings({ gameType: nextGame });
+        setActiveGame(nextGame);
+      }
+      return;
+    }
+    setActiveGame(nextGame);
   };
 
   const toggleMute = () => {
@@ -559,27 +825,66 @@ export const App: React.FC = () => {
   };
 
   const isChalk = theme === 'chalkboard';
-  const activeOnlineGame = onlineRoom && onlineRoom.gameState && onlineRoom.status !== 'lobby';
-  const displayOnlineState =
-    activeOnlineGame &&
+  const activeOnlineDots = Boolean(onlineRoom && onlineRoom.gameState && onlineRoom.status !== 'lobby');
+  const activeOnlineXO = Boolean(onlineRoom && onlineRoom.xoState && onlineRoom.status !== 'lobby');
+  const inActiveMatch = Boolean(activeOnlineDots || activeOnlineXO || localState || localXOState);
+
+  const displayOnlineDots =
+    activeOnlineDots &&
+    onlineRoom?.gameState &&
     optimisticOnline &&
     optimisticOnline.roundNumber === onlineRoom.roundNumber &&
-    optimisticOnline.state.moveCount > onlineRoom.gameState!.moveCount
+    optimisticOnline.state.moveCount > onlineRoom.gameState.moveCount
       ? optimisticOnline.state
       : onlineRoom?.gameState ?? null;
 
+  const displayOnlineXO =
+    activeOnlineXO &&
+    onlineRoom?.xoState &&
+    optimisticXO &&
+    optimisticXO.roundNumber === onlineRoom.roundNumber &&
+    optimisticXO.state.moveCount > onlineRoom.xoState.moveCount
+      ? optimisticXO.state
+      : onlineRoom?.xoState ?? null;
+
   const myOnlinePlayer = onlineRoom?.players.find((p) => p.id === myPlayerId);
-  const canInteractOnline = Boolean(
-    activeOnlineGame &&
-      displayOnlineState &&
-      displayOnlineState.status === 'playing' &&
-      displayOnlineState.players[displayOnlineState.currentPlayerIndex]?.id === myPlayerId,
+  const disableGameSwitch =
+    inActiveMatch || Boolean(onlineRoom && onlineRoom.status === 'lobby' && !myOnlinePlayer?.isHost);
+
+  const canInteractOnlineDots = Boolean(
+    activeOnlineDots &&
+      displayOnlineDots &&
+      displayOnlineDots.status === 'playing' &&
+      displayOnlineDots.players[displayOnlineDots.currentPlayerIndex]?.id === myPlayerId,
   );
 
-  const canInteractLocal = Boolean(
+  const canInteractOnlineXO = Boolean(
+    activeOnlineXO &&
+      displayOnlineXO &&
+      displayOnlineXO.status === 'playing' &&
+      displayOnlineXO.players[displayOnlineXO.currentPlayerIndex]?.id === myPlayerId,
+  );
+
+  const canInteractLocalDots = Boolean(
     localState &&
       localState.status === 'playing' &&
       !localState.players[localState.currentPlayerIndex]?.isAI,
+  );
+
+  const canInteractLocalXO = Boolean(
+    localXOState &&
+      localXOState.status === 'playing' &&
+      !localXOState.players[localXOState.currentPlayerIndex]?.isAI,
+  );
+
+  const onlineXOScoreView = useMemo(
+    () => (displayOnlineXO ? xoToScoreView(displayOnlineXO, onlineRoom?.seriesStats) : null),
+    [displayOnlineXO, onlineRoom?.seriesStats],
+  );
+
+  const localXOScoreView = useMemo(
+    () => (localXOState ? xoToScoreView(localXOState, localSeriesStats) : null),
+    [localXOState, localSeriesStats],
   );
 
   const commsBarNode =
@@ -606,15 +911,19 @@ export const App: React.FC = () => {
       lang={lang}
       theme={theme}
       muted={muted}
+      activeGame={activeGame}
+      disableGameSwitch={disableGameSwitch}
+      onChangeGame={handleCornerGameSwitch}
       onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
       onChangeTheme={setTheme}
       onToggleMute={toggleMute}
     >
       {/* VIEW 1: Setup Menu */}
-      {!onlineRoom && !localState && (
+      {!onlineRoom && !localState && !localXOState && (
         <SetupPanel
           lang={lang}
           theme={theme}
+          activeGame={activeGame}
           guestProfile={guestProfile}
           initialRoomCode={initialRoomCode}
           serverConnected={serverConnected}
@@ -626,6 +935,7 @@ export const App: React.FC = () => {
           onCreateOnlineRoom={handleCreateOnlineRoom}
           onJoinOnlineRoom={handleJoinOnlineRoom}
           onStartLocalOrAI={handleStartLocalOrAI}
+          onStartLocalOrAIXO={handleStartLocalOrAIXO}
         />
       )}
 
@@ -647,10 +957,9 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* VIEW 3: Active Online Match */}
-      {activeOnlineGame && displayOnlineState && (
+      {/* VIEW 3A: Active Online Dots & Boxes Match */}
+      {activeOnlineDots && displayOnlineDots && onlineRoom && (
         <div className="relative">
-          {/* Top room info ribbon */}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-80">
             <span className="inline-flex items-center gap-1.5">
               <Users className="h-3.5 w-3.5" />
@@ -667,7 +976,8 @@ export const App: React.FC = () => {
           </div>
 
           <ScoreBar
-            state={displayOnlineState}
+            state={displayOnlineDots}
+            gameType="dots"
             theme={theme}
             lang={lang}
             isOnline
@@ -679,7 +989,6 @@ export const App: React.FC = () => {
             roundNumber={onlineRoom.roundNumber}
           />
 
-          {/* Floating quick emoji reactions */}
           <div className="pointer-events-none relative h-0">
             {reactions.map((r, idx) => {
               const sender = onlineRoom.players.find((p) => p.id === r.playerId);
@@ -701,15 +1010,14 @@ export const App: React.FC = () => {
           </div>
 
           <GameBoard
-            state={displayOnlineState}
+            state={displayOnlineDots}
             theme={theme}
             lang={lang}
-            canInteract={canInteractOnline}
+            canInteract={canInteractOnlineDots}
             confirmTapMode={confirmTapMode}
             onMove={handleOnlineMove}
           />
 
-          {/* Bottom Bar: Quick Reactions + Tap-Confirm toggle */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
             <div className="flex items-center gap-1">
               {QUICK_EMOJIS.map((emoji) => (
@@ -742,12 +1050,12 @@ export const App: React.FC = () => {
             </button>
           </div>
 
-          {/* Live Voice + Text Chat Panel */}
           {commsBarNode}
 
           {onlineRoom.status === 'finished' && onlineRoom.gameState && (
             <GameOverModal
               state={onlineRoom.gameState}
+              gameType="dots"
               theme={theme}
               lang={lang}
               isOnline
@@ -765,11 +1073,114 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* VIEW 4: Active Local / AI Match */}
+      {/* VIEW 3B: Active Online X-O Match */}
+      {activeOnlineXO && displayOnlineXO && onlineXOScoreView && onlineRoom && (
+        <div className="relative">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-80">
+            <span className="inline-flex items-center gap-1.5">
+              <Users className="h-3.5 w-3.5" />
+              {t.roomCode}: <code className="font-mono text-sm">{onlineRoom.code}</code> •{' '}
+              {t.roundLabel} #{onlineRoom.roundNumber}
+            </span>
+            <button
+              type="button"
+              onClick={handleLeaveOnlineRoom}
+              className="text-rose-600 dark:text-rose-300 hover:underline"
+            >
+              {t.leaveRoom}
+            </button>
+          </div>
+
+          <ScoreBar
+            state={onlineXOScoreView}
+            gameType="xo"
+            theme={theme}
+            lang={lang}
+            isOnline
+            myPlayerId={myPlayerId ?? undefined}
+            turnDeadline={onlineRoom.turnDeadline}
+            serverClockOffsetMs={clockOffsetMs}
+            toastText={toastText}
+            seriesStats={onlineRoom.seriesStats}
+            roundNumber={onlineRoom.roundNumber}
+          />
+
+          <div className="pointer-events-none relative h-0">
+            {reactions.map((r, idx) => {
+              const sender = onlineRoom.players.find((p) => p.id === r.playerId);
+              return (
+                <div
+                  key={r.id}
+                  className="animate-float-up absolute top-2 z-30 flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-base shadow-md text-slate-900"
+                  style={{ left: `${20 + ((idx * 17) % 60)}%` }}
+                >
+                  <span>{r.emoji}</span>
+                  {sender && (
+                    <span className="text-[10px] font-bold" style={{ color: sender.color }}>
+                      {sender.initial}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <XOBoard
+            state={displayOnlineXO}
+            theme={theme}
+            lang={lang}
+            canInteract={canInteractOnlineXO}
+            onMove={handleOnlineXOMove}
+          />
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
+            <div className="flex items-center gap-1">
+              {QUICK_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => transportRef.current?.sendReaction(emoji)}
+                  className={`rounded-lg border px-2 py-1 text-base transition active:scale-90 ${
+                    isChalk
+                      ? 'border-white/15 bg-white/10 hover:bg-white/20'
+                      : 'border-slate-200 bg-white/80 hover:bg-white'
+                  }`}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {commsBarNode}
+
+          {onlineRoom.status === 'finished' && onlineRoom.xoState && (
+            <GameOverModal
+              state={xoToGameOverView(onlineRoom.xoState, onlineRoom.seriesStats)}
+              gameType="xo"
+              theme={theme}
+              lang={lang}
+              isOnline
+              isHost={Boolean(myOnlinePlayer?.isHost)}
+              roundNumber={onlineRoom.roundNumber}
+              seriesStats={onlineRoom.seriesStats}
+              rematchReadyCount={onlineRoom.players.filter((p) => p.rematchReady).length}
+              connectedCount={onlineRoom.players.filter((p) => p.connected).length}
+              hasRequestedRematch={Boolean(myOnlinePlayer?.rematchReady)}
+              onRematch={() => transportRef.current?.requestRematch()}
+              onBackToLobby={() => transportRef.current?.returnToLobby()}
+              onBackToMenu={handleLeaveOnlineRoom}
+            />
+          )}
+        </div>
+      )}
+
+      {/* VIEW 4A: Active Local / AI Dots & Boxes Match */}
       {localState && (
         <div>
           <ScoreBar
             state={localState}
+            gameType="dots"
             theme={theme}
             lang={lang}
             myPlayerId={localState.players.some((p) => p.isAI) ? 'human' : undefined}
@@ -784,7 +1195,7 @@ export const App: React.FC = () => {
             state={localState}
             theme={theme}
             lang={lang}
-            canInteract={canInteractLocal}
+            canInteract={canInteractLocalDots}
             confirmTapMode={confirmTapMode}
             onMove={commitLocalMove}
           />
@@ -820,6 +1231,61 @@ export const App: React.FC = () => {
           {localState.status === 'finished' && (
             <GameOverModal
               state={localState}
+              gameType="dots"
+              theme={theme}
+              lang={lang}
+              roundNumber={localRoundNumber}
+              seriesStats={localSeriesStats}
+              onRematch={handleLocalRematch}
+              onBackToMenu={handleExitLocal}
+            />
+          )}
+        </div>
+      )}
+
+      {/* VIEW 4B: Active Local / AI X-O Match */}
+      {localXOState && localXOScoreView && (
+        <div>
+          <ScoreBar
+            state={localXOScoreView}
+            gameType="xo"
+            theme={theme}
+            lang={lang}
+            myPlayerId={localXOState.players.some((p) => p.isAI) ? 'human' : undefined}
+            isAIThinking={isAIThinking}
+            turnDeadline={localTurnDeadline}
+            toastText={toastText}
+            seriesStats={localSeriesStats}
+            roundNumber={localRoundNumber}
+          />
+
+          <XOBoard
+            state={localXOState}
+            theme={theme}
+            lang={lang}
+            canInteract={canInteractLocalXO}
+            onMove={commitLocalXOMove}
+          />
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
+            <button
+              type="button"
+              onClick={handleExitLocal}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                isChalk
+                  ? 'border-white/20 bg-white/10 hover:bg-white/20'
+                  : 'border-slate-300 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <Home className="h-3.5 w-3.5" />
+              {t.backToMenu}
+            </button>
+          </div>
+
+          {localXOState.status === 'finished' && (
+            <GameOverModal
+              state={xoToGameOverView(localXOState, localSeriesStats)}
+              gameType="xo"
               theme={theme}
               lang={lang}
               roundNumber={localRoundNumber}

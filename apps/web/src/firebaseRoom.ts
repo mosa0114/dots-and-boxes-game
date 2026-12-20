@@ -15,13 +15,19 @@ import {
 } from 'firebase/database';
 import {
   applyMove,
+  applyXOMove,
   createGameState,
+  createXOState,
   getAvailableMoves,
+  getAvailableXOMoves,
   PEN_COLORS,
   type GameState,
   type GameVariant,
   type Move,
   type PlayerInfo,
+  type XOMode,
+  type XOMove,
+  type XOState,
 } from '@dots/engine';
 import type {
   ChatMessage,
@@ -74,6 +80,7 @@ interface StoredFirebaseRoom {
   seriesStats?: Record<string, SeriesPlayerStats> | null;
   chat?: Record<string, ChatMessage>;
   gameStateJson: string | null;
+  xoStateJson?: string | null;
   turnDeadline: number | null;
   roundNumber: number;
   createdAt: number;
@@ -187,6 +194,25 @@ function accumulateSeriesStats(
   return next;
 }
 
+function accumulateXOSeriesStats(
+  existing: Record<string, SeriesPlayerStats> | null | undefined,
+  finishedState: XOState,
+): Record<string, SeriesPlayerStats> {
+  const next: Record<string, SeriesPlayerStats> = { ...(existing ?? {}) };
+  const isDraw = finishedState.winnerIds.length > 1;
+  for (const p of finishedState.players) {
+    const prev = next[p.id] ?? { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
+    const won = !isDraw && finishedState.winnerIds.includes(p.id);
+    next[p.id] = {
+      wins: prev.wins + (won ? 1 : 0),
+      draws: prev.draws + (isDraw ? 1 : 0),
+      totalBoxes: prev.totalBoxes + (won ? 1 : 0),
+      gamesPlayed: prev.gamesPlayed + 1,
+    };
+  }
+  return next;
+}
+
 function serializePublicRoom(raw: StoredFirebaseRoom): PublicRoomState {
   const playersArr = toPlayersArray(raw.players);
   const presence = raw.presence ?? {};
@@ -202,6 +228,18 @@ function serializePublicRoom(raw: StoredFirebaseRoom): PublicRoomState {
     }
   }
 
+  let xoState: XOState | null = null;
+  if (raw.xoStateJson) {
+    try {
+      xoState = JSON.parse(raw.xoStateJson) as XOState;
+      for (const gp of xoState.players) {
+        gp.connected = presence[gp.id] !== false;
+      }
+    } catch {
+      xoState = null;
+    }
+  }
+
   const messages: ChatMessage[] = raw.chat
     ? Object.values(raw.chat)
         .filter((m): m is ChatMessage => Boolean(m && m.text))
@@ -212,7 +250,7 @@ function serializePublicRoom(raw: StoredFirebaseRoom): PublicRoomState {
   return {
     code: raw.code,
     status: raw.status === 'closed' ? 'lobby' : raw.status,
-    settings: { ...raw.settings },
+    settings: { gameType: 'dots', xoMode: 'classic-3', ...raw.settings },
     players: playersArr.map((p) => ({
       id: p.id,
       name: p.name,
@@ -223,6 +261,7 @@ function serializePublicRoom(raw: StoredFirebaseRoom): PublicRoomState {
       rematchReady: Boolean(p.rematchReady),
     })),
     gameState,
+    xoState,
     turnDeadline: raw.turnDeadline ?? null,
     serverNow: Date.now(),
     roundNumber: raw.roundNumber ?? 0,
@@ -250,6 +289,27 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
     });
   }
 
+  const now = Date.now();
+  if (room.settings.gameType === 'xo' && ordered.length >= 2) {
+    const p0: PlayerInfo = { ...ordered[0], initial: 'X' };
+    const p1: PlayerInfo = { ...ordered[1], initial: 'O' };
+    const xs = createXOState({
+      mode: (room.settings.xoMode ?? 'classic-3') as XOMode,
+      blitzSeconds: room.settings.blitzSeconds,
+      players: [p0, p1],
+    });
+    return {
+      ...room,
+      players: resetPlayers,
+      roundNumber: nextRound,
+      status: 'playing',
+      gameStateJson: null,
+      xoStateJson: JSON.stringify(xs),
+      turnDeadline: room.settings.blitzSeconds ? now + room.settings.blitzSeconds * 1000 : null,
+      updatedAt: now,
+    };
+  }
+
   const gs = createGameState({
     boxRows: room.settings.boxRows,
     boxCols: room.settings.boxCols,
@@ -258,13 +318,13 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
     players: ordered,
   });
 
-  const now = Date.now();
   return {
     ...room,
     players: resetPlayers,
     roundNumber: nextRound,
     status: 'playing',
     gameStateJson: JSON.stringify(gs),
+    xoStateJson: null,
     turnDeadline: room.settings.blitzSeconds ? now + room.settings.blitzSeconds * 1000 : null,
     updatedAt: now,
   };
@@ -355,9 +415,38 @@ export class FirebaseRoomController {
 
     this.blitzTimer = window.setTimeout(() => {
       runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
-        if (!current || current.status !== 'playing' || !current.gameStateJson) return current;
+        if (!current || current.status !== 'playing') return current;
         if (!current.turnDeadline || Date.now() < current.turnDeadline) return current;
 
+        const now = Date.now();
+
+        if (current.xoStateJson) {
+          const xs = JSON.parse(current.xoStateJson) as XOState;
+          const avail = getAvailableXOMoves(xs);
+          if (avail.length === 0) return current;
+          const randMove = avail[Math.floor(Math.random() * avail.length)];
+          const curPlayer = xs.players[xs.currentPlayerIndex];
+          const res = applyXOMove(xs, randMove, curPlayer.id);
+          if (!res.ok) return current;
+          const finished = res.state.status === 'finished';
+          return {
+            ...current,
+            xoStateJson: JSON.stringify(res.state),
+            status: finished ? 'finished' : 'playing',
+            seriesStats: finished
+              ? accumulateXOSeriesStats(current.seriesStats, res.state)
+              : (current.seriesStats ?? null),
+            turnDeadline: finished
+              ? null
+              : current.settings.blitzSeconds
+                ? now + current.settings.blitzSeconds * 1000
+                : null,
+            lastToast: { id: `to_${now}_${randomHex(3)}`, type: 'timeout', ts: now },
+            updatedAt: now,
+          };
+        }
+
+        if (!current.gameStateJson) return current;
         const gs = JSON.parse(current.gameStateJson) as GameState;
         const avail = getAvailableMoves(gs);
         if (avail.length === 0) return current;
@@ -367,7 +456,6 @@ export class FirebaseRoomController {
         const res = applyMove(gs, randMove, curPlayer.id);
         if (!res.ok) return current;
 
-        const now = Date.now();
         const finished = res.state.status === 'finished';
         return {
           ...current,
@@ -508,7 +596,10 @@ export class FirebaseRoomController {
         rematchReady: false,
       };
 
+      const isXO = settingsInput.gameType === 'xo';
       const settings: RoomSettings = {
+        gameType: isXO ? 'xo' : 'dots',
+        xoMode: (settingsInput.xoMode ?? 'classic-3') as XOMode,
         boxRows: Math.max(2, Math.min(8, settingsInput.boxRows || 4)),
         boxCols: Math.max(2, Math.min(8, settingsInput.boxCols || 4)),
         variant: (settingsInput.variant === 'random-start'
@@ -518,7 +609,7 @@ export class FirebaseRoomController {
           settingsInput.blitzSeconds && settingsInput.blitzSeconds >= 5
             ? Math.min(60, Math.floor(settingsInput.blitzSeconds))
             : null,
-        maxPlayers: Math.max(2, Math.min(4, settingsInput.maxPlayers || 2)),
+        maxPlayers: isXO ? 2 : Math.max(2, Math.min(4, settingsInput.maxPlayers || 2)),
       };
 
       const newRoom: StoredFirebaseRoom = {
@@ -529,6 +620,7 @@ export class FirebaseRoomController {
         presence: { [hostPlayer.id]: true },
         seriesStats: {},
         gameStateJson: null,
+        xoStateJson: null,
         turnDeadline: null,
         roundNumber: 0,
         createdAt: now,
@@ -753,6 +845,13 @@ export class FirebaseRoomController {
       if (!host) return current;
 
       const s = { ...current.settings };
+      if (patch.gameType !== undefined) {
+        s.gameType = patch.gameType === 'xo' ? 'xo' : 'dots';
+        if (s.gameType === 'xo') s.maxPlayers = 2;
+      }
+      if (patch.xoMode !== undefined) {
+        s.xoMode = patch.xoMode;
+      }
       if (patch.boxRows !== undefined) s.boxRows = Math.max(2, Math.min(8, Math.floor(patch.boxRows)));
       if (patch.boxCols !== undefined) s.boxCols = Math.max(2, Math.min(8, Math.floor(patch.boxCols)));
       if (patch.variant !== undefined) {
@@ -814,6 +913,45 @@ export class FirebaseRoomController {
         status: finished ? 'finished' : 'playing',
         seriesStats: finished
           ? accumulateSeriesStats(current.seriesStats, res.state)
+          : (current.seriesStats ?? null),
+        turnDeadline: finished
+          ? null
+          : current.settings.blitzSeconds
+            ? now + current.settings.blitzSeconds * 1000
+            : null,
+        updatedAt: now,
+      };
+    }).catch(() => {});
+  }
+
+  makeXOMove(move: XOMove, expectedMoveCount?: number) {
+    if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
+    const code = this.activeCode;
+    const pid = this.myPlayerId;
+    const tok = this.myToken;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current || current.status !== 'playing' || !current.xoStateJson) return current;
+      const playersArr = toPlayersArray(current.players);
+      const sender = playersArr.find((p) => p.id === pid && p.token === tok);
+      if (!sender) return current;
+
+      const xs = JSON.parse(current.xoStateJson) as XOState;
+      if (typeof expectedMoveCount === 'number' && expectedMoveCount !== xs.moveCount) {
+        return current;
+      }
+
+      const res = applyXOMove(xs, move, pid);
+      if (!res.ok) return current;
+
+      const now = Date.now();
+      const finished = res.state.status === 'finished';
+      return {
+        ...current,
+        xoStateJson: JSON.stringify(res.state),
+        status: finished ? 'finished' : 'playing',
+        seriesStats: finished
+          ? accumulateXOSeriesStats(current.seriesStats, res.state)
           : (current.seriesStats ?? null),
         turnDeadline: finished
           ? null
@@ -917,6 +1055,7 @@ export class FirebaseRoomController {
         ...current,
         status: 'lobby',
         gameStateJson: null,
+        xoStateJson: null,
         turnDeadline: null,
         players: playersArr.map((p) => ({ ...p, rematchReady: false })),
         updatedAt: Date.now(),
@@ -965,6 +1104,7 @@ export class FirebaseRoomController {
           presence,
           status: backToLobby ? 'lobby' : current.status,
           gameStateJson: backToLobby ? null : current.gameStateJson,
+          xoStateJson: backToLobby ? null : (current.xoStateJson ?? null),
           turnDeadline: backToLobby ? null : current.turnDeadline,
           lastToast: { id: `left_${now}_${randomHex(3)}`, type: 'player-left', ts: now },
           updatedAt: now,

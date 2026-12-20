@@ -1,13 +1,20 @@
 import crypto from 'node:crypto';
 import {
   applyMove,
+  applyXOMove,
   createGameState,
+  createXOState,
   getAvailableMoves,
+  getAvailableXOMoves,
   PEN_COLORS,
   type GameState,
+  type GameType,
   type GameVariant,
   type Move,
   type PlayerInfo,
+  type XOMode,
+  type XOMove,
+  type XOState,
 } from '@dots/engine';
 
 export interface RoomPlayer {
@@ -24,6 +31,8 @@ export interface RoomPlayer {
 }
 
 export interface RoomSettings {
+  gameType?: GameType;
+  xoMode?: XOMode;
   boxRows: number;
   boxCols: number;
   variant: GameVariant;
@@ -54,6 +63,7 @@ export interface Room {
   settings: RoomSettings;
   players: RoomPlayer[];
   gameState: GameState | null;
+  xoState: XOState | null;
   turnDeadline: number | null;
   roundNumber: number;
   seriesStats: Record<string, SeriesPlayerStats>;
@@ -78,6 +88,7 @@ export interface PublicRoomState {
   settings: RoomSettings;
   players: PublicRoomPlayer[];
   gameState: GameState | null;
+  xoState: XOState | null;
   turnDeadline: number | null;
   serverNow: number;
   roundNumber: number;
@@ -187,7 +198,10 @@ export class RoomManager {
       rematchReady: false,
     };
 
+    const isXO = settingsInput?.gameType === 'xo';
     const settings: RoomSettings = {
+      gameType: isXO ? 'xo' : 'dots',
+      xoMode: settingsInput?.xoMode ?? 'classic-3',
       boxRows: Math.max(2, Math.min(8, settingsInput?.boxRows ?? 4)),
       boxCols: Math.max(2, Math.min(8, settingsInput?.boxCols ?? 4)),
       variant: settingsInput?.variant === 'random-start' ? 'random-start' : 'classic',
@@ -195,7 +209,7 @@ export class RoomManager {
         settingsInput?.blitzSeconds && settingsInput.blitzSeconds >= 5
           ? Math.min(60, Math.floor(settingsInput.blitzSeconds))
           : null,
-      maxPlayers: Math.max(2, Math.min(4, settingsInput?.maxPlayers ?? 2)),
+      maxPlayers: isXO ? 2 : Math.max(2, Math.min(4, settingsInput?.maxPlayers ?? 2)),
     };
 
     const room: Room = {
@@ -204,6 +218,7 @@ export class RoomManager {
       settings,
       players: [host],
       gameState: null,
+      xoState: null,
       turnDeadline: null,
       roundNumber: 0,
       seriesStats: {
@@ -345,6 +360,13 @@ export class RoomManager {
     const host = room.players.find((p) => p.id === hostId && p.isHost);
     if (!host) return { ok: false, error: 'HOST_ONLY' };
 
+    if (patch.gameType !== undefined) {
+      room.settings.gameType = patch.gameType === 'xo' ? 'xo' : 'dots';
+      if (room.settings.gameType === 'xo') room.settings.maxPlayers = 2;
+    }
+    if (patch.xoMode !== undefined) {
+      room.settings.xoMode = patch.xoMode;
+    }
     if (patch.boxRows !== undefined) {
       room.settings.boxRows = Math.max(2, Math.min(8, Math.floor(patch.boxRows)));
     }
@@ -403,13 +425,26 @@ export class RoomManager {
       });
     }
 
-    room.gameState = createGameState({
-      boxRows: room.settings.boxRows,
-      boxCols: room.settings.boxCols,
-      variant: room.settings.variant,
-      blitzSeconds: room.settings.blitzSeconds,
-      players: orderedPlayers,
-    });
+    if (room.settings.gameType === 'xo' && orderedPlayers.length >= 2) {
+      room.gameState = null;
+      room.xoState = createXOState({
+        mode: room.settings.xoMode ?? 'classic-3',
+        blitzSeconds: room.settings.blitzSeconds,
+        players: [
+          { ...orderedPlayers[0], initial: 'X' },
+          { ...orderedPlayers[1], initial: 'O' },
+        ],
+      });
+    } else {
+      room.xoState = null;
+      room.gameState = createGameState({
+        boxRows: room.settings.boxRows,
+        boxCols: room.settings.boxCols,
+        variant: room.settings.variant,
+        blitzSeconds: room.settings.blitzSeconds,
+        players: orderedPlayers,
+      });
+    }
     room.status = 'playing';
     room.turnDeadline = room.settings.blitzSeconds
       ? Date.now() + room.settings.blitzSeconds * 1000
@@ -457,11 +492,56 @@ export class RoomManager {
     };
   }
 
+  makeXOMove(
+    code: string,
+    playerId: string,
+    move: XOMove,
+  ): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room || !room.xoState || room.status !== 'playing') {
+      return { ok: false, error: 'GAME_NOT_ACTIVE' };
+    }
+    const res = applyXOMove(room.xoState, move, playerId);
+    if (!res.ok) return { ok: false, error: res.error };
+
+    room.xoState = res.state;
+    room.lastActivity = Date.now();
+    if (res.state.status === 'finished') {
+      room.status = 'finished';
+      room.turnDeadline = null;
+      const isDraw = res.state.winnerIds.length > 1;
+      for (const p of res.state.players) {
+        const prev = room.seriesStats[p.id] ?? { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
+        const won = !isDraw && res.state.winnerIds.includes(p.id);
+        room.seriesStats[p.id] = {
+          wins: prev.wins + (won ? 1 : 0),
+          draws: prev.draws + (isDraw ? 1 : 0),
+          totalBoxes: prev.totalBoxes + (won ? 1 : 0),
+          gamesPlayed: prev.gamesPlayed + 1,
+        };
+      }
+    } else {
+      room.turnDeadline = room.settings.blitzSeconds
+        ? Date.now() + room.settings.blitzSeconds * 1000
+        : null;
+    }
+    return { ok: true, room };
+  }
+
   applyBlitzTimeout(code: string): { ok: true; room: Room } | { ok: false } {
     const room = this.rooms.get(code.toUpperCase());
-    if (!room || !room.gameState || room.status !== 'playing') {
+    if (!room || room.status !== 'playing') {
       return { ok: false };
     }
+    if (room.xoState) {
+      const avail = getAvailableXOMoves(room.xoState);
+      if (avail.length === 0) return { ok: false };
+      const rand = avail[crypto.randomInt(0, avail.length)];
+      const cur = room.xoState.players[room.xoState.currentPlayerIndex];
+      const res = this.makeXOMove(code, cur.id, rand);
+      return res.ok ? { ok: true, room: res.room } : { ok: false };
+    }
+    if (!room.gameState) return { ok: false };
     const available = getAvailableMoves(room.gameState);
     if (available.length === 0) return { ok: false };
 
@@ -509,6 +589,7 @@ export class RoomManager {
 
     room.status = 'lobby';
     room.gameState = null;
+    room.xoState = null;
     room.turnDeadline = null;
     for (const p of room.players) {
       p.rematchReady = false;
@@ -561,6 +642,7 @@ export class RoomManager {
     if (room.status === 'playing' && room.players.length < 2) {
       room.status = 'lobby';
       room.gameState = null;
+      room.xoState = null;
       room.turnDeadline = null;
     }
 
@@ -650,6 +732,7 @@ export class RoomManager {
         rematchReady: p.rematchReady,
       })),
       gameState: room.gameState,
+      xoState: room.xoState,
       turnDeadline: room.turnDeadline,
       serverNow: Date.now(),
       roundNumber: room.roundNumber,

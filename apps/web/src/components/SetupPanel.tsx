@@ -3,10 +3,14 @@ import { Globe, Bot, Users, Play, LogIn, PlusCircle, Sparkles, UserCheck, Eraser
 import {
   PEN_COLORS,
   PRESET_GRIDS,
+  XO_MODE_PRESETS,
   type AIDifficulty,
   type GameConfig,
+  type GameType,
   type GameVariant,
   type PlayerInfo,
+  type XOConfig,
+  type XOMode,
 } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 import type { RoomSettings } from '../socket';
@@ -19,6 +23,7 @@ export type SetupMode = 'online' | 'ai' | 'local';
 interface SetupPanelProps {
   lang: Lang;
   theme: BoardTheme;
+  activeGame: GameType;
   guestProfile: GuestProfile;
   initialRoomCode?: string;
   serverConnected: boolean;
@@ -36,6 +41,7 @@ interface SetupPanelProps {
     player: { guestId: string; name: string; initial: string; color: string },
   ) => void;
   onStartLocalOrAI: (config: GameConfig) => void;
+  onStartLocalOrAIXO: (config: XOConfig) => void;
 }
 
 const BLITZ_OPTIONS: (number | null)[] = [null, 10, 15, 30];
@@ -43,6 +49,7 @@ const BLITZ_OPTIONS: (number | null)[] = [null, 10, 15, 30];
 export const SetupPanel: React.FC<SetupPanelProps> = ({
   lang,
   theme,
+  activeGame,
   guestProfile,
   initialRoomCode = '',
   serverConnected,
@@ -54,12 +61,15 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   onCreateOnlineRoom,
   onJoinOnlineRoom,
   onStartLocalOrAI,
+  onStartLocalOrAIXO,
 }) => {
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
+  const isXO = activeGame === 'xo';
 
   const [mode, setMode] = useState<SetupMode>('online');
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [xoMode, setXoMode] = useState<XOMode>('classic-3');
 
   // Guest profile fields — empty by default until the user fills them in
   const [myName, setMyName] = useState(guestProfile.name);
@@ -115,14 +125,19 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       nameInputRef.current?.focus();
       return null;
     }
-    if (!cleanInitial) {
+    if (!isXO && !cleanInitial) {
       setValidationError(t.valInitialRequired);
       initialInputRef.current?.focus();
       return null;
     }
+    const effectiveInitial = isXO ? (cleanInitial || 'X') : cleanInitial;
     setValidationError(null);
-    onUpdateGuest({ name: cleanName, initial: cleanInitial, color: myColor });
-    return { name: cleanName, initial: cleanInitial };
+    onUpdateGuest({
+      name: cleanName,
+      ...(cleanInitial ? { initial: cleanInitial } : {}),
+      color: myColor,
+    });
+    return { name: cleanName, initial: effectiveInitial };
   };
 
   const handleCreateRoom = () => {
@@ -130,7 +145,15 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
     if (!id) return;
     onCreateOnlineRoom(
       { guestId: guestProfile.guestId, name: id.name, initial: id.initial, color: myColor },
-      { boxRows, boxCols, variant, blitzSeconds, maxPlayers },
+      {
+        gameType: activeGame,
+        xoMode,
+        boxRows,
+        boxCols,
+        variant,
+        blitzSeconds,
+        maxPlayers: isXO ? 2 : maxPlayers,
+      },
     );
   };
 
@@ -157,6 +180,26 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
     const id = validateSingleIdentity();
     if (!id) return;
     const aiColor = PEN_COLORS.find((c) => c.hex !== myColor)?.hex ?? PEN_COLORS[1].hex;
+
+    if (isXO) {
+      onStartLocalOrAIXO({
+        mode: xoMode,
+        blitzSeconds,
+        players: [
+          { id: 'human', name: id.name, initial: 'X', color: myColor },
+          {
+            id: 'ai-bot',
+            name: lang === 'ar' ? 'الكمبيوتر' : 'AI Bot',
+            initial: 'O',
+            color: aiColor,
+            isAI: true,
+            aiDifficulty,
+          },
+        ],
+      });
+      return;
+    }
+
     const aiInitial = id.initial.toUpperCase() === 'AI' ? 'BOT' : 'AI';
     const players: PlayerInfo[] = [
       {
@@ -178,6 +221,29 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   };
 
   const handleStartLocal = () => {
+    if (isXO) {
+      const p1 = localPlayers[0];
+      const p2 = localPlayers[1];
+      if (!p1.name.trim() || !p2.name.trim()) {
+        setValidationError(t.valLocalNamesIncomplete);
+        return;
+      }
+      if (p1.color === p2.color) {
+        setValidationError(t.valDuplicateColor);
+        return;
+      }
+      setValidationError(null);
+      onStartLocalOrAIXO({
+        mode: xoMode,
+        blitzSeconds,
+        players: [
+          { id: 'local-1', name: p1.name.trim(), initial: 'X', color: p1.color },
+          { id: 'local-2', name: p2.name.trim(), initial: 'O', color: p2.color },
+        ],
+      });
+      return;
+    }
+
     const active = localPlayers.slice(0, localCount);
     for (const p of active) {
       if (!p.name.trim() || !p.initial.trim()) {
@@ -235,7 +301,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         }`}
       >
         <Sparkles className="inline h-4 w-4 me-1.5 text-amber-500" />
-        {t.rulesHint}
+        {isXO ? t.xoRulesHint : t.rulesHint}
       </p>
 
       {/* Mode Tabs */}
@@ -314,8 +380,8 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="sm:col-span-2">
+          <div className={`grid grid-cols-1 ${isXO ? '' : 'sm:grid-cols-3'} gap-3`}>
+            <div className={isXO ? '' : 'sm:col-span-2'}>
               <label className="mb-1 block text-xs font-bold opacity-80">{t.yourName}</label>
               <input
                 ref={nameInputRef}
@@ -330,21 +396,23 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                 className={`w-full rounded-lg border px-3 py-2 text-sm outline-none transition ${inputCls}`}
               />
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold opacity-80">{t.yourInitial}</label>
-              <input
-                ref={initialInputRef}
-                type="text"
-                maxLength={2}
-                value={myInitial}
-                placeholder={t.yourInitialPlaceholder}
-                onChange={(e) => {
-                  setMyInitial(e.target.value);
-                  setValidationError(null);
-                }}
-                className={`w-full rounded-lg border px-3 py-2 text-center text-lg font-bold font-hand-ar outline-none transition ${inputCls}`}
-              />
-            </div>
+            {!isXO && (
+              <div>
+                <label className="mb-1 block text-xs font-bold opacity-80">{t.yourInitial}</label>
+                <input
+                  ref={initialInputRef}
+                  type="text"
+                  maxLength={2}
+                  value={myInitial}
+                  placeholder={t.yourInitialPlaceholder}
+                  onChange={(e) => {
+                    setMyInitial(e.target.value);
+                    setValidationError(null);
+                  }}
+                  className={`w-full rounded-lg border px-3 py-2 text-center text-lg font-bold font-hand-ar outline-none transition ${inputCls}`}
+                />
+              </div>
+            )}
           </div>
 
           <div>
@@ -435,36 +503,38 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       {/* Local Players Customizer */}
       {mode === 'local' && (
         <section className={`rounded-xl border p-4 space-y-3 ${cardCls}`}>
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold opacity-80">{t.playerCount}</span>
-            <div className="flex gap-1.5">
-              {[2, 3, 4].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => {
-                    setLocalCount(n);
-                    setValidationError(null);
-                  }}
-                  className={`rounded-lg border px-3 py-1 text-xs transition ${
-                    localCount === n ? chipActive : chipInactive
-                  }`}
-                >
-                  {n}
-                </button>
-              ))}
+          {!isXO && (
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold opacity-80">{t.playerCount}</span>
+              <div className="flex gap-1.5">
+                {[2, 3, 4].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => {
+                      setLocalCount(n);
+                      setValidationError(null);
+                    }}
+                    className={`rounded-lg border px-3 py-1 text-xs transition ${
+                      localCount === n ? chipActive : chipInactive
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {localPlayers.slice(0, localCount).map((p, idx) => (
+            {localPlayers.slice(0, isXO ? 2 : localCount).map((p, idx) => (
               <div
                 key={idx}
                 className={`rounded-lg border p-2.5 space-y-2 ${
                   isChalk ? 'border-white/15 bg-black/20' : 'border-slate-200 bg-white'
                 }`}
               >
-                <div className="flex gap-2">
+                <div className="flex gap-2 items-center">
                   <input
                     type="text"
                     maxLength={14}
@@ -473,16 +543,25 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                     onChange={(e) => updateLocalPlayer(idx, { name: e.target.value })}
                     className={`flex-1 min-w-0 rounded-md border px-2 py-1 text-xs font-semibold outline-none ${inputCls}`}
                   />
-                  <input
-                    type="text"
-                    maxLength={2}
-                    value={p.initial}
-                    placeholder={idx === 0 ? 'ع' : idx === 1 ? 'M' : `${idx + 1}`}
-                    onChange={(e) => updateLocalPlayer(idx, { initial: e.target.value })}
-                    className={`w-14 rounded-md border px-1 py-1 text-center text-sm font-bold font-hand-ar outline-none ${inputCls}`}
-                  />
+                  {isXO ? (
+                    <span
+                      className="flex h-8 w-10 shrink-0 items-center justify-center rounded-md text-base font-extrabold text-white font-hand-en"
+                      style={{ backgroundColor: p.color }}
+                    >
+                      {idx === 0 ? 'X' : 'O'}
+                    </span>
+                  ) : (
+                    <input
+                      type="text"
+                      maxLength={2}
+                      value={p.initial}
+                      placeholder={idx === 0 ? 'ع' : idx === 1 ? 'M' : `${idx + 1}`}
+                      onChange={(e) => updateLocalPlayer(idx, { initial: e.target.value })}
+                      className={`w-14 rounded-md border px-1 py-1 text-center text-sm font-bold font-hand-ar outline-none ${inputCls}`}
+                    />
+                  )}
                 </div>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   {PEN_COLORS.map((c) => (
                     <button
                       key={c.id}
@@ -532,54 +611,84 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
 
       {/* Board Settings */}
       <section className={`rounded-xl border p-4 space-y-4 ${cardCls}`}>
-        <div>
-          <label className="mb-1.5 block text-xs font-bold opacity-80">{t.gridSize}</label>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {PRESET_GRIDS.map((g) => {
-              const active = boxRows === g.boxRows && boxCols === g.boxCols;
-              return (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => {
-                    setBoxRows(g.boxRows);
-                    setBoxCols(g.boxCols);
-                  }}
-                  className={`rounded-lg border px-2.5 py-2 text-xs transition ${
-                    active ? chipActive : chipInactive
-                  }`}
-                >
-                  {lang === 'ar' ? g.labelAr : g.labelEn}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {isXO ? (
           <div>
-            <label className="mb-1.5 block text-xs font-bold opacity-80">{t.variant}</label>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => setVariant('classic')}
-                className={`rounded-lg border px-2 py-1.5 text-xs transition ${
-                  variant === 'classic' ? chipActive : chipInactive
-                }`}
-              >
-                {t.variantClassic}
-              </button>
-              <button
-                type="button"
-                onClick={() => setVariant('random-start')}
-                className={`rounded-lg border px-2 py-1.5 text-xs transition ${
-                  variant === 'random-start' ? chipActive : chipInactive
-                }`}
-              >
-                {t.variantRandom}
-              </button>
+            <label className="mb-1.5 block text-xs font-bold opacity-80">{t.xoModeLabel}</label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {XO_MODE_PRESETS.map((preset) => {
+                const active = xoMode === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setXoMode(preset.id)}
+                    className={`flex flex-col items-start rounded-lg border px-3 py-2 text-start transition ${
+                      active ? chipActive : chipInactive
+                    }`}
+                  >
+                    <span className="text-xs font-bold">
+                      {lang === 'ar' ? preset.labelAr : preset.labelEn}
+                    </span>
+                    <span className="mt-0.5 text-[10px] opacity-75">
+                      {lang === 'ar' ? preset.descAr : preset.descEn}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
+        ) : (
+          <div>
+            <label className="mb-1.5 block text-xs font-bold opacity-80">{t.gridSize}</label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {PRESET_GRIDS.map((g) => {
+                const active = boxRows === g.boxRows && boxCols === g.boxCols;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => {
+                      setBoxRows(g.boxRows);
+                      setBoxCols(g.boxCols);
+                    }}
+                    className={`rounded-lg border px-2.5 py-2 text-xs transition ${
+                      active ? chipActive : chipInactive
+                    }`}
+                  >
+                    {lang === 'ar' ? g.labelAr : g.labelEn}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className={`grid grid-cols-1 ${isXO ? '' : 'sm:grid-cols-2'} gap-3`}>
+          {!isXO && (
+            <div>
+              <label className="mb-1.5 block text-xs font-bold opacity-80">{t.variant}</label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setVariant('classic')}
+                  className={`rounded-lg border px-2 py-1.5 text-xs transition ${
+                    variant === 'classic' ? chipActive : chipInactive
+                  }`}
+                >
+                  {t.variantClassic}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVariant('random-start')}
+                  className={`rounded-lg border px-2 py-1.5 text-xs transition ${
+                    variant === 'random-start' ? chipActive : chipInactive
+                  }`}
+                >
+                  {t.variantRandom}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="mb-1.5 block text-xs font-bold opacity-80">{t.blitzTimer}</label>
@@ -600,7 +709,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           </div>
         </div>
 
-        {mode === 'online' && (
+        {mode === 'online' && !isXO && (
           <div className="flex items-center justify-between pt-1">
             <span className="text-xs font-bold opacity-80">{t.maxPlayers}</span>
             <div className="flex gap-1.5">

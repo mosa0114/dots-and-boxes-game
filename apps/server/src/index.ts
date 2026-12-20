@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import { Server } from 'socket.io';
-import type { Move } from '@dots/engine';
+import type { Move, XOMove } from '@dots/engine';
 import { RoomManager, type PlayerJoinInput, type RoomSettings } from './roomManager.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -200,6 +200,26 @@ io.on('connection', (socket) => {
       scheduleBlitzTimer(binding.code);
     }
     ack?.({ ok: true, closedCount: res.closedCount, extraTurn: res.extraTurn });
+  });
+
+  socket.on('room:xo-move', (move: XOMove, ack?: (res: unknown) => void) => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding) {
+      ack?.({ ok: false, error: 'NOT_IN_ROOM' });
+      return;
+    }
+    const res = roomManager.makeXOMove(binding.code, binding.playerId, move);
+    if (!res.ok) {
+      ack?.(res);
+      return;
+    }
+    broadcastRoom(binding.code);
+    if (res.room.status === 'finished') {
+      clearBlitzTimer(binding.code);
+    } else {
+      scheduleBlitzTimer(binding.code);
+    }
+    ack?.({ ok: true });
   });
 
   socket.on('room:reaction', (payload: { emoji: string }) => {

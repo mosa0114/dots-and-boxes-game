@@ -1,13 +1,32 @@
-import { chooseAIMove, type AIDifficulty, type GameState } from '@dots/engine';
+import {
+  chooseAIMove,
+  chooseXOAIMove,
+  type AIDifficulty,
+  type GameState,
+  type XOState,
+} from '@dots/engine';
 
-interface AIWorkerRequest {
-  requestId: number;
-  state: GameState;
-  difficulty: AIDifficulty;
-}
+type AIWorkerRequest =
+  | {
+      kind?: 'dots';
+      requestId: number;
+      state: GameState;
+      difficulty: AIDifficulty;
+    }
+  | {
+      kind: 'xo';
+      requestId: number;
+      state: XOState;
+      difficulty: AIDifficulty;
+    };
 
 self.onmessage = (event: MessageEvent<AIWorkerRequest>) => {
-  const { requestId, state, difficulty } = event.data;
-  const move = chooseAIMove(state, difficulty);
-  self.postMessage({ requestId, move });
+  const req = event.data;
+  if (req.kind === 'xo') {
+    const move = chooseXOAIMove(req.state, req.difficulty);
+    self.postMessage({ requestId: req.requestId, move });
+  } else {
+    const move = chooseAIMove(req.state, req.difficulty);
+    self.postMessage({ requestId: req.requestId, move });
+  }
 };

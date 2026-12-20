@@ -1,12 +1,19 @@
 import React, { useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import { Trophy, RotateCcw, Home, Users, Award } from 'lucide-react';
-import type { GameState } from '@dots/engine';
+import type { GameState, GameType, PlayerInfo } from '@dots/engine';
 import type { SeriesPlayerStats } from '../socket';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 
+export interface GameOverStateView {
+  players: PlayerInfo[];
+  scores: Record<string, number>;
+  winnerIds: string[];
+}
+
 interface GameOverModalProps {
-  state: GameState;
+  state: GameState | GameOverStateView;
+  gameType?: GameType;
   theme: BoardTheme;
   lang: Lang;
   isOnline?: boolean;
@@ -23,6 +30,7 @@ interface GameOverModalProps {
 
 export const GameOverModal: React.FC<GameOverModalProps> = ({
   state,
+  gameType = 'dots',
   theme,
   lang,
   isOnline,
@@ -128,7 +136,13 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                   <span className="font-bold">{p.name}</span>
                 </div>
                 <span className="font-extrabold tabular-nums">
-                  {state.scores[p.id] ?? 0} {t.boxesCount}
+                  {gameType === 'xo'
+                    ? isWin
+                      ? isDraw
+                        ? t.drawTitle
+                        : t.winnerTitle
+                      : '—'
+                    : `${state.scores[p.id] ?? 0} ${t.boxesCount}`}
                 </span>
               </div>
             );
@@ -166,12 +180,20 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                     </span>
                   </div>
                   <div className="tabular-nums">
-                    <span className="font-extrabold">
-                      {st.totalBoxes} {t.boxesCount}
-                    </span>{' '}
-                    <span className="opacity-75">
-                      • {st.wins} {t.seriesWinsShort}
-                    </span>
+                    {gameType === 'xo' ? (
+                      <span className="font-extrabold">
+                        {st.wins} {t.xoWinsUnit}
+                      </span>
+                    ) : (
+                      <>
+                        <span className="font-extrabold">
+                          {st.totalBoxes} {t.boxesCount}
+                        </span>{' '}
+                        <span className="opacity-75">
+                          • {st.wins} {t.seriesWinsShort}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
               );

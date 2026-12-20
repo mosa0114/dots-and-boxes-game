@@ -1,11 +1,24 @@
 import React from 'react';
-import { Volume2, VolumeX, BookOpen, Presentation, Grid3X3, Languages } from 'lucide-react';
+import {
+  Volume2,
+  VolumeX,
+  BookOpen,
+  Presentation,
+  Grid3X3,
+  Languages,
+  Hash,
+  LayoutGrid,
+} from 'lucide-react';
+import type { GameType } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 
 interface NotebookShellProps {
   lang: Lang;
   theme: BoardTheme;
   muted: boolean;
+  activeGame: GameType;
+  disableGameSwitch?: boolean;
+  onChangeGame: (game: GameType) => void;
   onToggleLang: () => void;
   onChangeTheme: (theme: BoardTheme) => void;
   onToggleMute: () => void;
@@ -16,6 +29,9 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
   lang,
   theme,
   muted,
+  activeGame,
+  disableGameSwitch = false,
+  onChangeGame,
   onToggleLang,
   onChangeTheme,
   onToggleMute,
@@ -45,6 +61,10 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
     ? 'border-amber-300 bg-amber-300/20 text-amber-200'
     : 'border-blue-600 bg-blue-50 text-blue-700';
 
+  const activeGameBtn = isChalk
+    ? 'bg-amber-300 text-slate-950 font-extrabold shadow-xs'
+    : 'bg-blue-600 text-white font-extrabold shadow-xs';
+
   return (
     <div
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
@@ -69,23 +89,73 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
         <main
           className={`relative rounded-2xl px-4 pb-6 pt-7 sm:px-8 sm:pb-8 sm:pt-9 transition-all duration-300 ${sheetClass}`}
         >
-          {/* Header */}
-          <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b pb-3.5 border-current/15">
-            <div>
-              <h1
-                className={`text-2xl sm:text-3xl font-bold tracking-tight leading-tight ${
-                  lang === 'ar' ? 'font-hand-ar' : 'font-hand-en text-3xl sm:text-4xl'
-                } ${isChalk ? 'text-amber-100' : 'text-slate-900'}`}
+          {/* Top Bar: Corner Game Switcher + Title + Utility Controls */}
+          <header className="mb-5 space-y-3 border-b pb-3.5 border-current/15">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              {/* Title */}
+              <div>
+                <h1
+                  className={`text-2xl sm:text-3xl font-bold tracking-tight leading-tight ${
+                    lang === 'ar' ? 'font-hand-ar' : 'font-hand-en text-3xl sm:text-4xl'
+                  } ${isChalk ? 'text-amber-100' : 'text-slate-900'}`}
+                >
+                  {activeGame === 'xo' ? t.xoTitle : t.appTitle}
+                </h1>
+                <p
+                  className={`text-xs sm:text-sm ${
+                    isChalk ? 'text-emerald-100/75' : 'text-slate-500'
+                  }`}
+                >
+                  {activeGame === 'xo' ? t.xoSubtitle : t.appSubtitle}
+                </p>
+              </div>
+
+              {/* Corner 2-Option Game Switcher: Dots & Boxes | X - O */}
+              <div
+                data-testid="corner-game-switcher"
+                className={`inline-flex items-center rounded-xl border p-1 gap-1 ${
+                  isChalk
+                    ? 'border-amber-200/30 bg-black/30'
+                    : 'border-blue-200 bg-blue-50/80'
+                }`}
               >
-                {t.appTitle}
-              </h1>
-              <p className={`text-xs sm:text-sm ${isChalk ? 'text-emerald-100/75' : 'text-slate-500'}`}>
-                {t.appSubtitle}
-              </p>
+                <button
+                  type="button"
+                  data-testid="switch-game-dots"
+                  disabled={disableGameSwitch}
+                  onClick={() => onChangeGame('dots')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm transition disabled:opacity-60 ${
+                    activeGame === 'dots'
+                      ? activeGameBtn
+                      : isChalk
+                        ? 'text-white/80 hover:bg-white/10'
+                        : 'text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  <LayoutGrid className="h-3.5 w-3.5" />
+                  <span>{t.gameTabDots}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="switch-game-xo"
+                  disabled={disableGameSwitch}
+                  onClick={() => onChangeGame('xo')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm transition disabled:opacity-60 ${
+                    activeGame === 'xo'
+                      ? activeGameBtn
+                      : isChalk
+                        ? 'text-white/80 hover:bg-white/10'
+                        : 'text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  <Hash className="h-3.5 w-3.5" />
+                  <span>{t.gameTabXO}</span>
+                </button>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {/* Theme Switcher */}
+            {/* Secondary Controls Row: Theme + Sound + Language */}
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
               <div
                 className={`inline-flex items-center rounded-lg border p-0.5 ${
                   isChalk ? 'border-white/20 bg-black/20' : 'border-slate-300/80 bg-slate-100/80'
@@ -126,7 +196,6 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                 </button>
               </div>
 
-              {/* Sound toggle */}
               <button
                 type="button"
                 onClick={onToggleMute}
@@ -136,7 +205,6 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                 {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
 
-              {/* Language toggle */}
               <button
                 type="button"
                 onClick={onToggleLang}

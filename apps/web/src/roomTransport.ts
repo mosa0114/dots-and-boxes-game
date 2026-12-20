@@ -1,4 +1,4 @@
-import type { Move } from '@dots/engine';
+import type { Move, XOMove } from '@dots/engine';
 import { getSocket, type PublicRoomState, type ReactionEvent, type RoomSettings } from './socket';
 import {
   FirebaseRoomController,
@@ -43,6 +43,7 @@ export interface RoomTransport {
   updateSettings: (patch: Partial<RoomSettings>) => void;
   startGame: () => void;
   makeMove: (move: Move, expectedMoveCount?: number) => void;
+  makeXOMove: (move: XOMove, expectedMoveCount?: number) => void;
   sendReaction: (emoji: string) => void;
   sendChat: (text: string) => void;
   setVoiceActive: (active: boolean) => void;
@@ -76,6 +77,7 @@ export function createRoomTransport(
       updateSettings: (patch) => fb.updateSettings(patch),
       startGame: () => fb.startGame(),
       makeMove: (move, expectedMoveCount) => fb.makeMove(move, expectedMoveCount),
+      makeXOMove: (move, expectedMoveCount) => fb.makeXOMove(move, expectedMoveCount),
       sendReaction: (emoji) => fb.sendReaction(emoji),
       sendChat: (text) => fb.sendChat(text),
       setVoiceActive: (active) => fb.setVoiceActive(active),
@@ -122,6 +124,7 @@ export function createRoomTransport(
     updateSettings: (patch) => socket.emit('room:update-settings', patch),
     startGame: () => socket.emit('room:start'),
     makeMove: (move) => socket.emit('room:move', move),
+    makeXOMove: (move) => socket.emit('room:xo-move', move),
     sendReaction: (emoji) => socket.emit('room:reaction', { emoji }),
     sendChat: (text) => socket.emit('room:chat', { text }),
     setVoiceActive: () => {},

@@ -10,7 +10,7 @@ import {
   Crown,
   Smartphone,
 } from 'lucide-react';
-import { PEN_COLORS, PRESET_GRIDS } from '@dots/engine';
+import { PEN_COLORS, PRESET_GRIDS, XO_MODE_PRESETS } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 import type { PublicRoomState, RoomSettings } from '../socket';
 import type { TransportMode } from '../roomTransport';
@@ -356,31 +356,58 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       {/* Host Settings Quick Tweak */}
       {isHost && (
         <section className={`rounded-xl border p-3.5 space-y-2.5 ${cardCls}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-bold opacity-80">{t.gridSize}</span>
-            <div className="flex flex-wrap gap-1.5">
-              {PRESET_GRIDS.map((g) => {
-                const active =
-                  room.settings.boxRows === g.boxRows && room.settings.boxCols === g.boxCols;
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => onUpdateSettings({ boxRows: g.boxRows, boxCols: g.boxCols })}
-                    className={`rounded-md border px-2.5 py-1 font-semibold transition ${
-                      active
-                        ? 'border-blue-600 bg-blue-600 text-white'
-                        : isChalk
-                          ? 'border-white/20 bg-white/10'
-                          : 'border-slate-300 bg-white'
-                    }`}
-                  >
-                    {g.id}
-                  </button>
-                );
-              })}
+          {room.settings.gameType === 'xo' ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold opacity-80">{t.xoModeLabel}</span>
+              <div className="flex flex-wrap gap-1.5">
+                {XO_MODE_PRESETS.map((preset) => {
+                  const active = (room.settings.xoMode ?? 'classic-3') === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => onUpdateSettings({ xoMode: preset.id })}
+                      className={`rounded-md border px-2.5 py-1 font-semibold transition ${
+                        active
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : isChalk
+                            ? 'border-white/20 bg-white/10'
+                            : 'border-slate-300 bg-white'
+                      }`}
+                    >
+                      {lang === 'ar' ? preset.labelAr : preset.labelEn}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold opacity-80">{t.gridSize}</span>
+              <div className="flex flex-wrap gap-1.5">
+                {PRESET_GRIDS.map((g) => {
+                  const active =
+                    room.settings.boxRows === g.boxRows && room.settings.boxCols === g.boxCols;
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => onUpdateSettings({ boxRows: g.boxRows, boxCols: g.boxCols })}
+                      className={`rounded-md border px-2.5 py-1 font-semibold transition ${
+                        active
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : isChalk
+                            ? 'border-white/20 bg-white/10'
+                            : 'border-slate-300 bg-white'
+                      }`}
+                    >
+                      {g.id}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
       )}
 

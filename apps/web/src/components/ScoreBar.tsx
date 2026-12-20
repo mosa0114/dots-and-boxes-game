@@ -1,11 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, Sparkles, Bot, Trophy } from 'lucide-react';
-import type { GameState } from '@dots/engine';
+import type { GameState, GameType, PlayerInfo } from '@dots/engine';
 import type { SeriesPlayerStats } from '../socket';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 
+export interface ScoreBarGameView {
+  players: PlayerInfo[];
+  currentPlayerIndex: number;
+  scores: Record<string, number>;
+  status: 'playing' | 'finished';
+}
+
 interface ScoreBarProps {
-  state: GameState;
+  state: GameState | ScoreBarGameView;
+  gameType?: GameType;
   theme: BoardTheme;
   lang: Lang;
   isOnline?: boolean;
@@ -20,6 +28,7 @@ interface ScoreBarProps {
 
 export const ScoreBar: React.FC<ScoreBarProps> = ({
   state,
+  gameType = 'dots',
   theme,
   lang,
   isOnline = false,
@@ -74,20 +83,28 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
           <div className="flex flex-wrap items-center gap-3">
             {state.players.map((p) => {
               const st = seriesStats[p.id] ?? { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
-              const liveTotalBoxes = st.totalBoxes + (state.status === 'playing' ? (state.scores[p.id] ?? 0) : 0);
+              const liveTotalBoxes = st.totalBoxes + (gameType === 'dots' && state.status === 'playing' ? (state.scores[p.id] ?? 0) : 0);
               return (
                 <span key={`ser-${p.id}`} className="inline-flex items-center gap-1 tabular-nums">
                   <span
                     className="h-2.5 w-2.5 rounded-full"
                     style={{ backgroundColor: p.color }}
                   />
-                  <span>{p.initial}:</span>
-                  <span>
-                    {liveTotalBoxes} {t.boxesCount}
-                  </span>
-                  <span className="opacity-70">
-                    ({st.wins} {t.seriesWinsShort})
-                  </span>
+                  <span>{p.name}:</span>
+                  {gameType === 'xo' ? (
+                    <span>
+                      {st.wins} {t.xoWinsUnit}
+                    </span>
+                  ) : (
+                    <>
+                      <span>
+                        {liveTotalBoxes} {t.boxesCount}
+                      </span>
+                      <span className="opacity-70">
+                        ({st.wins} {t.seriesWinsShort})
+                      </span>
+                    </>
+                  )}
                 </span>
               );
             })}
@@ -171,7 +188,7 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
                         {online ? t.onlineBadge : t.offlineBadge}
                       </span>
                     )}
-                    {st && st.gamesPlayed > 0 && (
+                    {st && st.gamesPlayed > 0 && gameType === 'dots' && (
                       <span className="opacity-70">
                         ∑{st.totalBoxes + (state.status === 'playing' ? score : 0)}
                       </span>
@@ -200,7 +217,7 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
           {isAIThinking ? (
             <span>{t.aiThinking}</span>
           ) : myPlayerId && isMyTurn ? (
-            <span>{t.yourTurn}</span>
+            <span>{gameType === 'xo' ? t.xoYourTurn : t.yourTurn}</span>
           ) : (
             <span>
               {t.playerTurn} {currentPlayer?.name} ({currentPlayer?.initial})
