@@ -1,4 +1,4 @@
-import type { Move, XOMove } from '@dots/engine';
+import type { ChessMoveInput, Move, XOMove } from '@dots/engine';
 import { getSocket, type PublicRoomState, type ReactionEvent, type RoomSettings } from './socket';
 import {
   FirebaseRoomController,
@@ -44,6 +44,8 @@ export interface RoomTransport {
   startGame: () => void;
   makeMove: (move: Move, expectedMoveCount?: number) => void;
   makeXOMove: (move: XOMove, expectedMoveCount?: number) => void;
+  makeChessMove: (move: ChessMoveInput, expectedMoveCount?: number) => void;
+  resignChess: () => void;
   sendReaction: (emoji: string) => void;
   sendChat: (text: string) => void;
   setVoiceActive: (active: boolean) => void;
@@ -78,6 +80,8 @@ export function createRoomTransport(
       startGame: () => fb.startGame(),
       makeMove: (move, expectedMoveCount) => fb.makeMove(move, expectedMoveCount),
       makeXOMove: (move, expectedMoveCount) => fb.makeXOMove(move, expectedMoveCount),
+      makeChessMove: (move, expectedMoveCount) => fb.makeChessMove(move, expectedMoveCount),
+      resignChess: () => fb.resignChess(),
       sendReaction: (emoji) => fb.sendReaction(emoji),
       sendChat: (text) => fb.sendChat(text),
       setVoiceActive: (active) => fb.setVoiceActive(active),
@@ -125,6 +129,8 @@ export function createRoomTransport(
     startGame: () => socket.emit('room:start'),
     makeMove: (move) => socket.emit('room:move', move),
     makeXOMove: (move) => socket.emit('room:xo-move', move),
+    makeChessMove: (move) => socket.emit('room:chess-move', move),
+    resignChess: () => socket.emit('room:chess-resign'),
     sendReaction: (emoji) => socket.emit('room:reaction', { emoji }),
     sendChat: (text) => socket.emit('room:chat', { text }),
     setVoiceActive: () => {},

@@ -156,4 +156,47 @@ describe('RoomManager', () => {
     expect(stats[p1.id].gamesPlayed).toBe(2);
     expect(stats[p2.id].gamesPlayed).toBe(2);
   });
+
+  it('plays an online Chess match (Fool Mate checkmate, rematch color swap, and resignation)', () => {
+    const rm = new RoomManager();
+    const { room, player: p1 } = rm.createRoom(
+      'c1',
+      { name: 'موسى', initial: '♔', color: '#1D4ED8' },
+      { gameType: 'chess', maxPlayers: 2 },
+    );
+    const join = rm.joinRoom(room.code, 'c2', { name: 'علي', initial: '♚', color: '#DC2626' });
+    if (!join.ok) throw new Error('join failed');
+    const p2 = join.player;
+
+    expect(rm.startGame(room.code, p1.id).ok).toBe(true);
+    expect(rm.getRoom(room.code)?.chessState?.players[0].id).toBe(p1.id);
+
+    // Fool's Mate: 1. f3 e5 2. g4 Qh4#
+    expect(rm.makeChessMove(room.code, p1.id, { from: 'f2', to: 'f3' }).ok).toBe(true);
+    expect(rm.makeChessMove(room.code, p2.id, { from: 'e7', to: 'e5' }).ok).toBe(true);
+    expect(rm.makeChessMove(room.code, p1.id, { from: 'g2', to: 'g4' }).ok).toBe(true);
+    const mate = rm.makeChessMove(room.code, p2.id, { from: 'd8', to: 'h4' });
+    expect(mate.ok).toBe(true);
+
+    const afterR1 = rm.getRoom(room.code)!;
+    expect(afterR1.status).toBe('finished');
+    expect(afterR1.chessState?.endReason).toBe('checkmate');
+    expect(afterR1.chessState?.winnerIds).toEqual([p2.id]);
+    expect(afterR1.seriesStats[p2.id]?.wins).toBe(1);
+
+    // Rematch swaps White & Black
+    rm.requestRematch(room.code, p1.id);
+    const rematch = rm.requestRematch(room.code, p2.id);
+    expect(rematch.ok && rematch.started).toBe(true);
+    const r2 = rm.getRoom(room.code)!;
+    expect(r2.roundNumber).toBe(2);
+    expect(r2.chessState?.players[0].id).toBe(p2.id); // p2 is now White!
+
+    // p2 resigns -> p1 wins Round 2
+    const resign = rm.resignChess(room.code, p2.id);
+    expect(resign.ok).toBe(true);
+    expect(rm.getRoom(room.code)?.chessState?.endReason).toBe('resign');
+    expect(rm.getRoom(room.code)?.seriesStats[p1.id]?.wins).toBe(1);
+    expect(rm.getRoom(room.code)?.seriesStats[p2.id]?.wins).toBe(1);
+  });
 });

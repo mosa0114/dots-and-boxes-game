@@ -22,6 +22,7 @@ interface ScoreBarProps {
   turnDeadline?: number | null;
   serverClockOffsetMs?: number;
   toastText?: string | null;
+  inCheck?: boolean;
   seriesStats?: Record<string, SeriesPlayerStats>;
   roundNumber?: number;
 }
@@ -37,6 +38,7 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
   turnDeadline,
   serverClockOffsetMs = 0,
   toastText,
+  inCheck = false,
   seriesStats,
   roundNumber = 1,
 }) => {
@@ -91,7 +93,7 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
                     style={{ backgroundColor: p.color }}
                   />
                   <span>{p.name}:</span>
-                  {gameType === 'xo' ? (
+                  {gameType === 'xo' || gameType === 'chess' ? (
                     <span>
                       {st.wins} {t.xoWinsUnit}
                     </span>
@@ -217,7 +219,13 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
           {isAIThinking ? (
             <span>{t.aiThinking}</span>
           ) : myPlayerId && isMyTurn ? (
-            <span>{gameType === 'xo' ? t.xoYourTurn : t.yourTurn}</span>
+            <span>
+              {gameType === 'chess'
+                ? t.chessYourTurn
+                : gameType === 'xo'
+                  ? t.xoYourTurn
+                  : t.yourTurn}
+            </span>
           ) : (
             <span>
               {t.playerTurn} {currentPlayer?.name} ({currentPlayer?.initial})
@@ -226,6 +234,11 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          {inCheck && state.status === 'playing' && (
+            <span className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-extrabold text-white animate-pulse">
+              {t.chessCheck}
+            </span>
+          )}
           {toastText && (
             <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1 text-xs font-bold text-amber-700 dark:text-amber-200">
               <Sparkles className="h-3.5 w-3.5" />

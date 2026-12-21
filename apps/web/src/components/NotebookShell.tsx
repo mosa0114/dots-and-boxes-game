@@ -8,6 +8,7 @@ import {
   Languages,
   Hash,
   LayoutGrid,
+  Crown,
 } from 'lucide-react';
 import type { GameType } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
@@ -87,7 +88,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
         )}
 
         <main
-          className={`relative rounded-2xl px-4 pb-6 pt-7 sm:px-8 sm:pb-8 sm:pt-9 transition-all duration-300 ${sheetClass}`}
+          className={`relative rounded-2xl px-4 pb-6 pt-7 sm:px-8 sm:pb-8 sm:pt-9 transition-colors duration-150 ${sheetClass}`}
         >
           {/* Top Bar: Corner Game Switcher + Title + Utility Controls */}
           <header className="mb-5 space-y-3 border-b pb-3.5 border-current/15">
@@ -99,21 +100,29 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                     lang === 'ar' ? 'font-hand-ar' : 'font-hand-en text-3xl sm:text-4xl'
                   } ${isChalk ? 'text-amber-100' : 'text-slate-900'}`}
                 >
-                  {activeGame === 'xo' ? t.xoTitle : t.appTitle}
+                  {activeGame === 'chess'
+                    ? t.chessTitle
+                    : activeGame === 'xo'
+                      ? t.xoTitle
+                      : t.appTitle}
                 </h1>
                 <p
                   className={`text-xs sm:text-sm ${
                     isChalk ? 'text-emerald-100/75' : 'text-slate-500'
                   }`}
                 >
-                  {activeGame === 'xo' ? t.xoSubtitle : t.appSubtitle}
+                  {activeGame === 'chess'
+                    ? t.chessSubtitle
+                    : activeGame === 'xo'
+                      ? t.xoSubtitle
+                      : t.appSubtitle}
                 </p>
               </div>
 
-              {/* Corner 2-Option Game Switcher: Dots & Boxes | X - O */}
+              {/* Corner 3-Option Game Switcher: Dots & Boxes | X - O | Chess */}
               <div
                 data-testid="corner-game-switcher"
-                className={`inline-flex items-center rounded-xl border p-1 gap-1 ${
+                className={`inline-flex flex-wrap items-center rounded-xl border p-1 gap-1 ${
                   isChalk
                     ? 'border-amber-200/30 bg-black/30'
                     : 'border-blue-200 bg-blue-50/80'
@@ -150,6 +159,22 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                 >
                   <Hash className="h-3.5 w-3.5" />
                   <span>{t.gameTabXO}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="switch-game-chess"
+                  disabled={disableGameSwitch}
+                  onClick={() => onChangeGame('chess')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm transition disabled:opacity-60 ${
+                    activeGame === 'chess'
+                      ? activeGameBtn
+                      : isChalk
+                        ? 'text-white/80 hover:bg-white/10'
+                        : 'text-slate-700 hover:bg-white'
+                  }`}
+                >
+                  <Crown className="h-3.5 w-3.5" />
+                  <span>{t.gameTabChess}</span>
                 </button>
               </div>
             </div>

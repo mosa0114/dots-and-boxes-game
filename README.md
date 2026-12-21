@@ -1,8 +1,8 @@
 <div align="center">
 
-# ✏️ النقاط والمربعات & لعبة X - O — Pen & Paper Arcade
+# ✏️ النقاط والمربعات & لعبة X - O & الشطرنج — Pen & Paper Arcade
 
-**لعبتان كلاسيكيتان بهوية الدفتر السلك المسطّر والقلم (النقاط والمربعات + لعبة X - O بأنماطها الثلاثة)، مع غرف خاصة أونلاين، صوت ورسائل مباشرة، دعوة عبر رمز QR، ذكاء اصطناعي، وتجربة تطبيق جوال (PWA).**
+**ثلاث ألعاب كلاسيكية بهوية الدفتر السلك المسطّر والقلم (النقاط والمربعات + لعبة X - O بأنماطها الثلاثة + الشطرنج بقواعد FIDE الكاملة)، مع غرف خاصة أونلاين، صوت ورسائل مباشرة، دعوة عبر رمز QR، ذكاء اصطناعي، وتجربة تطبيق جوال (PWA).**
 
 [![العب الآن — Play Live](https://img.shields.io/badge/🎮_العب_الآن-Play_Live-1D4ED8?style=for-the-badge)](https://mosa0114.github.io/dots-and-boxes-game/)
 [![Deploy to GitHub Pages](https://github.com/mosa0114/dots-and-boxes-game/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/mosa0114/dots-and-boxes-game/actions/workflows/deploy-pages.yml)
@@ -29,7 +29,7 @@
 
 | الميزة | التفاصيل |
 | :--- | :--- |
-| **🎲 لعبتان في تطبيق واحد (مبدّل بالزاوية)** | تبديل فوري من الزاوية العلوية بين **النقاط والمربعات (Dots & Boxes)** و**لعبة X - O** (3 أنماط: **كلاسيكي 3×3**، **لانهائية بلا تعادل** يختفي فيها الرمز الأقدم، و**تكتيكي 5×5** بتوصيل 4 متتالية) مع ذكاء اصطناعي `Minimax` لا يُهزم! |
+| **🎲 ثلاث ألعاب في تطبيق واحد (مبدّل بالزاوية)** | تبديل فوري من الزاوية العلوية بين **النقاط والمربعات (Dots & Boxes)**، **لعبة X - O** (كلاسيكي 3×3، لانهائية بلا تعادل، وتكتيكي 5×5 بذكاء اصطناعي `Minimax`)، و**الشطرنج (Chess)** بقواعد FIDE الكاملة (التبييت، الأخذ بالتجاوز، ترقية البيدق، كش مات، قلب الرقعة، سجل النقلات، وذكاء اصطناعي `Alpha-Beta + Quiescence + Piece-Square Tables`)! |
 | **📓 هوية الدفتر والقلم** | رسم يدوي طبيعي عبر **Rough.js** مع 3 ثيمات: **دفتر مسطّر بسلك أزرق**، **سبورة سوداء**، و**ورق مربعات هندسي**، وخطوط يدوية عربية وإنجليزية (`Aref Ruqaa` / `Caveat`). |
 | **🌐 غرف خاصة أونلاين (2–4 لاعبين)** | إنشاء غرفة بكود قصير (`4` أحرف) + رابط دعوة مباشر + **رمز QR** للمسح من أي جوال + زر مشاركة واتساب. |
 | **☁️ اتصال سحابي مستقر عبر Firebase** | يعمل على GitHub Pages عبر **Firebase Realtime Database (منفذ `443`)**؛ تُحفظ الغرفة على خوادم Google لمدة ساعتين وتعمل على أي شبكة `4G/5G/Wi-Fi` حتى لو خرج المضيف لتطبيق واتساب. |
@@ -95,6 +95,7 @@ npm start
 ## 🧰 التقنيات والمصادر المفتوحة (Tech Stack)
 
 - **Core:** TypeScript, React 19, Vite 6, Tailwind CSS 4
+- **Chess Engine:** [chess.js](https://github.com/jhlywa/chess.js) + Michniewski Piece-Square Tables & Alpha-Beta Quiescence AI
 - **Hand-Drawn Graphics:** [Rough.js](https://github.com/rough-stuff/rough)
 - **Realtime Multiplayer:** [Firebase Realtime Database](https://firebase.google.com/products/realtime-database) & [Socket.IO](https://github.com/socketio/socket.io)
 - **QR & UX:** [qrcode.react](https://github.com/zpao/qrcode.react), [Lucide Icons](https://github.com/lucide-icons/lucide), [canvas-confetti](https://github.com/catdad/canvas-confetti)

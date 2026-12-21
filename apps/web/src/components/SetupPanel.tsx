@@ -5,6 +5,7 @@ import {
   PRESET_GRIDS,
   XO_MODE_PRESETS,
   type AIDifficulty,
+  type ChessConfig,
   type GameConfig,
   type GameType,
   type GameVariant,
@@ -42,9 +43,11 @@ interface SetupPanelProps {
   ) => void;
   onStartLocalOrAI: (config: GameConfig) => void;
   onStartLocalOrAIXO: (config: XOConfig) => void;
+  onStartLocalOrAIChess: (config: ChessConfig) => void;
 }
 
 const BLITZ_OPTIONS: (number | null)[] = [null, 10, 15, 30];
+const CHESS_BLITZ_OPTIONS: (number | null)[] = [null, 15, 30, 60];
 
 export const SetupPanel: React.FC<SetupPanelProps> = ({
   lang,
@@ -62,10 +65,13 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   onJoinOnlineRoom,
   onStartLocalOrAI,
   onStartLocalOrAIXO,
+  onStartLocalOrAIChess,
 }) => {
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
   const isXO = activeGame === 'xo';
+  const isChess = activeGame === 'chess';
+  const isDots = activeGame === 'dots';
 
   const [mode, setMode] = useState<SetupMode>('online');
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -125,12 +131,16 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       nameInputRef.current?.focus();
       return null;
     }
-    if (!isXO && !cleanInitial) {
+    if (isDots && !cleanInitial) {
       setValidationError(t.valInitialRequired);
       initialInputRef.current?.focus();
       return null;
     }
-    const effectiveInitial = isXO ? (cleanInitial || 'X') : cleanInitial;
+    const effectiveInitial = isDots
+      ? cleanInitial
+      : isChess
+        ? '♔'
+        : cleanInitial || 'X';
     setValidationError(null);
     onUpdateGuest({
       name: cleanName,
@@ -152,7 +162,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         boxCols,
         variant,
         blitzSeconds,
-        maxPlayers: isXO ? 2 : maxPlayers,
+        maxPlayers: isDots ? maxPlayers : 2,
       },
     );
   };
@@ -180,6 +190,24 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
     const id = validateSingleIdentity();
     if (!id) return;
     const aiColor = PEN_COLORS.find((c) => c.hex !== myColor)?.hex ?? PEN_COLORS[1].hex;
+
+    if (isChess) {
+      onStartLocalOrAIChess({
+        blitzSeconds,
+        players: [
+          { id: 'human', name: id.name, initial: '♔', color: myColor },
+          {
+            id: 'ai-bot',
+            name: lang === 'ar' ? 'الكمبيوتر' : 'AI Bot',
+            initial: '♚',
+            color: aiColor,
+            isAI: true,
+            aiDifficulty,
+          },
+        ],
+      });
+      return;
+    }
 
     if (isXO) {
       onStartLocalOrAIXO({
@@ -221,6 +249,28 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   };
 
   const handleStartLocal = () => {
+    if (isChess) {
+      const p1 = localPlayers[0];
+      const p2 = localPlayers[1];
+      if (!p1.name.trim() || !p2.name.trim()) {
+        setValidationError(t.valLocalNamesIncomplete);
+        return;
+      }
+      if (p1.color === p2.color) {
+        setValidationError(t.valDuplicateColor);
+        return;
+      }
+      setValidationError(null);
+      onStartLocalOrAIChess({
+        blitzSeconds,
+        players: [
+          { id: 'local-1', name: p1.name.trim(), initial: '♔', color: p1.color },
+          { id: 'local-2', name: p2.name.trim(), initial: '♚', color: p2.color },
+        ],
+      });
+      return;
+    }
+
     if (isXO) {
       const p1 = localPlayers[0];
       const p2 = localPlayers[1];
@@ -301,7 +351,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         }`}
       >
         <Sparkles className="inline h-4 w-4 me-1.5 text-amber-500" />
-        {isXO ? t.xoRulesHint : t.rulesHint}
+        {isChess ? t.chessRulesHint : isXO ? t.xoRulesHint : t.rulesHint}
       </p>
 
       {/* Mode Tabs */}
@@ -380,8 +430,8 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             </div>
           </div>
 
-          <div className={`grid grid-cols-1 ${isXO ? '' : 'sm:grid-cols-3'} gap-3`}>
-            <div className={isXO ? '' : 'sm:col-span-2'}>
+          <div className={`grid grid-cols-1 ${isDots ? 'sm:grid-cols-3' : ''} gap-3`}>
+            <div className={isDots ? 'sm:col-span-2' : ''}>
               <label className="mb-1 block text-xs font-bold opacity-80">{t.yourName}</label>
               <input
                 ref={nameInputRef}
@@ -396,7 +446,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                 className={`w-full rounded-lg border px-3 py-2 text-sm outline-none transition ${inputCls}`}
               />
             </div>
-            {!isXO && (
+            {isDots && (
               <div>
                 <label className="mb-1 block text-xs font-bold opacity-80">{t.yourInitial}</label>
                 <input
@@ -503,7 +553,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       {/* Local Players Customizer */}
       {mode === 'local' && (
         <section className={`rounded-xl border p-4 space-y-3 ${cardCls}`}>
-          {!isXO && (
+          {isDots && (
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold opacity-80">{t.playerCount}</span>
               <div className="flex gap-1.5">
@@ -527,7 +577,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {localPlayers.slice(0, isXO ? 2 : localCount).map((p, idx) => (
+            {localPlayers.slice(0, isDots ? localCount : 2).map((p, idx) => (
               <div
                 key={idx}
                 className={`rounded-lg border p-2.5 space-y-2 ${
@@ -539,11 +589,22 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                     type="text"
                     maxLength={14}
                     value={p.name}
-                    placeholder={`${t.playerPlaceholder} ${idx + 1}`}
+                    placeholder={
+                      isChess
+                        ? `${t.playerPlaceholder} (${idx === 0 ? t.chessWhite : t.chessBlack})`
+                        : `${t.playerPlaceholder} ${idx + 1}`
+                    }
                     onChange={(e) => updateLocalPlayer(idx, { name: e.target.value })}
                     className={`flex-1 min-w-0 rounded-md border px-2 py-1 text-xs font-semibold outline-none ${inputCls}`}
                   />
-                  {isXO ? (
+                  {isChess ? (
+                    <span
+                      className="flex h-8 w-10 shrink-0 items-center justify-center rounded-md text-lg font-extrabold text-white"
+                      style={{ backgroundColor: p.color }}
+                    >
+                      {idx === 0 ? '♔' : '♚'}
+                    </span>
+                  ) : isXO ? (
                     <span
                       className="flex h-8 w-10 shrink-0 items-center justify-center rounded-md text-base font-extrabold text-white font-hand-en"
                       style={{ backgroundColor: p.color }}
@@ -611,7 +672,9 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
 
       {/* Board Settings */}
       <section className={`rounded-xl border p-4 space-y-4 ${cardCls}`}>
-        {isXO ? (
+        {isChess ? (
+          <p className="text-xs font-semibold opacity-80">{t.chessLobbyHint}</p>
+        ) : isXO ? (
           <div>
             <label className="mb-1.5 block text-xs font-bold opacity-80">{t.xoModeLabel}</label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -663,8 +726,8 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           </div>
         )}
 
-        <div className={`grid grid-cols-1 ${isXO ? '' : 'sm:grid-cols-2'} gap-3`}>
-          {!isXO && (
+        <div className={`grid grid-cols-1 ${isDots ? 'sm:grid-cols-2' : ''} gap-3`}>
+          {isDots && (
             <div>
               <label className="mb-1.5 block text-xs font-bold opacity-80">{t.variant}</label>
               <div className="grid grid-cols-2 gap-1.5">
@@ -693,7 +756,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           <div>
             <label className="mb-1.5 block text-xs font-bold opacity-80">{t.blitzTimer}</label>
             <div className="grid grid-cols-4 gap-1">
-              {BLITZ_OPTIONS.map((sec) => (
+              {(isChess ? CHESS_BLITZ_OPTIONS : BLITZ_OPTIONS).map((sec) => (
                 <button
                   key={String(sec)}
                   type="button"
@@ -709,7 +772,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           </div>
         </div>
 
-        {mode === 'online' && !isXO && (
+        {mode === 'online' && isDots && (
           <div className="flex items-center justify-between pt-1">
             <span className="text-xs font-bold opacity-80">{t.maxPlayers}</span>
             <div className="flex gap-1.5">

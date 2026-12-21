@@ -14,6 +14,7 @@ export interface GameOverStateView {
 interface GameOverModalProps {
   state: GameState | GameOverStateView;
   gameType?: GameType;
+  endReasonText?: string | null;
   theme: BoardTheme;
   lang: Lang;
   isOnline?: boolean;
@@ -31,6 +32,7 @@ interface GameOverModalProps {
 export const GameOverModal: React.FC<GameOverModalProps> = ({
   state,
   gameType = 'dots',
+  endReasonText = null,
   theme,
   lang,
   isOnline,
@@ -48,9 +50,16 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   const isChalk = theme === 'chalkboard';
   const isDraw = state.winnerIds.length > 1;
 
-  const sortedPlayers = [...state.players].sort(
-    (a, b) => (state.scores[b.id] ?? 0) - (state.scores[a.id] ?? 0),
-  );
+  const isWinBased = gameType === 'xo' || gameType === 'chess';
+
+  const sortedPlayers = [...state.players].sort((a, b) => {
+    if (isWinBased) {
+      const aWin = state.winnerIds.includes(a.id) ? 1 : 0;
+      const bWin = state.winnerIds.includes(b.id) ? 1 : 0;
+      if (bWin !== aWin) return bWin - aWin;
+    }
+    return (state.scores[b.id] ?? 0) - (state.scores[a.id] ?? 0);
+  });
   const winner = sortedPlayers[0];
 
   const hasSeries = Boolean(
@@ -60,6 +69,12 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     ? [...state.players].sort((a, b) => {
         const sb = seriesStats?.[b.id];
         const sa = seriesStats?.[a.id];
+        if (isWinBased) {
+          if ((sb?.wins ?? 0) !== (sa?.wins ?? 0)) {
+            return (sb?.wins ?? 0) - (sa?.wins ?? 0);
+          }
+          return (sb?.draws ?? 0) - (sa?.draws ?? 0);
+        }
         if ((sb?.totalBoxes ?? 0) !== (sa?.totalBoxes ?? 0)) {
           return (sb?.totalBoxes ?? 0) - (sa?.totalBoxes ?? 0);
         }
@@ -95,6 +110,17 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
           <h2 className="text-2xl font-extrabold">
             {isDraw ? t.drawTitle : `${t.winnerTitle} ${winner.name}`}
           </h2>
+
+          {endReasonText && (
+            <div
+              data-testid="gameover-reason"
+              className={`mt-1 inline-flex items-center rounded-full px-3 py-0.5 text-xs font-extrabold ${
+                isChalk ? 'bg-amber-300/20 text-amber-200' : 'bg-blue-100 text-blue-800'
+              }`}
+            >
+              {endReasonText}
+            </div>
+          )}
 
           {!isDraw && (
             <div
@@ -136,7 +162,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                   <span className="font-bold">{p.name}</span>
                 </div>
                 <span className="font-extrabold tabular-nums">
-                  {gameType === 'xo'
+                  {isWinBased
                     ? isWin
                       ? isDraw
                         ? t.drawTitle
@@ -180,7 +206,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                     </span>
                   </div>
                   <div className="tabular-nums">
-                    {gameType === 'xo' ? (
+                    {isWinBased ? (
                       <span className="font-extrabold">
                         {st.wins} {t.xoWinsUnit}
                       </span>

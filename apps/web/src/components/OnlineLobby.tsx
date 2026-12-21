@@ -86,7 +86,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       : window.location.origin;
 
   const basePath = window.location.pathname || '/';
-  const inviteUrl = `${baseOrigin}${basePath}?room=${room.code}`;
+  const inviteUrl = `${baseOrigin}${basePath}?room=${room.code}&game=${room.settings.gameType ?? 'dots'}`;
 
   const handleCopy = async () => {
     try {
@@ -99,14 +99,20 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   };
 
   const handleShare = async () => {
+    const gameLabel =
+      room.settings.gameType === 'chess'
+        ? t.chessTitle
+        : room.settings.gameType === 'xo'
+          ? t.xoTitle
+          : t.appTitle;
     const shareText =
       lang === 'ar'
-        ? `تعال العب معي «النقاط والمربعات»! كود الغرفة: ${room.code}`
-        : `Join my Dots & Boxes room! Code: ${room.code}`;
+        ? `تعال العب معي «${gameLabel}»! كود الغرفة: ${room.code}`
+        : `Join my ${gameLabel} room! Code: ${room.code}`;
 
     if (navigator.share) {
       try {
-        await navigator.share({ title: t.appTitle, text: shareText, url: inviteUrl });
+        await navigator.share({ title: gameLabel, text: shareText, url: inviteUrl });
         return;
       } catch {
         // user cancelled
@@ -269,8 +275,9 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                         </span>
                         {room.seriesStats?.[p.id]?.gamesPlayed ? (
                           <span className="opacity-75">
-                            • {room.seriesStats[p.id].totalBoxes} {t.boxesCount} ({room.seriesStats[p.id].wins}{' '}
-                            {t.seriesWinsShort})
+                            {room.settings.gameType === 'dots'
+                              ? `• ${room.seriesStats[p.id].totalBoxes} ${t.boxesCount} (${room.seriesStats[p.id].wins} ${t.seriesWinsShort})`
+                              : `• ${room.seriesStats[p.id].wins} ${t.xoWinsUnit}`}
                           </span>
                         ) : null}
                       </div>
@@ -292,24 +299,26 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                         }}
                         className={`w-32 rounded-md border px-2 py-1 text-xs font-semibold outline-none ${inputCls}`}
                       />
-                      <input
-                        type="text"
-                        maxLength={2}
-                        value={editInitial}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setEditInitial(val);
-                          const cleaned = val.trim();
-                          if (!cleaned) return;
-                          if (takenInitials.has(cleaned.toLowerCase())) {
-                            setProfileWarn(t.errInitialTaken);
-                            return;
-                          }
-                          setProfileWarn(null);
-                          onUpdateProfile({ initial: cleaned });
-                        }}
-                        className={`w-12 rounded-md border px-1 py-1 text-center text-sm font-bold font-hand-ar outline-none ${inputCls}`}
-                      />
+                      {room.settings.gameType === 'dots' && (
+                        <input
+                          type="text"
+                          maxLength={2}
+                          value={editInitial}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setEditInitial(val);
+                            const cleaned = val.trim();
+                            if (!cleaned) return;
+                            if (takenInitials.has(cleaned.toLowerCase())) {
+                              setProfileWarn(t.errInitialTaken);
+                              return;
+                            }
+                            setProfileWarn(null);
+                            onUpdateProfile({ initial: cleaned });
+                          }}
+                          className={`w-12 rounded-md border px-1 py-1 text-center text-sm font-bold font-hand-ar outline-none ${inputCls}`}
+                        />
+                      )}
                       <div className="flex gap-1.5">
                         {PEN_COLORS.map((c) => {
                           const taken = takenColors.has(c.hex);
@@ -356,7 +365,35 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
       {/* Host Settings Quick Tweak */}
       {isHost && (
         <section className={`rounded-xl border p-3.5 space-y-2.5 ${cardCls}`}>
-          {room.settings.gameType === 'xo' ? (
+          {room.settings.gameType === 'chess' ? (
+            <div className="space-y-2 text-xs">
+              <p className="font-semibold opacity-80">{t.chessLobbyHint}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold opacity-80">{t.blitzTimer}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {([null, 15, 30, 60] as (number | null)[]).map((sec) => {
+                    const active = room.settings.blitzSeconds === sec;
+                    return (
+                      <button
+                        key={String(sec)}
+                        type="button"
+                        onClick={() => onUpdateSettings({ blitzSeconds: sec })}
+                        className={`rounded-md border px-2.5 py-1 font-semibold transition ${
+                          active
+                            ? 'border-blue-600 bg-blue-600 text-white'
+                            : isChalk
+                              ? 'border-white/20 bg-white/10'
+                              : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {sec === null ? t.blitzOff : `${sec}s`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : room.settings.gameType === 'xo' ? (
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-bold opacity-80">{t.xoModeLabel}</span>
               <div className="flex flex-wrap gap-1.5">

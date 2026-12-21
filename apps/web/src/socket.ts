@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
-import type { GameState, GameType, GameVariant, XOMode, XOState } from '@dots/engine';
+import type { ChessState, GameState, GameType, GameVariant, XOMode, XOState } from '@dots/engine';
 
 export interface PublicRoomPlayer {
   id: string;
@@ -45,6 +45,7 @@ export interface PublicRoomState {
   players: PublicRoomPlayer[];
   gameState: GameState | null;
   xoState: XOState | null;
+  chessState: ChessState | null;
   turnDeadline: number | null;
   serverNow: number;
   roundNumber: number;

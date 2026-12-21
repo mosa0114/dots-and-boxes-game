@@ -1,13 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Home, CheckSquare, Square, Users } from 'lucide-react';
 import {
+  applyChessMove,
   applyMove,
   applyXOMove,
+  createChessState,
   createGameState,
   createXOState,
   getAvailableMoves,
   getAvailableXOMoves,
+  getLegalChessMoves,
+  resignChessGame,
   type AIDifficulty,
+  type ChessConfig,
+  type ChessEndReason,
+  type ChessMoveInput,
+  type ChessState,
   type GameConfig,
   type GameState,
   type GameType,
@@ -46,6 +54,7 @@ import { OnlineLobby } from './components/OnlineLobby';
 import { ScoreBar, type ScoreBarGameView } from './components/ScoreBar';
 import { GameBoard } from './components/GameBoard';
 import { XOBoard } from './components/XOBoard';
+import { ChessBoard } from './components/ChessBoard';
 import { GameOverModal, type GameOverStateView } from './components/GameOverModal';
 import { RoomCommsBar } from './components/RoomCommsBar';
 
@@ -65,6 +74,14 @@ function readRoomCodeFromUrl(): string {
   if (fromQuery) return fromQuery.trim().toUpperCase();
   const match = window.location.pathname.match(/\/room\/([A-Za-z0-9]+)/i);
   return match ? match[1].toUpperCase() : '';
+}
+
+function readGameFromUrl(): GameType {
+  const params = new URLSearchParams(window.location.search);
+  const g = params.get('game')?.trim().toLowerCase();
+  if (g === 'chess') return 'chess';
+  if (g === 'xo') return 'xo';
+  return 'dots';
 }
 
 function xoToScoreView(
@@ -98,10 +115,71 @@ function xoToGameOverView(
   };
 }
 
+function normalizeGameType(gt?: GameType): GameType {
+  if (gt === 'chess') return 'chess';
+  if (gt === 'xo') return 'xo';
+  return 'dots';
+}
+
+function chessToScoreView(
+  chess: ChessState,
+  seriesStats?: Record<string, SeriesPlayerStats>,
+): ScoreBarGameView {
+  const scores: Record<string, number> = {};
+  for (const p of chess.players) {
+    scores[p.id] = seriesStats?.[p.id]?.wins ?? 0;
+  }
+  return {
+    players: chess.players,
+    currentPlayerIndex: chess.currentPlayerIndex,
+    scores,
+    status: chess.status,
+  };
+}
+
+function chessToGameOverView(
+  chess: ChessState,
+  seriesStats?: Record<string, SeriesPlayerStats>,
+): GameOverStateView {
+  const scores: Record<string, number> = {};
+  for (const p of chess.players) {
+    scores[p.id] = seriesStats?.[p.id]?.wins ?? 0;
+  }
+  return {
+    players: chess.players,
+    scores,
+    winnerIds: chess.winnerIds,
+  };
+}
+
+function formatChessEndReason(
+  reason: ChessEndReason | null,
+  t: (typeof TRANSLATIONS)['ar'] | (typeof TRANSLATIONS)['en'],
+): string | null {
+  switch (reason) {
+    case 'checkmate':
+      return t.chessEndCheckmate;
+    case 'stalemate':
+      return t.chessEndStalemate;
+    case 'threefold':
+      return t.chessEndThreefold;
+    case 'insufficient':
+      return t.chessEndInsufficient;
+    case 'draw':
+      return t.chessEndDraw;
+    case 'resign':
+      return t.chessEndResign;
+    case 'timeout':
+      return t.chessEndTimeout;
+    default:
+      return null;
+  }
+}
+
 export const App: React.FC = () => {
   const [lang, setLang] = useState<Lang>('ar');
   const [theme, setTheme] = useState<BoardTheme>('notebook');
-  const [activeGame, setActiveGame] = useState<GameType>('dots');
+  const [activeGame, setActiveGame] = useState<GameType>(() => readGameFromUrl());
   const [muted, setMuted] = useState(false);
   const [guestProfile, setGuestProfile] = useState<GuestProfile>(() => loadGuestProfile());
 
@@ -119,13 +197,17 @@ export const App: React.FC = () => {
   const [localXOConfig, setLocalXOConfig] = useState<XOConfig | null>(null);
   const [localXOState, setLocalXOState] = useState<XOState | null>(null);
 
+  // Offline (Local / AI) state for Chess
+  const [localChessConfig, setLocalChessConfig] = useState<ChessConfig | null>(null);
+  const [localChessState, setLocalChessState] = useState<ChessState | null>(null);
+
   // Shared local series stats & timer
   const [localRoundNumber, setLocalRoundNumber] = useState(1);
   const [localSeriesStats, setLocalSeriesStats] = useState<Record<string, SeriesPlayerStats>>({});
   const [localTurnDeadline, setLocalTurnDeadline] = useState<number | null>(null);
   const [isAIThinking, setIsAIThinking] = useState(false);
 
-  // Online room state + 0ms optimistic move state (for both Dots & X-O)
+  // Online room state + 0ms optimistic move state (for Dots, X-O, and Chess)
   const [onlineRoom, setOnlineRoom] = useState<PublicRoomState | null>(null);
   const [optimisticOnline, setOptimisticOnline] = useState<{
     roundNumber: number;
@@ -134,6 +216,10 @@ export const App: React.FC = () => {
   const [optimisticXO, setOptimisticXO] = useState<{
     roundNumber: number;
     state: XOState;
+  } | null>(null);
+  const [optimisticChess, setOptimisticChess] = useState<{
+    roundNumber: number;
+    state: ChessState;
   } | null>(null);
   const [myPlayerId, setMyPlayerId] = useState<string | null>(null);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
@@ -231,7 +317,7 @@ export const App: React.FC = () => {
       transportRef.current.joinRoom(saved.code, {}, saved.token).then((res) => {
         if (res?.ok && res.room && res.playerId) {
           setOnlineRoom(res.room);
-          setActiveGame(res.room.settings.gameType === 'xo' ? 'xo' : 'dots');
+          setActiveGame(normalizeGameType(res.room.settings.gameType));
           setMyPlayerId(res.playerId);
           setClockOffsetMs(res.room.serverNow - Date.now());
         } else {
@@ -249,7 +335,7 @@ export const App: React.FC = () => {
       },
       onRoomState: (room) => {
         setOnlineRoom(room);
-        setActiveGame(room.settings.gameType === 'xo' ? 'xo' : 'dots');
+        setActiveGame(normalizeGameType(room.settings.gameType));
         setClockOffsetMs(room.serverNow - Date.now());
 
         // Reconcile optimistic Dots move
@@ -265,6 +351,14 @@ export const App: React.FC = () => {
           if (!prevOpt) return null;
           if (!room.xoState || room.roundNumber !== prevOpt.roundNumber) return null;
           if (room.xoState.moveCount >= prevOpt.state.moveCount) return null;
+          return prevOpt;
+        });
+
+        // Reconcile optimistic Chess move
+        setOptimisticChess((prevOpt) => {
+          if (!prevOpt) return null;
+          if (!room.chessState || room.roundNumber !== prevOpt.roundNumber) return null;
+          if (room.chessState.moveCount >= prevOpt.state.moveCount) return null;
           return prevOpt;
         });
 
@@ -300,6 +394,22 @@ export const App: React.FC = () => {
             }
             prevMoveCountRef.current = mc;
           }
+        } else if (room.chessState) {
+          if (room.roundNumber !== prevRoundRef.current) {
+            prevRoundRef.current = room.roundNumber;
+            prevMoveCountRef.current = 0;
+          }
+          const mc = room.chessState.moveCount;
+          if (mc > prevMoveCountRef.current) {
+            if (room.chessState.status === 'finished') {
+              playWinFanfare();
+            } else if (room.chessState.inCheck) {
+              playBoxClosed(1);
+            } else {
+              playPenStroke();
+            }
+            prevMoveCountRef.current = mc;
+          }
         } else {
           prevMoveCountRef.current = 0;
         }
@@ -323,6 +433,7 @@ export const App: React.FC = () => {
         setOnlineRoom(null);
         setOptimisticOnline(null);
         setOptimisticXO(null);
+        setOptimisticChess(null);
         setMyPlayerId(null);
         prevMoveCountRef.current = 0;
         window.history.replaceState({}, '', window.location.pathname || '/');
@@ -372,6 +483,12 @@ export const App: React.FC = () => {
           const xs = onlineRoom.xoState;
           const draw = xs.winnerIds.length > 1;
           const won = !draw && xs.winnerIds.includes(myPlayerId);
+          setGuestProfile(recordGuestMatchResult({ won, draw, boxesClosed: 0 }));
+        } else if (onlineRoom.chessState) {
+          recordedMatchKeyRef.current = key;
+          const cs = onlineRoom.chessState;
+          const draw = cs.winnerIds.length > 1;
+          const won = !draw && cs.winnerIds.includes(myPlayerId);
           setGuestProfile(recordGuestMatchResult({ won, draw, boxesClosed: 0 }));
         }
       }
@@ -448,6 +565,40 @@ export const App: React.FC = () => {
     }
   }, [localXOState, localRoundNumber]);
 
+  // Record Local / AI Chess finished match
+  useEffect(() => {
+    if (!localChessState || localChessState.status !== 'finished') return;
+
+    if (recordedLocalSeriesRoundRef.current !== localRoundNumber) {
+      recordedLocalSeriesRoundRef.current = localRoundNumber;
+      const isDraw = localChessState.winnerIds.length > 1;
+      setLocalSeriesStats((prev) => {
+        const next: Record<string, SeriesPlayerStats> = { ...prev };
+        for (const p of localChessState.players) {
+          const cur = next[p.id] ?? { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
+          const won = !isDraw && localChessState.winnerIds.includes(p.id);
+          next[p.id] = {
+            wins: cur.wins + (won ? 1 : 0),
+            draws: cur.draws + (isDraw ? 1 : 0),
+            totalBoxes: cur.totalBoxes + (won ? 1 : 0),
+            gamesPlayed: cur.gamesPlayed + 1,
+          };
+        }
+        return next;
+      });
+    }
+
+    if (localChessState.players.some((p) => p.isAI)) {
+      const key = `ai-chess-${localRoundNumber}-${localChessState.moveCount}`;
+      if (recordedMatchKeyRef.current !== key) {
+        recordedMatchKeyRef.current = key;
+        const draw = localChessState.winnerIds.length > 1;
+        const won = !draw && localChessState.winnerIds.includes('human');
+        setGuestProfile(recordGuestMatchResult({ won, draw, boxesClosed: 0 }));
+      }
+    }
+  }, [localChessState, localRoundNumber]);
+
   // Apply local/AI Dots move
   const commitLocalMove = useCallback(
     (move: Move) => {
@@ -497,10 +648,50 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  // Apply local/AI Chess move
+  const commitLocalChessMove = useCallback((move: ChessMoveInput) => {
+    setLocalChessState((prev) => {
+      if (!prev || prev.status !== 'playing') return prev;
+      const res = applyChessMove(prev, move);
+      if (!res.ok) return prev;
+
+      if (res.state.status === 'finished') {
+        playWinFanfare();
+        setLocalTurnDeadline(null);
+      } else if (res.state.inCheck) {
+        playBoxClosed(1);
+        if (res.state.blitzSeconds) {
+          setLocalTurnDeadline(Date.now() + res.state.blitzSeconds * 1000);
+        }
+      } else {
+        playPenStroke();
+        if (res.state.blitzSeconds) {
+          setLocalTurnDeadline(Date.now() + res.state.blitzSeconds * 1000);
+        }
+      }
+      return res.state;
+    });
+  }, []);
+
+  const handleLocalChessResign = useCallback(() => {
+    setLocalChessState((prev) => {
+      if (!prev || prev.status !== 'playing') return prev;
+      const human = prev.players.find((p) => !p.isAI);
+      const resigningId = prev.players.some((p) => p.isAI)
+        ? (human?.id ?? prev.players[prev.currentPlayerIndex].id)
+        : prev.players[prev.currentPlayerIndex].id;
+      const res = resignChessGame(prev, resigningId);
+      if (!res.ok) return prev;
+      playWinFanfare();
+      setLocalTurnDeadline(null);
+      return res.state;
+    });
+  }, []);
+
   // Trigger AI turn for Dots & Boxes
   useEffect(() => {
     if (!localState || localState.status !== 'playing') {
-      if (!localXOState) setIsAIThinking(false);
+      if (!localXOState && !localChessState) setIsAIThinking(false);
       return;
     }
     const current = localState.players[localState.currentPlayerIndex];
@@ -532,12 +723,12 @@ export const App: React.FC = () => {
       cancelled = true;
       window.clearTimeout(delayTimer);
     };
-  }, [localState, localXOState, commitLocalMove]);
+  }, [localState, localXOState, localChessState, commitLocalMove]);
 
   // Trigger AI turn for X-O
   useEffect(() => {
     if (!localXOState || localXOState.status !== 'playing') {
-      if (!localState) setIsAIThinking(false);
+      if (!localState && !localChessState) setIsAIThinking(false);
       return;
     }
     const current = localXOState.players[localXOState.currentPlayerIndex];
@@ -569,9 +760,53 @@ export const App: React.FC = () => {
       cancelled = true;
       window.clearTimeout(delayTimer);
     };
-  }, [localXOState, localState, commitLocalXOMove]);
+  }, [localXOState, localState, localChessState, commitLocalXOMove]);
 
-  // Local Blitz timer auto-move (supports both Dots & X-O)
+  // Trigger AI turn for Chess
+  useEffect(() => {
+    if (!localChessState || localChessState.status !== 'playing') {
+      if (!localState && !localXOState) setIsAIThinking(false);
+      return;
+    }
+    const current = localChessState.players[localChessState.currentPlayerIndex];
+    if (!current?.isAI) {
+      setIsAIThinking(false);
+      return;
+    }
+
+    setIsAIThinking(true);
+    const worker = aiWorkerRef.current;
+    const reqId = ++aiReqIdRef.current;
+    const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
+
+    let cancelled = false;
+    const delayTimer = window.setTimeout(() => {
+      if (cancelled || !worker) return;
+      const handleMessage = (
+        ev: MessageEvent<{ requestId: number; move: ChessMoveInput | null }>,
+      ) => {
+        if (ev.data.requestId !== reqId) return;
+        worker.removeEventListener('message', handleMessage);
+        if (!cancelled && ev.data.move) {
+          commitLocalChessMove(ev.data.move);
+        }
+      };
+      worker.addEventListener('message', handleMessage);
+      worker.postMessage({
+        kind: 'chess',
+        requestId: reqId,
+        fen: localChessState.fen,
+        difficulty,
+      });
+    }, 280);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(delayTimer);
+    };
+  }, [localChessState, localState, localXOState, commitLocalChessMove]);
+
+  // Local Blitz timer auto-move (supports Dots, X-O, and Chess)
   useEffect(() => {
     if (!localTurnDeadline) return;
 
@@ -604,7 +839,32 @@ export const App: React.FC = () => {
       }, ms);
       return () => window.clearTimeout(timer);
     }
-  }, [localState, localXOState, localTurnDeadline, commitLocalMove, commitLocalXOMove, showToast, t.timeoutToast]);
+
+    if (localChessState && localChessState.status === 'playing') {
+      const current = localChessState.players[localChessState.currentPlayerIndex];
+      if (current?.isAI) return;
+      const ms = Math.max(150, localTurnDeadline - Date.now());
+      const timer = window.setTimeout(() => {
+        const avail = getLegalChessMoves(localChessState.fen);
+        if (avail.length > 0) {
+          const pick = avail[Math.floor(Math.random() * avail.length)];
+          showToast(t.timeoutToast);
+          commitLocalChessMove({ from: pick.from, to: pick.to, promotion: 'q' });
+        }
+      }, ms);
+      return () => window.clearTimeout(timer);
+    }
+  }, [
+    localState,
+    localXOState,
+    localChessState,
+    localTurnDeadline,
+    commitLocalMove,
+    commitLocalXOMove,
+    commitLocalChessMove,
+    showToast,
+    t.timeoutToast,
+  ]);
 
   // Online room handlers
   const handleCreateOnlineRoom = async (
@@ -622,14 +882,19 @@ export const App: React.FC = () => {
       }
       saveRoomSession({ code: res.code, playerId: res.playerId, token: res.token });
       setOnlineRoom(res.room);
-      setActiveGame(res.room.settings.gameType === 'xo' ? 'xo' : 'dots');
+      setActiveGame(normalizeGameType(res.room.settings.gameType));
       setOptimisticOnline(null);
       setOptimisticXO(null);
+      setOptimisticChess(null);
       setMyPlayerId(res.playerId);
       setClockOffsetMs(res.room.serverNow - Date.now());
       setConfirmTapMode(res.room.settings.boxRows >= 6);
       const basePath = window.location.pathname || '/';
-      window.history.replaceState({}, '', `${basePath}?room=${res.code}`);
+      window.history.replaceState(
+        {},
+        '',
+        `${basePath}?room=${res.code}&game=${normalizeGameType(res.room.settings.gameType)}`,
+      );
     } finally {
       setIsRoomBusy(false);
     }
@@ -651,14 +916,19 @@ export const App: React.FC = () => {
       }
       saveRoomSession({ code: res.code, playerId: res.playerId, token: res.token });
       setOnlineRoom(res.room);
-      setActiveGame(res.room.settings.gameType === 'xo' ? 'xo' : 'dots');
+      setActiveGame(normalizeGameType(res.room.settings.gameType));
       setOptimisticOnline(null);
       setOptimisticXO(null);
+      setOptimisticChess(null);
       setMyPlayerId(res.playerId);
       setClockOffsetMs(res.room.serverNow - Date.now());
       setConfirmTapMode(res.room.settings.boxRows >= 6);
       const basePath = window.location.pathname || '/';
-      window.history.replaceState({}, '', `${basePath}?room=${res.code}`);
+      window.history.replaceState(
+        {},
+        '',
+        `${basePath}?room=${res.code}&game=${normalizeGameType(res.room.settings.gameType)}`,
+      );
     } finally {
       setIsRoomBusy(false);
     }
@@ -721,6 +991,39 @@ export const App: React.FC = () => {
     transportRef.current?.makeXOMove(move, expectedCount);
   };
 
+  // ZERO-LAG Optimistic Move for Chess
+  const handleOnlineChessMove = (move: ChessMoveInput) => {
+    if (!onlineRoom || !onlineRoom.chessState || !myPlayerId) return;
+    const baseState =
+      optimisticChess && optimisticChess.roundNumber === onlineRoom.roundNumber
+        ? optimisticChess.state
+        : onlineRoom.chessState;
+
+    const expectedCount = baseState.moveCount;
+    const optRes = applyChessMove(baseState, move, myPlayerId);
+    if (!optRes.ok) return;
+
+    prevRoundRef.current = onlineRoom.roundNumber;
+    prevMoveCountRef.current = optRes.state.moveCount;
+    if (optRes.state.status === 'finished') {
+      playWinFanfare();
+    } else if (optRes.state.inCheck) {
+      playBoxClosed(1);
+    } else {
+      playPenStroke();
+    }
+
+    setOptimisticChess({ roundNumber: onlineRoom.roundNumber, state: optRes.state });
+    if (optimisticTimerRef.current) window.clearTimeout(optimisticTimerRef.current);
+    optimisticTimerRef.current = window.setTimeout(() => setOptimisticChess(null), 3500);
+
+    transportRef.current?.makeChessMove(move, expectedCount);
+  };
+
+  const handleOnlineChessResign = () => {
+    transportRef.current?.resignChess();
+  };
+
   const handleLeaveOnlineRoom = () => {
     voiceMgrRef.current?.leave();
     transportRef.current?.leaveRoom();
@@ -728,6 +1031,7 @@ export const App: React.FC = () => {
     setOnlineRoom(null);
     setOptimisticOnline(null);
     setOptimisticXO(null);
+    setOptimisticChess(null);
     setMyPlayerId(null);
     prevMoveCountRef.current = 0;
     window.history.replaceState({}, '', window.location.pathname || '/');
@@ -737,6 +1041,8 @@ export const App: React.FC = () => {
     setErrorText(null);
     setLocalXOState(null);
     setLocalXOConfig(null);
+    setLocalChessState(null);
+    setLocalChessConfig(null);
     const state = createGameState(config);
     setLocalConfig(config);
     setLocalState(state);
@@ -751,9 +1057,26 @@ export const App: React.FC = () => {
     setErrorText(null);
     setLocalState(null);
     setLocalConfig(null);
+    setLocalChessState(null);
+    setLocalChessConfig(null);
     const state = createXOState(config);
     setLocalXOConfig(config);
     setLocalXOState(state);
+    setLocalRoundNumber(1);
+    setLocalSeriesStats({});
+    recordedLocalSeriesRoundRef.current = 0;
+    setLocalTurnDeadline(config.blitzSeconds ? Date.now() + config.blitzSeconds * 1000 : null);
+  };
+
+  const handleStartLocalOrAIChess = (config: ChessConfig) => {
+    setErrorText(null);
+    setLocalState(null);
+    setLocalConfig(null);
+    setLocalXOState(null);
+    setLocalXOConfig(null);
+    const state = createChessState(config);
+    setLocalChessConfig(config);
+    setLocalChessState(state);
     setLocalRoundNumber(1);
     setLocalSeriesStats({});
     recordedLocalSeriesRoundRef.current = 0;
@@ -787,6 +1110,21 @@ export const App: React.FC = () => {
       setLocalTurnDeadline(
         localXOConfig.blitzSeconds ? Date.now() + localXOConfig.blitzSeconds * 1000 : null,
       );
+      return;
+    }
+    if (localChessConfig) {
+      const nextRound = localRoundNumber + 1;
+      const swap = nextRound % 2 === 0;
+      const [a, b] = localChessConfig.players;
+      const players: [typeof a, typeof b] = swap
+        ? [{ ...b, initial: '♔' }, { ...a, initial: '♚' }]
+        : [{ ...a, initial: '♔' }, { ...b, initial: '♚' }];
+      const nextState = createChessState({ ...localChessConfig, players });
+      setLocalRoundNumber(nextRound);
+      setLocalChessState(nextState);
+      setLocalTurnDeadline(
+        localChessConfig.blitzSeconds ? Date.now() + localChessConfig.blitzSeconds * 1000 : null,
+      );
     }
   };
 
@@ -795,6 +1133,8 @@ export const App: React.FC = () => {
     setLocalConfig(null);
     setLocalXOState(null);
     setLocalXOConfig(null);
+    setLocalChessState(null);
+    setLocalChessConfig(null);
     setLocalSeriesStats({});
     setLocalRoundNumber(1);
     recordedLocalSeriesRoundRef.current = 0;
@@ -827,7 +1167,12 @@ export const App: React.FC = () => {
   const isChalk = theme === 'chalkboard';
   const activeOnlineDots = Boolean(onlineRoom && onlineRoom.gameState && onlineRoom.status !== 'lobby');
   const activeOnlineXO = Boolean(onlineRoom && onlineRoom.xoState && onlineRoom.status !== 'lobby');
-  const inActiveMatch = Boolean(activeOnlineDots || activeOnlineXO || localState || localXOState);
+  const activeOnlineChess = Boolean(
+    onlineRoom && onlineRoom.chessState && onlineRoom.status !== 'lobby',
+  );
+  const inActiveMatch = Boolean(
+    activeOnlineDots || activeOnlineXO || activeOnlineChess || localState || localXOState || localChessState,
+  );
 
   const displayOnlineDots =
     activeOnlineDots &&
@@ -847,6 +1192,15 @@ export const App: React.FC = () => {
       ? optimisticXO.state
       : onlineRoom?.xoState ?? null;
 
+  const displayOnlineChess =
+    activeOnlineChess &&
+    onlineRoom?.chessState &&
+    optimisticChess &&
+    optimisticChess.roundNumber === onlineRoom.roundNumber &&
+    optimisticChess.state.moveCount > onlineRoom.chessState.moveCount
+      ? optimisticChess.state
+      : onlineRoom?.chessState ?? null;
+
   const myOnlinePlayer = onlineRoom?.players.find((p) => p.id === myPlayerId);
   const disableGameSwitch =
     inActiveMatch || Boolean(onlineRoom && onlineRoom.status === 'lobby' && !myOnlinePlayer?.isHost);
@@ -865,6 +1219,13 @@ export const App: React.FC = () => {
       displayOnlineXO.players[displayOnlineXO.currentPlayerIndex]?.id === myPlayerId,
   );
 
+  const canInteractOnlineChess = Boolean(
+    activeOnlineChess &&
+      displayOnlineChess &&
+      displayOnlineChess.status === 'playing' &&
+      displayOnlineChess.players[displayOnlineChess.currentPlayerIndex]?.id === myPlayerId,
+  );
+
   const canInteractLocalDots = Boolean(
     localState &&
       localState.status === 'playing' &&
@@ -877,6 +1238,12 @@ export const App: React.FC = () => {
       !localXOState.players[localXOState.currentPlayerIndex]?.isAI,
   );
 
+  const canInteractLocalChess = Boolean(
+    localChessState &&
+      localChessState.status === 'playing' &&
+      !localChessState.players[localChessState.currentPlayerIndex]?.isAI,
+  );
+
   const onlineXOScoreView = useMemo(
     () => (displayOnlineXO ? xoToScoreView(displayOnlineXO, onlineRoom?.seriesStats) : null),
     [displayOnlineXO, onlineRoom?.seriesStats],
@@ -885,6 +1252,16 @@ export const App: React.FC = () => {
   const localXOScoreView = useMemo(
     () => (localXOState ? xoToScoreView(localXOState, localSeriesStats) : null),
     [localXOState, localSeriesStats],
+  );
+
+  const onlineChessScoreView = useMemo(
+    () => (displayOnlineChess ? chessToScoreView(displayOnlineChess, onlineRoom?.seriesStats) : null),
+    [displayOnlineChess, onlineRoom?.seriesStats],
+  );
+
+  const localChessScoreView = useMemo(
+    () => (localChessState ? chessToScoreView(localChessState, localSeriesStats) : null),
+    [localChessState, localSeriesStats],
   );
 
   const commsBarNode =
@@ -919,7 +1296,7 @@ export const App: React.FC = () => {
       onToggleMute={toggleMute}
     >
       {/* VIEW 1: Setup Menu */}
-      {!onlineRoom && !localState && !localXOState && (
+      {!onlineRoom && !localState && !localXOState && !localChessState && (
         <SetupPanel
           lang={lang}
           theme={theme}
@@ -936,6 +1313,7 @@ export const App: React.FC = () => {
           onJoinOnlineRoom={handleJoinOnlineRoom}
           onStartLocalOrAI={handleStartLocalOrAI}
           onStartLocalOrAIXO={handleStartLocalOrAIXO}
+          onStartLocalOrAIChess={handleStartLocalOrAIChess}
         />
       )}
 
@@ -1175,6 +1553,112 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {/* VIEW 3C: Active Online Chess Match */}
+      {activeOnlineChess && displayOnlineChess && onlineChessScoreView && onlineRoom && (
+        <div className="relative">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-80">
+            <span className="inline-flex items-center gap-1.5">
+              <Users className="h-3.5 w-3.5" />
+              {t.roomCode}: <code className="font-mono text-sm">{onlineRoom.code}</code> •{' '}
+              {t.roundLabel} #{onlineRoom.roundNumber}
+            </span>
+            <button
+              type="button"
+              onClick={handleLeaveOnlineRoom}
+              className="text-rose-600 dark:text-rose-300 hover:underline"
+            >
+              {t.leaveRoom}
+            </button>
+          </div>
+
+          <ScoreBar
+            state={onlineChessScoreView}
+            gameType="chess"
+            theme={theme}
+            lang={lang}
+            isOnline
+            myPlayerId={myPlayerId ?? undefined}
+            turnDeadline={onlineRoom.turnDeadline}
+            serverClockOffsetMs={clockOffsetMs}
+            toastText={toastText}
+            inCheck={displayOnlineChess.inCheck}
+            seriesStats={onlineRoom.seriesStats}
+            roundNumber={onlineRoom.roundNumber}
+          />
+
+          <div className="pointer-events-none relative h-0">
+            {reactions.map((r, idx) => {
+              const sender = onlineRoom.players.find((p) => p.id === r.playerId);
+              return (
+                <div
+                  key={r.id}
+                  className="animate-float-up absolute top-2 z-30 flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-base shadow-md text-slate-900"
+                  style={{ left: `${20 + ((idx * 17) % 60)}%` }}
+                >
+                  <span>{r.emoji}</span>
+                  {sender && (
+                    <span className="text-[10px] font-bold" style={{ color: sender.color }}>
+                      {sender.initial}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <ChessBoard
+            state={displayOnlineChess}
+            theme={theme}
+            lang={lang}
+            canInteract={canInteractOnlineChess}
+            defaultFlipped={displayOnlineChess.players[1].id === myPlayerId}
+            onMove={handleOnlineChessMove}
+            onResign={handleOnlineChessResign}
+          />
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
+            <div className="flex items-center gap-1">
+              {QUICK_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => transportRef.current?.sendReaction(emoji)}
+                  className={`rounded-lg border px-2 py-1 text-base transition active:scale-90 ${
+                    isChalk
+                      ? 'border-white/15 bg-white/10 hover:bg-white/20'
+                      : 'border-slate-200 bg-white/80 hover:bg-white'
+                  }`}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {commsBarNode}
+
+          {onlineRoom.status === 'finished' && onlineRoom.chessState && (
+            <GameOverModal
+              state={chessToGameOverView(onlineRoom.chessState, onlineRoom.seriesStats)}
+              gameType="chess"
+              endReasonText={formatChessEndReason(onlineRoom.chessState.endReason, t)}
+              theme={theme}
+              lang={lang}
+              isOnline
+              isHost={Boolean(myOnlinePlayer?.isHost)}
+              roundNumber={onlineRoom.roundNumber}
+              seriesStats={onlineRoom.seriesStats}
+              rematchReadyCount={onlineRoom.players.filter((p) => p.rematchReady).length}
+              connectedCount={onlineRoom.players.filter((p) => p.connected).length}
+              hasRequestedRematch={Boolean(myOnlinePlayer?.rematchReady)}
+              onRematch={() => transportRef.current?.requestRematch()}
+              onBackToLobby={() => transportRef.current?.returnToLobby()}
+              onBackToMenu={handleLeaveOnlineRoom}
+            />
+          )}
+        </div>
+      )}
+
       {/* VIEW 4A: Active Local / AI Dots & Boxes Match */}
       {localState && (
         <div>
@@ -1286,6 +1770,67 @@ export const App: React.FC = () => {
             <GameOverModal
               state={xoToGameOverView(localXOState, localSeriesStats)}
               gameType="xo"
+              theme={theme}
+              lang={lang}
+              roundNumber={localRoundNumber}
+              seriesStats={localSeriesStats}
+              onRematch={handleLocalRematch}
+              onBackToMenu={handleExitLocal}
+            />
+          )}
+        </div>
+      )}
+
+      {/* VIEW 4C: Active Local / AI Chess Match */}
+      {localChessState && localChessScoreView && (
+        <div>
+          <ScoreBar
+            state={localChessScoreView}
+            gameType="chess"
+            theme={theme}
+            lang={lang}
+            myPlayerId={localChessState.players.some((p) => p.isAI) ? 'human' : undefined}
+            isAIThinking={isAIThinking}
+            turnDeadline={localTurnDeadline}
+            toastText={toastText}
+            inCheck={localChessState.inCheck}
+            seriesStats={localSeriesStats}
+            roundNumber={localRoundNumber}
+          />
+
+          <ChessBoard
+            state={localChessState}
+            theme={theme}
+            lang={lang}
+            canInteract={canInteractLocalChess}
+            defaultFlipped={
+              localChessState.players.some((p) => p.isAI) &&
+              localChessState.players[1].id === 'human'
+            }
+            onMove={commitLocalChessMove}
+            onResign={handleLocalChessResign}
+          />
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
+            <button
+              type="button"
+              onClick={handleExitLocal}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                isChalk
+                  ? 'border-white/20 bg-white/10 hover:bg-white/20'
+                  : 'border-slate-300 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <Home className="h-3.5 w-3.5" />
+              {t.backToMenu}
+            </button>
+          </div>
+
+          {localChessState.status === 'finished' && (
+            <GameOverModal
+              state={chessToGameOverView(localChessState, localSeriesStats)}
+              gameType="chess"
+              endReasonText={formatChessEndReason(localChessState.endReason, t)}
               theme={theme}
               lang={lang}
               roundNumber={localRoundNumber}

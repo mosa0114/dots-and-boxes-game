@@ -1,6 +1,6 @@
 import type { AIDifficulty, PlayerInfo } from './types.js';
 
-export type GameType = 'dots' | 'xo';
+export type GameType = 'dots' | 'xo' | 'chess';
 export type XOMode = 'classic-3' | 'infinity-3' | 'grid-5';
 
 export interface XOConfig {
