@@ -41,6 +41,7 @@ interface SetupPanelProps {
     code: string,
     player: { guestId: string; name: string; initial: string; color: string },
   ) => void;
+  onPeekRoomGameType?: (code: string) => Promise<GameType | null>;
   onStartLocalOrAI: (config: GameConfig) => void;
   onStartLocalOrAIXO: (config: XOConfig) => void;
   onStartLocalOrAIChess: (config: ChessConfig) => void;
@@ -63,6 +64,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   onClearGuest,
   onCreateOnlineRoom,
   onJoinOnlineRoom,
+  onPeekRoomGameType,
   onStartLocalOrAI,
   onStartLocalOrAIXO,
   onStartLocalOrAIChess,
@@ -167,21 +169,51 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
     );
   };
 
-  const handleJoinRoom = (e: React.FormEvent) => {
+  const handleJoinRoom = async (e: React.FormEvent) => {
     e.preventDefault();
-    const id = validateSingleIdentity();
-    if (!id) return;
+    const cleanName = myName.trim();
+    const cleanInitial = Array.from(myInitial.trim()).slice(0, 2).join('');
+    if (!cleanName) {
+      setValidationError(t.valNameRequired);
+      nameInputRef.current?.focus();
+      return;
+    }
     const cleanedCode = normalizeRoomCode(joinCode);
     if (!cleanedCode || cleanedCode.length < 4) {
       setValidationError(t.valCodeRequired);
       codeInputRef.current?.focus();
       return;
     }
+
+    // If user is on the default Dots tab with an empty box symbol, peek the target room:
+    // allow joining Chess or X-O rooms directly by code without demanding a box symbol!
+    let effectiveInitial = cleanInitial;
+    if (isDots && !cleanInitial) {
+      const targetGame = onPeekRoomGameType ? await onPeekRoomGameType(cleanedCode) : null;
+      if (targetGame === 'chess') {
+        effectiveInitial = '♚';
+      } else if (targetGame === 'xo') {
+        effectiveInitial = 'O';
+      } else {
+        setValidationError(t.valInitialRequired);
+        initialInputRef.current?.focus();
+        return;
+      }
+    } else if (!cleanInitial) {
+      effectiveInitial = isChess ? '♚' : 'O';
+    }
+
+    setValidationError(null);
+    onUpdateGuest({
+      name: cleanName,
+      ...(cleanInitial ? { initial: cleanInitial } : {}),
+      color: myColor,
+    });
     setJoinCode(cleanedCode);
     onJoinOnlineRoom(cleanedCode, {
       guestId: guestProfile.guestId,
-      name: id.name,
-      initial: id.initial,
+      name: cleanName,
+      initial: effectiveInitial,
       color: myColor,
     });
   };
@@ -386,7 +418,11 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       {shownError && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-400/60 bg-rose-500/15 px-3.5 py-2.5 text-sm font-semibold text-rose-700 dark:text-rose-200"
+          className={`rounded-xl border px-3.5 py-2.5 text-sm font-semibold ${
+            isChalk
+              ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
+              : 'border-rose-300 bg-rose-50 text-rose-700'
+          }`}
         >
           {shownError}
         </div>
@@ -398,7 +434,9 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           {/* Guest Account Status Header */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5 border-current/10 text-xs">
             <div className="flex items-center gap-1.5 font-bold opacity-85">
-              <UserCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-300" />
+              <UserCheck
+                className={`h-4 w-4 ${isChalk ? 'text-emerald-300' : 'text-emerald-600'}`}
+              />
               <span>{t.guestAccountLabel}</span>
               <code
                 dir="ltr"
@@ -467,7 +505,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
 
           <div>
             <label className="mb-1.5 block text-xs font-bold opacity-80">{t.penColor}</label>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-8 sm:flex sm:flex-wrap gap-1.5 sm:gap-2">
               {PEN_COLORS.map((c) => (
                 <button
                   key={c.id}
@@ -477,7 +515,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                     setMyColor(c.hex);
                     onUpdateGuest({ color: c.hex });
                   }}
-                  className={`h-8 w-8 rounded-full transition ${
+                  className={`h-7 w-7 sm:h-8 sm:w-8 justify-self-center rounded-full transition ${
                     myColor === c.hex
                       ? 'ring-2 ring-offset-2 ring-blue-500 scale-110'
                       : 'opacity-80 hover:opacity-100'
@@ -506,7 +544,13 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             <label className="text-xs sm:text-sm font-bold">{t.joinRoomTitle}</label>
             <span
               className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${
-                serverConnected ? 'text-emerald-600 dark:text-emerald-300' : 'text-amber-600'
+                serverConnected
+                  ? isChalk
+                    ? 'text-emerald-300'
+                    : 'text-emerald-700'
+                  : isChalk
+                    ? 'text-amber-300'
+                    : 'text-amber-600'
               }`}
             >
               <span
@@ -536,7 +580,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                 );
               }}
               placeholder={t.roomCodePlaceholder}
-              className={`flex-1 rounded-lg border px-3 py-2.5 text-center font-mono text-base font-bold tracking-widest uppercase outline-none ${inputCls}`}
+              className={`flex-1 min-w-0 rounded-lg border px-2.5 sm:px-3 py-2.5 text-center font-mono text-base font-bold tracking-widest uppercase outline-none placeholder:font-sans placeholder:tracking-normal placeholder:text-xs sm:placeholder:text-sm ${inputCls}`}
             />
             <button
               type="submit"

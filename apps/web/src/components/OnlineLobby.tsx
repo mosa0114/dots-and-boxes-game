@@ -137,7 +137,11 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-xs font-bold opacity-75">{t.roomCode}</div>
-            <div className="font-mono text-3xl font-extrabold tracking-[0.22em] text-blue-600 dark:text-amber-300">
+            <div
+              className={`font-mono text-3xl font-extrabold tracking-[0.22em] ${
+                isChalk ? 'text-amber-300' : 'text-blue-600'
+              }`}
+            >
               {room.code}
             </div>
           </div>
@@ -219,7 +223,9 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             {room.players.length} / {room.settings.maxPlayers} {t.playersUnit}
           </span>
           {room.players.length < 2 && (
-            <span className="text-amber-600 dark:text-amber-300 animate-pulse">
+            <span
+              className={`animate-pulse ${isChalk ? 'text-amber-300' : 'text-amber-700'}`}
+            >
               {t.waitingPlayers}
             </span>
           )}
@@ -247,13 +253,25 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       <div className="flex items-center gap-1.5 text-sm font-bold">
                         <span>{p.name}</span>
                         {p.isHost && (
-                          <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-200">
+                          <span
+                            className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] ${
+                              isChalk
+                                ? 'bg-amber-400/20 text-amber-200'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
                             <Crown className="h-3 w-3" />
                             {t.hostBadge}
                           </span>
                         )}
                         {isMe && (
-                          <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-700 dark:text-blue-200">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] ${
+                              isChalk
+                                ? 'bg-sky-400/20 text-sky-200'
+                                : 'bg-blue-100 text-blue-800'
+                            }`}
+                          >
                             {t.youBadge}
                           </span>
                         )}
@@ -262,8 +280,12 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                         <span
                           className={`inline-flex items-center gap-1 ${
                             p.connected
-                              ? 'text-emerald-600 dark:text-emerald-300'
-                              : 'text-rose-500'
+                              ? isChalk
+                                ? 'text-emerald-300'
+                                : 'text-emerald-700'
+                              : isChalk
+                                ? 'text-rose-300'
+                                : 'text-rose-600'
                           }`}
                         >
                           <span
@@ -350,7 +372,11 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       </div>
                     </div>
                     {profileWarn && (
-                      <div className="text-[11px] font-semibold text-rose-600 dark:text-rose-300">
+                      <div
+                        className={`text-[11px] font-semibold ${
+                          isChalk ? 'text-rose-300' : 'text-rose-600'
+                        }`}
+                      >
                         {profileWarn}
                       </div>
                     )}
@@ -464,14 +490,18 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           <div
             className={`flex flex-1 items-center justify-center rounded-xl border px-4 py-3 text-sm font-bold ${cardCls}`}
           >
-            {t.waitingPlayers}
+            {room.players.length >= 2 ? t.waitingHostStart : t.waitingPlayers}
           </div>
         )}
 
         <button
           type="button"
           onClick={onLeaveRoom}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/50 bg-rose-500/10 px-4 py-3 text-sm font-bold text-rose-600 dark:text-rose-200 transition hover:bg-rose-500/20"
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-3 text-sm font-bold transition ${
+            isChalk
+              ? 'border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
+              : 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100'
+          }`}
         >
           <LogOut className="h-4 w-4" />
           {t.leaveRoom}

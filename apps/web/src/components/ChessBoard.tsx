@@ -346,7 +346,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             </span>
           ))}
           {lead > 0 && (
-            <span className="ms-1 rounded bg-emerald-600/20 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+            <span
+              className={`ms-1 rounded px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                isChalk
+                  ? 'bg-emerald-400/20 text-emerald-300'
+                  : 'bg-emerald-600/20 text-emerald-700'
+              }`}
+            >
               +{lead}
             </span>
           )}
@@ -374,7 +380,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       {state.inCheck && state.status === 'playing' && (
         <div
           data-testid="chess-check-banner"
-          className="flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 py-1.5 text-xs sm:text-sm font-extrabold text-rose-700 dark:text-rose-200 animate-pulse"
+          className={`flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 py-1.5 text-xs sm:text-sm font-extrabold animate-pulse ${
+            isChalk ? 'text-rose-200' : 'text-rose-700'
+          }`}
         >
           <AlertTriangle className="h-4 w-4" />
           <span>{t.chessCheck}</span>
@@ -390,7 +398,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           dir="ltr"
           data-testid="chess-board"
           data-flipped={flipped ? 'true' : 'false'}
-          className={`grid grid-cols-8 aspect-square w-full overflow-hidden rounded-xl border-4 shadow-lg ${squarePalette.frame}`}
+          className={`grid grid-cols-8 grid-rows-8 aspect-square w-full overflow-hidden rounded-xl border-4 shadow-lg ${squarePalette.frame}`}
         >
           {rowIndices.map((r, visualRow) =>
             colIndices.map((c, visualCol) => {
@@ -416,7 +424,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   data-piece={cell ? `${cell.color}${cell.type}` : ''}
                   aria-label={`${sq}${cell ? ` ${cell.color}${cell.type}` : ''}`}
                   onClick={() => handleSquareClick(sq, cell)}
-                  className={`relative flex items-center justify-center p-0.5 transition-transform focus:outline-none ${
+                  className={`relative aspect-square w-full h-full flex items-center justify-center p-0.5 transition-transform focus:outline-none ${
                     isOwnMovable || legalMove ? 'cursor-pointer' : 'cursor-default'
                   }`}
                   style={{
@@ -451,7 +459,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   {legalMove && !cell && (
                     <span
                       aria-hidden="true"
-                      className={`pointer-events-none z-10 h-[28%] w-[28%] rounded-full ${
+                      className={`pointer-events-none z-10 w-[28%] aspect-square rounded-full ${
                         isChalk ? 'bg-amber-300/65' : 'bg-slate-900/30'
                       }`}
                     />
@@ -584,7 +592,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               type="button"
               data-testid="chess-resign-btn"
               onClick={() => setConfirmResign(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-500/10 px-2.5 py-1.5 text-xs font-bold text-rose-700 dark:text-rose-200 transition hover:bg-rose-500/20"
+              className={`inline-flex items-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-500/10 px-2.5 py-1.5 text-xs font-bold transition hover:bg-rose-500/20 ${
+                isChalk ? 'text-rose-200' : 'text-rose-700'
+              }`}
             >
               <Flag className="h-3.5 w-3.5" />
               {t.chessResign}

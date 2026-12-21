@@ -337,16 +337,25 @@ function scoreMoveOrder(m: ChessJsMove): number {
   return s;
 }
 
+interface SearchBudget {
+  deadlineMs: number;
+  timedOut: boolean;
+}
+
 function quiescence(
   game: Chess,
   alpha: number,
   beta: number,
   maximizing: boolean,
   qDepth: number,
-  deadlineMs: number,
+  budget: SearchBudget,
 ): number {
+  if (Date.now() > budget.deadlineMs) {
+    budget.timedOut = true;
+    return 0;
+  }
   const standPat = evaluatePosition(game);
-  if (qDepth <= 0 || Date.now() > deadlineMs) return standPat;
+  if (qDepth <= 0) return standPat;
 
   if (maximizing) {
     if (standPat >= beta) return beta;
@@ -363,8 +372,9 @@ function quiescence(
 
   for (const m of captures) {
     game.move(m);
-    const score = quiescence(game, alpha, beta, !maximizing, qDepth - 1, deadlineMs);
+    const score = quiescence(game, alpha, beta, !maximizing, qDepth - 1, budget);
     game.undo();
+    if (budget.timedOut) return 0;
     if (maximizing) {
       if (score >= beta) return beta;
       if (score > alpha) alpha = score;
@@ -383,15 +393,19 @@ function chessAlphaBeta(
   beta: number,
   maximizing: boolean,
   useQuiescence: boolean,
-  deadlineMs: number,
+  budget: SearchBudget,
 ): number {
+  if (Date.now() > budget.deadlineMs) {
+    budget.timedOut = true;
+    return 0;
+  }
   if (game.isGameOver()) {
     const score = evaluatePosition(game);
     return score > 50000 ? score + depth * 50 : score < -50000 ? score - depth * 50 : score;
   }
-  if (depth === 0 || Date.now() > deadlineMs) {
+  if (depth === 0) {
     return useQuiescence
-      ? quiescence(game, alpha, beta, maximizing, 3, deadlineMs)
+      ? quiescence(game, alpha, beta, maximizing, 3, budget)
       : evaluatePosition(game);
   }
 
@@ -403,8 +417,9 @@ function chessAlphaBeta(
     let best = -Infinity;
     for (const m of moves) {
       game.move(m);
-      const val = chessAlphaBeta(game, depth - 1, alpha, beta, false, useQuiescence, deadlineMs);
+      const val = chessAlphaBeta(game, depth - 1, alpha, beta, false, useQuiescence, budget);
       game.undo();
+      if (budget.timedOut) return 0;
       if (val > best) best = val;
       if (best > alpha) alpha = best;
       if (beta <= alpha) break;
@@ -414,8 +429,9 @@ function chessAlphaBeta(
     let best = Infinity;
     for (const m of moves) {
       game.move(m);
-      const val = chessAlphaBeta(game, depth - 1, alpha, beta, true, useQuiescence, deadlineMs);
+      const val = chessAlphaBeta(game, depth - 1, alpha, beta, true, useQuiescence, budget);
       game.undo();
+      if (budget.timedOut) return 0;
       if (val < best) best = val;
       if (best < beta) beta = best;
       if (beta <= alpha) break;
@@ -423,6 +439,35 @@ function chessAlphaBeta(
     return best;
   }
 }
+
+const OPENING_BOOK: Record<string, ChessMoveInput[]> = {
+  // Starting position (White to move)
+  'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -': [
+    { from: 'e2', to: 'e4' },
+    { from: 'd2', to: 'd4' },
+    { from: 'g1', to: 'f3' },
+    { from: 'c2', to: 'c4' },
+  ],
+  // After 1. e4 (Black to move): Classical, Sicilian, French, Caro-Kann, Knight dev
+  'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -': [
+    { from: 'e7', to: 'e5' },
+    { from: 'c7', to: 'c5' },
+    { from: 'e7', to: 'e6' },
+    { from: 'c7', to: 'c6' },
+    { from: 'g8', to: 'f6' },
+  ],
+  // After 1. d4 (Black to move)
+  'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq -': [
+    { from: 'd7', to: 'd5' },
+    { from: 'g8', to: 'f6' },
+    { from: 'e7', to: 'e6' },
+  ],
+  // After 1. e4 e5 2. Nf3 (Black to move)
+  'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -': [
+    { from: 'b8', to: 'c6' },
+    { from: 'g8', to: 'f6' },
+  ],
+};
 
 export function chooseChessAIMove(
   fen: string,
@@ -432,6 +477,15 @@ export function chooseChessAIMove(
   const game = new Chess(fen);
   const moves = game.moves({ verbose: true });
   if (moves.length === 0) return null;
+
+  // Principled opening variety for Medium & Hard
+  if (difficulty !== 'easy') {
+    const fenKey = fen.split(' ').slice(0, 4).join(' ');
+    const bookMoves = OPENING_BOOK[fenKey];
+    if (bookMoves && bookMoves.length > 0) {
+      return bookMoves[Math.floor(rng() * bookMoves.length)];
+    }
+  }
 
   const isWhite = game.turn() === 'w';
 
@@ -448,26 +502,23 @@ export function chooseChessAIMove(
   const maxDepth = difficulty === 'easy' ? 1 : difficulty === 'medium' ? 2 : 3;
   const useQuiescence = difficulty === 'hard';
   const budgetMs = difficulty === 'hard' ? 650 : 250;
-  const deadlineMs = Date.now() + budgetMs;
+  const budget: SearchBudget = { deadlineMs: Date.now() + budgetMs, timedOut: false };
 
   const ordered = [...moves].sort((a, b) => scoreMoveOrder(b) - scoreMoveOrder(a));
 
   let bestMove = ordered[0];
 
-  // Iterative deepening: always complete depth 1 first, then deepen while budget remains.
-  // Never adopt a partial/aborted deeper iteration so timeout never degrades move quality.
+  // Iterative deepening: complete depth 1 unconditionally, then deepen while budget remains.
+  // Never adopt a partial/aborted iteration, and NEVER apply jitter to fail-hard cutoffs!
   for (let depth = 1; depth <= maxDepth; depth++) {
     let iterBestMove = ordered[0];
     let iterBestScore = isWhite ? -Infinity : Infinity;
     let alpha = -Infinity;
     let beta = Infinity;
-    let completed = true;
+    const iterBudget: SearchBudget =
+      depth === 1 ? { deadlineMs: Number.MAX_SAFE_INTEGER, timedOut: false } : budget;
 
     for (const m of ordered) {
-      if (depth > 1 && Date.now() > deadlineMs) {
-        completed = false;
-        break;
-      }
       game.move(m);
       const val = chessAlphaBeta(
         game,
@@ -476,33 +527,28 @@ export function chooseChessAIMove(
         beta,
         !isWhite,
         useQuiescence && depth >= 2,
-        deadlineMs,
+        iterBudget,
       );
       game.undo();
 
-      if (depth > 1 && Date.now() > deadlineMs) {
-        completed = false;
-        break;
-      }
+      if (iterBudget.timedOut) break;
 
-      // Small tie-break jitter for natural opening variety
-      const jitter = (rng() - 0.5) * 4;
       if (isWhite) {
-        if (val + jitter > iterBestScore) {
-          iterBestScore = val + jitter;
+        if (val > iterBestScore) {
+          iterBestScore = val;
           iterBestMove = m;
         }
         if (val > alpha) alpha = val;
       } else {
-        if (val + jitter < iterBestScore) {
-          iterBestScore = val + jitter;
+        if (val < iterBestScore) {
+          iterBestScore = val;
           iterBestMove = m;
         }
         if (val < beta) beta = val;
       }
     }
 
-    if (completed) {
+    if (!iterBudget.timedOut) {
       bestMove = iterBestMove;
       // Put PV (best move from this depth) first for faster pruning on next depth
       const idx = ordered.indexOf(bestMove);

@@ -294,10 +294,19 @@ export class RoomManager {
     this.detachSocket(socketId);
 
     const name = sanitizeName(playerInput.name, `اللاعب ${room.players.length + 1}`);
-    const initial = pickUniqueInitial(
-      room.players.map((p) => p.initial),
-      sanitizeInitial(playerInput.initial, name),
-    );
+    const initial =
+      room.settings.gameType === 'chess'
+        ? room.players.some((p) => p.initial === '♔')
+          ? '♚'
+          : '♔'
+        : room.settings.gameType === 'xo'
+          ? room.players.some((p) => p.initial.toUpperCase() === 'X')
+            ? 'O'
+            : 'X'
+          : pickUniqueInitial(
+              room.players.map((p) => p.initial),
+              sanitizeInitial(playerInput.initial, name),
+            );
     const color = pickUnusedColor(
       room.players.map((p) => p.color),
       playerInput.color,
@@ -377,10 +386,38 @@ export class RoomManager {
     if (!host) return { ok: false, error: 'HOST_ONLY' };
 
     if (patch.gameType !== undefined) {
-      room.settings.gameType =
+      const nextType =
         patch.gameType === 'chess' ? 'chess' : patch.gameType === 'xo' ? 'xo' : 'dots';
-      if (room.settings.gameType === 'xo' || room.settings.gameType === 'chess') {
-        room.settings.maxPlayers = 2;
+      if ((nextType === 'xo' || nextType === 'chess') && room.players.length > 2) {
+        return { ok: false, error: 'TOO_MANY_PLAYERS_FOR_GAME' };
+      }
+      if (nextType !== room.settings.gameType) {
+        room.settings.gameType = nextType;
+        room.roundNumber = 0;
+        room.seriesStats = {};
+        for (const p of room.players) {
+          room.seriesStats[p.id] = { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
+        }
+        if (nextType === 'chess') {
+          room.settings.maxPlayers = 2;
+          room.players.forEach((p, idx) => {
+            p.initial = idx === 0 ? '♔' : '♚';
+          });
+        } else if (nextType === 'xo') {
+          room.settings.maxPlayers = 2;
+          room.players.forEach((p, idx) => {
+            p.initial = idx === 0 ? 'X' : 'O';
+          });
+        } else {
+          const used: string[] = [];
+          room.players.forEach((p) => {
+            const rawInit =
+              p.initial === '♔' || p.initial === '♚' ? sanitizeInitial('', p.name) : p.initial;
+            const unique = pickUniqueInitial(used, rawInit);
+            used.push(unique);
+            p.initial = unique;
+          });
+        }
       }
     }
     if (patch.xoMode !== undefined) {

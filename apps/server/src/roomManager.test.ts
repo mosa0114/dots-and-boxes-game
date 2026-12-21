@@ -199,4 +199,28 @@ describe('RoomManager', () => {
     expect(rm.getRoom(room.code)?.seriesStats[p1.id]?.wins).toBe(1);
     expect(rm.getRoom(room.code)?.seriesStats[p2.id]?.wins).toBe(1);
   });
+
+  it('assigns clean Chess/X-O guest icons (no ♔2/X2) and guards >2-player game switches in lobby', () => {
+    const rm = new RoomManager();
+    const { room: chessRoom } = rm.createRoom(
+      'ch1',
+      { name: 'أحمد', initial: '♔' },
+      { gameType: 'chess' },
+    );
+    const chJoin = rm.joinRoom(chessRoom.code, 'ch2', { name: 'سالم', initial: '♔' });
+    expect(chJoin.ok).toBe(true);
+    if (chJoin.ok) expect(chJoin.player.initial).toBe('♚');
+
+    const { room: dotsRoom, player: host } = rm.createRoom(
+      'd1',
+      { name: 'P1', initial: 'A' },
+      { gameType: 'dots', maxPlayers: 3 },
+    );
+    rm.joinRoom(dotsRoom.code, 'd2', { name: 'P2', initial: 'B' });
+    rm.joinRoom(dotsRoom.code, 'd3', { name: 'P3', initial: 'C' });
+
+    // Switching to Chess or X-O with 3 players seated must be blocked
+    expect(rm.updateSettings(dotsRoom.code, host.id, { gameType: 'chess' }).ok).toBe(false);
+    expect(rm.updateSettings(dotsRoom.code, host.id, { gameType: 'xo' }).ok).toBe(false);
+  });
 });

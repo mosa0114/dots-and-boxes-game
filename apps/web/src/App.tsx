@@ -264,11 +264,27 @@ export const App: React.FC = () => {
     [t],
   );
 
-  // Keep <html lang dir> synced
+  // Keep <html lang dir> and document.title synced with active game & language
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-  }, [lang]);
+    const gameName =
+      activeGame === 'chess' ? t.chessTitle : activeGame === 'xo' ? t.xoTitle : t.appTitle;
+    document.title =
+      lang === 'ar'
+        ? `${gameName} | ألعاب الدفتر والقلم`
+        : `${gameName} | Pen & Paper Arcade`;
+  }, [lang, activeGame, t.appTitle, t.xoTitle, t.chessTitle]);
+
+  // Keep browser URL ?room=CODE&game=... synced if Host switches game inside Lobby
+  useEffect(() => {
+    if (!onlineRoom) return;
+    const basePath = window.location.pathname || '/';
+    const desired = `${basePath}?room=${onlineRoom.code}&game=${normalizeGameType(onlineRoom.settings.gameType)}`;
+    if (`${window.location.pathname}${window.location.search}` !== desired) {
+      window.history.replaceState({}, '', desired);
+    }
+  }, [onlineRoom?.code, onlineRoom?.settings.gameType]);
 
   // Initialize AI Web Worker
   useEffect(() => {
@@ -1144,10 +1160,13 @@ export const App: React.FC = () => {
   const handleCornerGameSwitch = (nextGame: GameType) => {
     if (nextGame === activeGame) return;
     setErrorText(null);
-    // Allow Host to switch the room's game live while in Lobby!
+    // Allow Host to switch the room's game live while in Lobby (unless >2 players for 2P games)
     if (onlineRoom && onlineRoom.status === 'lobby') {
       const me = onlineRoom.players.find((p) => p.id === myPlayerId);
       if (me?.isHost) {
+        if ((nextGame === 'xo' || nextGame === 'chess') && onlineRoom.players.length > 2) {
+          return;
+        }
         transportRef.current?.updateSettings({ gameType: nextGame });
         setActiveGame(nextGame);
       }
@@ -1204,6 +1223,9 @@ export const App: React.FC = () => {
   const myOnlinePlayer = onlineRoom?.players.find((p) => p.id === myPlayerId);
   const disableGameSwitch =
     inActiveMatch || Boolean(onlineRoom && onlineRoom.status === 'lobby' && !myOnlinePlayer?.isHost);
+  const disableTwoPlayerGames = Boolean(
+    onlineRoom && onlineRoom.status === 'lobby' && onlineRoom.players.length > 2,
+  );
 
   const canInteractOnlineDots = Boolean(
     activeOnlineDots &&
@@ -1290,6 +1312,7 @@ export const App: React.FC = () => {
       muted={muted}
       activeGame={activeGame}
       disableGameSwitch={disableGameSwitch}
+      disableTwoPlayerGames={disableTwoPlayerGames}
       onChangeGame={handleCornerGameSwitch}
       onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
       onChangeTheme={setTheme}
@@ -1311,6 +1334,9 @@ export const App: React.FC = () => {
           onClearGuest={() => setGuestProfile(clearGuestFields())}
           onCreateOnlineRoom={handleCreateOnlineRoom}
           onJoinOnlineRoom={handleJoinOnlineRoom}
+          onPeekRoomGameType={(code) =>
+            transportRef.current ? transportRef.current.peekRoomGameType(code) : Promise.resolve(null)
+          }
           onStartLocalOrAI={handleStartLocalOrAI}
           onStartLocalOrAIXO={handleStartLocalOrAIXO}
           onStartLocalOrAIChess={handleStartLocalOrAIChess}
@@ -1347,7 +1373,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={handleLeaveOnlineRoom}
-              className="text-rose-600 dark:text-rose-300 hover:underline"
+              className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
             >
               {t.leaveRoom}
             </button>
@@ -1463,7 +1489,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={handleLeaveOnlineRoom}
-              className="text-rose-600 dark:text-rose-300 hover:underline"
+              className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
             >
               {t.leaveRoom}
             </button>
@@ -1565,7 +1591,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={handleLeaveOnlineRoom}
-              className="text-rose-600 dark:text-rose-300 hover:underline"
+              className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
             >
               {t.leaveRoom}
             </button>

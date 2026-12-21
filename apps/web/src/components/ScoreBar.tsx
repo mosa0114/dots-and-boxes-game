@@ -178,8 +178,12 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
                         data-testid={`presence-${p.id}`}
                         className={`inline-flex items-center gap-0.5 ${
                           online
-                            ? 'text-emerald-600 dark:text-emerald-300'
-                            : 'text-rose-600 dark:text-rose-300'
+                            ? isChalk
+                              ? 'text-emerald-300'
+                              : 'text-emerald-700'
+                            : isChalk
+                              ? 'text-rose-300'
+                              : 'text-rose-600'
                         }`}
                       >
                         <span
@@ -240,7 +244,13 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
             </span>
           )}
           {toastText && (
-            <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1 text-xs font-bold text-amber-700 dark:text-amber-200">
+            <span
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold ${
+                isChalk
+                  ? 'bg-amber-400/20 text-amber-200'
+                  : 'bg-amber-100 text-amber-800'
+              }`}
+            >
               <Sparkles className="h-3.5 w-3.5" />
               {toastText}
             </span>

@@ -1,4 +1,4 @@
-import type { ChessMoveInput, Move, XOMove } from '@dots/engine';
+import type { ChessMoveInput, GameType, Move, XOMove } from '@dots/engine';
 import { getSocket, type PublicRoomState, type ReactionEvent, type RoomSettings } from './socket';
 import {
   FirebaseRoomController,
@@ -37,6 +37,7 @@ export interface RoomTransportHandlers {
 
 export interface RoomTransport {
   mode: TransportMode;
+  peekRoomGameType: (code: string) => Promise<GameType | null>;
   createRoom: (player: PlayerInput, settings: RoomSettings) => Promise<JoinAck>;
   joinRoom: (code: string, player: PlayerInput, token?: string) => Promise<JoinAck>;
   updateProfile: (patch: PlayerInput) => void;
@@ -73,6 +74,7 @@ export function createRoomTransport(
 
     return {
       mode: 'firebase',
+      peekRoomGameType: (code) => fb.peekRoomGameType(code),
       createRoom: (player, settings) => fb.createRoom(player, settings),
       joinRoom: (code, player, token) => fb.joinRoom(code, player, token),
       updateProfile: (patch) => fb.updateProfile(patch),
@@ -112,6 +114,7 @@ export function createRoomTransport(
 
   return {
     mode: 'socket',
+    peekRoomGameType: async () => null,
     createRoom: (player, settings) =>
       new Promise<JoinAck>((resolve) => {
         socket.emit('room:create', { player, settings }, (res: JoinAck) =>

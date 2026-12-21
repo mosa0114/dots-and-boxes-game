@@ -669,6 +669,22 @@ export class FirebaseRoomController {
     this.isHostRole = false;
   }
 
+  async peekRoomGameType(rawCode: string): Promise<'dots' | 'xo' | 'chess' | null> {
+    const code = normalizeRoomCode(rawCode);
+    if (!code || code.length < 4) return null;
+    try {
+      const snap = await get(this.roomRef(code));
+      const val = snap.val() as StoredFirebaseRoom | null;
+      if (!val || val.status === 'closed' || Date.now() - (val.updatedAt || 0) > ROOM_TTL_MS) {
+        return null;
+      }
+      const gt = val.settings?.gameType;
+      return gt === 'chess' ? 'chess' : gt === 'xo' ? 'xo' : 'dots';
+    } catch {
+      return null;
+    }
+  }
+
   async createRoom(playerInput: PlayerInput, settingsInput: RoomSettings): Promise<JoinAck> {
     this.detachRoomListener();
 
@@ -842,10 +858,20 @@ export class FirebaseRoomController {
         }
 
         const name = sanitizeName(playerInput.name, `اللاعب ${playersArr.length + 1}`);
-        const initial = pickUniqueInitial(
-          playersArr.map((p) => p.initial),
-          sanitizeInitial(playerInput.initial, name),
-        );
+        const roomGameType = current.settings?.gameType;
+        const initial =
+          roomGameType === 'chess'
+            ? playersArr.some((p) => p.initial === '♔')
+              ? '♚'
+              : '♔'
+            : roomGameType === 'xo'
+              ? playersArr.some((p) => p.initial.toUpperCase() === 'X')
+                ? 'O'
+                : 'X'
+              : pickUniqueInitial(
+                  playersArr.map((p) => p.initial),
+                  sanitizeInitial(playerInput.initial, name),
+                );
         const color = pickUnusedColor(
           playersArr.map((p) => p.color),
           playerInput.color,
@@ -946,10 +972,41 @@ export class FirebaseRoomController {
       if (!host) return current;
 
       const s = { ...current.settings };
+      let nextPlayers = playersArr;
+      let nextSeriesStats = current.seriesStats ?? null;
+      let nextRoundNumber = current.roundNumber;
+
       if (patch.gameType !== undefined) {
-        s.gameType =
+        const nextType =
           patch.gameType === 'chess' ? 'chess' : patch.gameType === 'xo' ? 'xo' : 'dots';
-        if (s.gameType === 'xo' || s.gameType === 'chess') s.maxPlayers = 2;
+        // Never silently strand a 3rd/4th player if switching to a 2-player game
+        if ((nextType === 'xo' || nextType === 'chess') && playersArr.length > 2) {
+          return current;
+        }
+        if (nextType !== s.gameType) {
+          s.gameType = nextType;
+          nextSeriesStats = {};
+          nextRoundNumber = 0;
+          if (nextType === 'chess') {
+            s.maxPlayers = 2;
+            nextPlayers = playersArr.map((p, idx) => ({ ...p, initial: idx === 0 ? '♔' : '♚' }));
+          } else if (nextType === 'xo') {
+            s.maxPlayers = 2;
+            nextPlayers = playersArr.map((p, idx) => ({ ...p, initial: idx === 0 ? 'X' : 'O' }));
+          } else {
+            // Switching back to Dots: give each player their first name character if they had chess/XO default icons
+            const used: string[] = [];
+            nextPlayers = playersArr.map((p) => {
+              const rawInit =
+                p.initial === '♔' || p.initial === '♚'
+                  ? sanitizeInitial('', p.name)
+                  : p.initial;
+              const unique = pickUniqueInitial(used, rawInit);
+              used.push(unique);
+              return { ...p, initial: unique };
+            });
+          }
+        }
       }
       if (patch.xoMode !== undefined) {
         s.xoMode = patch.xoMode;
@@ -968,7 +1025,14 @@ export class FirebaseRoomController {
       if (patch.maxPlayers !== undefined) {
         s.maxPlayers = Math.max(playersArr.length, Math.min(4, Math.floor(patch.maxPlayers)));
       }
-      return { ...current, settings: s, updatedAt: Date.now() };
+      return {
+        ...current,
+        settings: s,
+        players: nextPlayers,
+        seriesStats: nextSeriesStats,
+        roundNumber: nextRoundNumber,
+        updatedAt: Date.now(),
+      };
     }).catch(() => {});
   }
 

@@ -166,7 +166,9 @@ export const RoomCommsBar: React.FC<RoomCommsBarProps> = ({
               : 'border-slate-300 bg-white hover:bg-slate-50'
           }`}
         >
-          <MessageCircle className="h-3.5 w-3.5 text-blue-600 dark:text-amber-300" />
+          <MessageCircle
+            className={`h-3.5 w-3.5 ${isChalk ? 'text-amber-300' : 'text-blue-600'}`}
+          />
           <span>{t.chatTitle}</span>
           {unread > 0 && (
             <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-extrabold text-white">
@@ -178,7 +180,11 @@ export const RoomCommsBar: React.FC<RoomCommsBarProps> = ({
       </div>
 
       {voiceState.error && (
-        <div className="rounded-lg bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-200">
+        <div
+          className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
+            isChalk ? 'bg-rose-500/20 text-rose-200' : 'bg-rose-50 text-rose-700'
+          }`}
+        >
           {voiceState.error === 'MIC_UNSUPPORTED' ? t.voiceUnsupported : t.voiceMicDenied}
         </div>
       )}

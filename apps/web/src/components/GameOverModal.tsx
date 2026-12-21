@@ -184,7 +184,11 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                 : 'border-amber-300/80 bg-amber-50/70'
             }`}
           >
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-700 dark:text-amber-200">
+            <div
+              className={`flex items-center gap-1.5 text-xs font-extrabold ${
+                isChalk ? 'text-amber-200' : 'text-amber-800'
+              }`}
+            >
               <Award className="h-4 w-4" />
               <span>{t.seriesTitle}</span>
             </div>

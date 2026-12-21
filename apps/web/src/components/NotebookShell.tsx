@@ -19,6 +19,7 @@ interface NotebookShellProps {
   muted: boolean;
   activeGame: GameType;
   disableGameSwitch?: boolean;
+  disableTwoPlayerGames?: boolean;
   onChangeGame: (game: GameType) => void;
   onToggleLang: () => void;
   onChangeTheme: (theme: BoardTheme) => void;
@@ -32,6 +33,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
   muted,
   activeGame,
   disableGameSwitch = false,
+  disableTwoPlayerGames = false,
   onChangeGame,
   onToggleLang,
   onChangeTheme,
@@ -147,7 +149,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                 <button
                   type="button"
                   data-testid="switch-game-xo"
-                  disabled={disableGameSwitch}
+                  disabled={disableGameSwitch || disableTwoPlayerGames}
                   onClick={() => onChangeGame('xo')}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm transition disabled:opacity-60 ${
                     activeGame === 'xo'
@@ -163,7 +165,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                 <button
                   type="button"
                   data-testid="switch-game-chess"
-                  disabled={disableGameSwitch}
+                  disabled={disableGameSwitch || disableTwoPlayerGames}
                   onClick={() => onChangeGame('chess')}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm transition disabled:opacity-60 ${
                     activeGame === 'chess'
