@@ -134,6 +134,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   const [maxPlayers, setMaxPlayers] = useState(2);
   const [snakesExactFinish, setSnakesExactFinish] = useState(true);
   const [snakesTripleSixPenalty, setSnakesTripleSixPenalty] = useState(true);
+  const [snakesExtraTurnOnSix, setSnakesExtraTurnOnSix] = useState(true);
   const [unoAllowStacking, setUnoAllowStacking] = useState(false);
 
   // AI settings
@@ -213,6 +214,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         chessClock: isChess ? chessClock : null,
         snakesExactFinish,
         snakesTripleSixPenalty,
+        snakesExtraTurnOnSix,
         unoAllowStacking,
         seriesTargetWins,
         maxPlayers: supportsMultiplayer ? maxPlayers : 2,
@@ -305,6 +307,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             players,
             exactFinish: snakesExactFinish,
             threeSixesPenalty: snakesTripleSixPenalty,
+            extraTurnOnSix: snakesExtraTurnOnSix,
           },
           seriesTargetWins,
         );
@@ -469,6 +472,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             players,
             exactFinish: snakesExactFinish,
             threeSixesPenalty: snakesTripleSixPenalty,
+            extraTurnOnSix: snakesExtraTurnOnSix,
           },
           seriesTargetWins,
         );
@@ -1069,6 +1073,16 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         ) : isSnakes ? (
           <div className="space-y-2.5">
             <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+              <span>{t.snakesExtraTurnOnSixLabel}</span>
+              <input
+                type="checkbox"
+                data-testid="snakes-extra-six-toggle"
+                checked={snakesExtraTurnOnSix}
+                onChange={(e) => setSnakesExtraTurnOnSix(e.target.checked)}
+                className="h-4 w-4 accent-blue-600"
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
               <span>{t.snakesExactFinishLabel}</span>
               <input
                 type="checkbox"
@@ -1077,15 +1091,17 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                 className="h-4 w-4 accent-blue-600"
               />
             </label>
-            <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
-              <span>{t.snakesTripleSixLabel}</span>
-              <input
-                type="checkbox"
-                checked={snakesTripleSixPenalty}
-                onChange={(e) => setSnakesTripleSixPenalty(e.target.checked)}
-                className="h-4 w-4 accent-blue-600"
-              />
-            </label>
+            {snakesExtraTurnOnSix && (
+              <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+                <span>{t.snakesTripleSixLabel}</span>
+                <input
+                  type="checkbox"
+                  checked={snakesTripleSixPenalty}
+                  onChange={(e) => setSnakesTripleSixPenalty(e.target.checked)}
+                  className="h-4 w-4 accent-blue-600"
+                />
+              </label>
+            )}
           </div>
         ) : isUno ? (
           <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">

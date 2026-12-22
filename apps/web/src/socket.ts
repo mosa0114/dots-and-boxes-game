@@ -57,6 +57,7 @@ export interface RoomSettings {
   chessClock?: ChessClockConfig | null;
   snakesExactFinish?: boolean;
   snakesTripleSixPenalty?: boolean;
+  snakesExtraTurnOnSix?: boolean;
   unoAllowStacking?: boolean;
   seriesTargetWins?: number | null;
   maxPlayers: number;

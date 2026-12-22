@@ -579,6 +579,7 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
       players: ordered,
       exactFinish: room.settings.snakesExactFinish ?? true,
       threeSixesPenalty: room.settings.snakesTripleSixPenalty ?? true,
+      extraTurnOnSix: room.settings.snakesExtraTurnOnSix ?? true,
     });
     return {
       ...room,
@@ -1037,7 +1038,8 @@ export class FirebaseRoomController {
           : null,
         snakesExactFinish: settingsInput.snakesExactFinish ?? true,
         snakesTripleSixPenalty: settingsInput.snakesTripleSixPenalty ?? true,
-        unoAllowStacking: settingsInput.unoAllowStacking ?? true,
+        snakesExtraTurnOnSix: settingsInput.snakesExtraTurnOnSix ?? true,
+        unoAllowStacking: settingsInput.unoAllowStacking ?? false,
         seriesTargetWins:
           settingsInput.seriesTargetWins && settingsInput.seriesTargetWins >= 2
             ? Math.min(5, Math.floor(settingsInput.seriesTargetWins))
@@ -1435,6 +1437,9 @@ export class FirebaseRoomController {
       if (patch.snakesTripleSixPenalty !== undefined) {
         s.snakesTripleSixPenalty = Boolean(patch.snakesTripleSixPenalty);
       }
+      if (patch.snakesExtraTurnOnSix !== undefined) {
+        s.snakesExtraTurnOnSix = Boolean(patch.snakesExtraTurnOnSix);
+      }
       if (patch.unoAllowStacking !== undefined) {
         s.unoAllowStacking = Boolean(patch.unoAllowStacking);
       }
@@ -1689,7 +1694,7 @@ export class FirebaseRoomController {
     }).catch(() => {});
   }
 
-  rollSnakesDice() {
+  rollSnakesDice(expectedMoveCount?: number) {
     if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
     const code = this.activeCode;
     const pid = this.myPlayerId;
@@ -1700,6 +1705,9 @@ export class FirebaseRoomController {
       const playersArr = toPlayersArray(current.players);
       if (!playersArr.some((p) => p.id === pid && p.token === tok)) return current;
       const ss = JSON.parse(current.snakesStateJson) as SnakesState;
+      if (typeof expectedMoveCount === 'number' && ss.moveCount !== expectedMoveCount) {
+        return current;
+      }
       const res = rollSnakesDice(ss, pid);
       if (!res.ok) return current;
       const finished = res.state.status === 'finished';
@@ -1716,7 +1724,7 @@ export class FirebaseRoomController {
     }).catch(() => {});
   }
 
-  unoAction(action: UnoPlayerAction) {
+  unoAction(action: UnoPlayerAction, expectedMoveCount?: number) {
     if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
     const code = this.activeCode;
     const pid = this.myPlayerId;
@@ -1727,6 +1735,14 @@ export class FirebaseRoomController {
       const playersArr = toPlayersArray(current.players);
       if (!playersArr.some((p) => p.id === pid && p.token === tok)) return current;
       const us = JSON.parse(current.unoStateJson) as UnoState;
+      const isOutOfTurnShout = action.type === 'call-uno' || action.type === 'catch-uno';
+      if (
+        !isOutOfTurnShout &&
+        typeof expectedMoveCount === 'number' &&
+        us.moveCount !== expectedMoveCount
+      ) {
+        return current;
+      }
       const res =
         action.type === 'play'
           ? playUnoCard(us, pid, action.cardId, action.chosenColor)
@@ -1754,7 +1770,7 @@ export class FirebaseRoomController {
     }).catch(() => {});
   }
 
-  rummy51Action(action: Rummy51PlayerAction) {
+  rummy51Action(action: Rummy51PlayerAction, expectedMoveCount?: number) {
     if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
     const code = this.activeCode;
     const pid = this.myPlayerId;
@@ -1765,6 +1781,9 @@ export class FirebaseRoomController {
       const playersArr = toPlayersArray(current.players);
       if (!playersArr.some((p) => p.id === pid && p.token === tok)) return current;
       const rs = JSON.parse(current.rummy51StateJson) as Rummy51State;
+      if (typeof expectedMoveCount === 'number' && rs.moveCount !== expectedMoveCount) {
+        return current;
+      }
       const res =
         action.type === 'draw'
           ? drawRummyCard(rs, pid, action.source)

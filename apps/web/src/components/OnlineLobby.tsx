@@ -511,6 +511,15 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           ) : room.settings.gameType === 'snakes' ? (
             <div className="space-y-2 text-xs font-bold">
               <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>{t.snakesExtraTurnOnSixLabel}</span>
+                <input
+                  type="checkbox"
+                  checked={room.settings.snakesExtraTurnOnSix ?? true}
+                  onChange={(e) => onUpdateSettings({ snakesExtraTurnOnSix: e.target.checked })}
+                  className="h-4 w-4 accent-blue-600"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
                 <span>{t.snakesExactFinishLabel}</span>
                 <input
                   type="checkbox"
@@ -519,15 +528,17 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                   className="h-4 w-4 accent-blue-600"
                 />
               </label>
-              <label className="flex items-center justify-between gap-2 cursor-pointer">
-                <span>{t.snakesTripleSixLabel}</span>
-                <input
-                  type="checkbox"
-                  checked={room.settings.snakesTripleSixPenalty ?? true}
-                  onChange={(e) => onUpdateSettings({ snakesTripleSixPenalty: e.target.checked })}
-                  className="h-4 w-4 accent-blue-600"
-                />
-              </label>
+              {(room.settings.snakesExtraTurnOnSix ?? true) && (
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span>{t.snakesTripleSixLabel}</span>
+                  <input
+                    type="checkbox"
+                    checked={room.settings.snakesTripleSixPenalty ?? true}
+                    onChange={(e) => onUpdateSettings({ snakesTripleSixPenalty: e.target.checked })}
+                    className="h-4 w-4 accent-blue-600"
+                  />
+                </label>
+              )}
             </div>
           ) : room.settings.gameType === 'uno' ? (
             <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">

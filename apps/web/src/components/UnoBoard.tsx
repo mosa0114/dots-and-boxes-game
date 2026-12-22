@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   canPlayUnoCard,
   type UnoCard,
@@ -144,6 +144,20 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
   const isChalk = theme === 'chalkboard';
   const [pendingWildCard, setPendingWildCard] = useState<UnoCard | null>(null);
   const [revealedForPlayerId, setRevealedForPlayerId] = useState<string | null>(viewerPlayerId);
+  const actionPendingRef = useRef(false);
+
+  useEffect(() => {
+    actionPendingRef.current = false;
+  }, [state.moveCount, state.status]);
+
+  const dispatchTurnAction = (act: UnoPlayerAction) => {
+    if (actionPendingRef.current) return;
+    actionPendingRef.current = true;
+    window.setTimeout(() => {
+      actionPendingRef.current = false;
+    }, 2500);
+    onAction(act);
+  };
 
   const currentPlayer = state.players[state.currentPlayerIndex];
   const effectiveViewerId = isLocalPassAndPlay ? currentPlayer?.id ?? null : viewerPlayerId;
@@ -250,19 +264,19 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
   }, [state.lastAction, state.players, lang]);
 
   const handleCardClick = (card: UnoCard) => {
-    if (!isMyTurn || !effectiveViewerId || !canPlayUnoCard(state, effectiveViewerId, card)) return;
+    if (!isMyTurn || !effectiveViewerId || actionPendingRef.current || !canPlayUnoCard(state, effectiveViewerId, card)) return;
     if (card.color === 'wild') {
       setPendingWildCard(card);
       return;
     }
     playCardFlip();
-    onAction({ type: 'play', cardId: card.id });
+    dispatchTurnAction({ type: 'play', cardId: card.id });
   };
 
   const handleWildColorSelect = (color: UnoColor) => {
-    if (!pendingWildCard) return;
+    if (!pendingWildCard || actionPendingRef.current) return;
     playCardFlip();
-    onAction({ type: 'play', cardId: pendingWildCard.id, chosenColor: color });
+    dispatchTurnAction({ type: 'play', cardId: pendingWildCard.id, chosenColor: color });
     setPendingWildCard(null);
   };
 
@@ -403,8 +417,9 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
             data-testid="uno-draw-btn"
             disabled={!isMyTurn || aiThinking || Boolean(state.drawnPlayableCardId)}
             onClick={() => {
+              if (actionPendingRef.current) return;
               playCardFlip();
-              onAction({ type: 'draw' });
+              dispatchTurnAction({ type: 'draw' });
             }}
             className={`relative w-24 h-36 sm:w-28 sm:h-40 rounded-2xl bg-gradient-to-br from-slate-800 via-slate-900 to-black border-2 border-white shadow-lg flex flex-col items-center justify-center gap-1 transition-all ${
               isMyTurn && !aiThinking && !state.drawnPlayableCardId
@@ -465,7 +480,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
               <button
                 type="button"
                 data-testid="uno-challenge-yes"
-                onClick={() => onAction({ type: 'challenge', doChallenge: true })}
+                onClick={() => dispatchTurnAction({ type: 'challenge', doChallenge: true })}
                 className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
               >
                 ⚖️ {lang === 'ar' ? 'تحدّي +4! (4 أو 6)' : 'Challenge! (4 or 6)'}
@@ -473,7 +488,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
               <button
                 type="button"
                 data-testid="uno-challenge-no"
-                onClick={() => onAction({ type: 'challenge', doChallenge: false })}
+                onClick={() => dispatchTurnAction({ type: 'challenge', doChallenge: false })}
                 className="px-3.5 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold cursor-pointer"
               >
                 {lang === 'ar' ? 'اسحب 4 أوراق' : 'Draw 4 Cards'}
@@ -499,7 +514,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
             <button
               type="button"
               data-testid="uno-pass-btn"
-              onClick={() => onAction({ type: 'pass' })}
+              onClick={() => dispatchTurnAction({ type: 'pass' })}
               className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer"
             >
               {lang === 'ar' ? 'تمرير الدور ⏭️' : 'Pass Turn ⏭️'}

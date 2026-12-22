@@ -16,6 +16,8 @@ interface ScoreBarProps {
   gameType?: GameType;
   /** Hide duplicate player score cards for games that render their own rich player strips */
   compactMode?: boolean;
+  /** Hide duplicate turn prompt pill when the game board itself renders an authoritative turn dock */
+  hideTurnBar?: boolean;
   theme: BoardTheme;
   lang: Lang;
   isOnline?: boolean;
@@ -44,6 +46,7 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
   state,
   gameType = 'dots',
   compactMode = false,
+  hideTurnBar = false,
   theme,
   lang,
   isOnline = false,
@@ -134,6 +137,13 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
       ? state.players.filter((p) => (seriesStats?.[p.id]?.wins ?? 0) === maxSeriesWins)
       : [];
   const soloLeaderId = leaders.length === 1 ? leaders[0].id : null;
+
+  const showTurnRow =
+    state.status === 'playing' && (!hideTurnBar || Boolean(toastText) || remainingSec !== null || inCheck);
+
+  if (!hasSeriesHistory && compactMode && !showTurnRow) {
+    return null;
+  }
 
   return (
     <div className="mb-3 space-y-2">
@@ -329,9 +339,10 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
       </div>
       )}
 
-      {/* Turn Status + Blitz Timer (hidden once match finishes so Replay mode never shows a stale turn prompt) */}
-      {state.status === 'playing' && (
+      {/* Turn Status + Blitz Timer (hidden once match finishes or when board owns turn UI) */}
+      {showTurnRow && (
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+        {!hideTurnBar ? (
         <div
           className={`inline-flex items-center gap-2 rounded-lg px-3 py-1 font-bold ${
             isChalk ? 'bg-white/10 text-amber-100' : 'bg-slate-900/5 text-slate-800'
@@ -363,6 +374,7 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
             </span>
           )}
         </div>
+        ) : <div />}
 
         <div className="flex items-center gap-2">
           {inCheck && state.status === 'playing' && (

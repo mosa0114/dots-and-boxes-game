@@ -58,9 +58,9 @@ export interface RoomTransport {
   resignChess: () => void;
   offerChessDraw: () => void;
   respondChessDraw: (accept: boolean) => void;
-  rollSnakesDice: () => void;
-  unoAction: (action: UnoPlayerAction) => void;
-  rummy51Action: (action: Rummy51PlayerAction) => void;
+  rollSnakesDice: (expectedMoveCount?: number) => void;
+  unoAction: (action: UnoPlayerAction, expectedMoveCount?: number) => void;
+  rummy51Action: (action: Rummy51PlayerAction, expectedMoveCount?: number) => void;
   claimClockTimeout: () => void;
   resetSeriesAndStart: () => void;
   sendReaction: (emoji: string) => void;
@@ -104,9 +104,9 @@ export function createRoomTransport(
       resignChess: () => fb.resignChess(),
       offerChessDraw: () => fb.offerChessDraw(),
       respondChessDraw: (accept) => fb.respondChessDraw(accept),
-      rollSnakesDice: () => fb.rollSnakesDice(),
-      unoAction: (action) => fb.unoAction(action),
-      rummy51Action: (action) => fb.rummy51Action(action),
+      rollSnakesDice: (expectedMoveCount) => fb.rollSnakesDice(expectedMoveCount),
+      unoAction: (action, expectedMoveCount) => fb.unoAction(action, expectedMoveCount),
+      rummy51Action: (action, expectedMoveCount) => fb.rummy51Action(action, expectedMoveCount),
       claimClockTimeout: () => fb.claimClockTimeout(),
       resetSeriesAndStart: () => fb.resetSeriesAndStart(),
       sendReaction: (emoji) => fb.sendReaction(emoji),

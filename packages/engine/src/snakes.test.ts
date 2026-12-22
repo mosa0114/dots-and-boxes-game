@@ -77,4 +77,32 @@ describe('@dots/engine Snakes & Ladders', () => {
     expect(r2.state.status).toBe('finished');
     expect(r2.state.winnerIds).toEqual(['p1']);
   });
+
+  it('alternates turns strictly even on 6 when extraTurnOnSix is disabled', () => {
+    const state = createSnakesState({ players, extraTurnOnSix: false });
+    const r1 = rollSnakesDice(state, 'p1', 6);
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+    expect(r1.event.extraTurn).toBe(false);
+    expect(r1.state.positions['p1']).toBe(6);
+    expect(r1.state.currentPlayerIndex).toBe(1);
+    // Rejects p1 trying to roll twice out of turn
+    const rDup = rollSnakesDice(r1.state, 'p1', 3);
+    expect(rDup.ok).toBe(false);
+    if (!rDup.ok) {
+      expect(rDup.error).toBe('NOT_YOUR_TURN');
+    }
+  });
+
+  it('reports both jumpType and extraTurn when rolling 6 onto a ladder or snake', () => {
+    const state = createSnakesState({ players, extraTurnOnSix: true });
+    state.positions['p1'] = 7; // 7 + 6 = 13 -> ladder to 46!
+    const r1 = rollSnakesDice(state, 'p1', 6);
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+    expect(r1.event.jumpType).toBe('ladder');
+    expect(r1.event.to).toBe(46);
+    expect(r1.event.extraTurn).toBe(true);
+    expect(r1.state.currentPlayerIndex).toBe(0);
+  });
 });

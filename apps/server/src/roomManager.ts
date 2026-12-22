@@ -109,6 +109,7 @@ export interface RoomSettings {
   chessClock?: ChessClockConfig | null;
   snakesExactFinish?: boolean;
   snakesTripleSixPenalty?: boolean;
+  snakesExtraTurnOnSix?: boolean;
   unoAllowStacking?: boolean;
   seriesTargetWins?: number | null;
   maxPlayers: number;
@@ -607,6 +608,9 @@ export class RoomManager {
     if (patch.snakesTripleSixPenalty !== undefined) {
       room.settings.snakesTripleSixPenalty = Boolean(patch.snakesTripleSixPenalty);
     }
+    if (patch.snakesExtraTurnOnSix !== undefined) {
+      room.settings.snakesExtraTurnOnSix = Boolean(patch.snakesExtraTurnOnSix);
+    }
     if (patch.unoAllowStacking !== undefined) {
       room.settings.unoAllowStacking = Boolean(patch.unoAllowStacking);
     }
@@ -671,6 +675,7 @@ export class RoomManager {
         players: orderedPlayers,
         exactFinish: room.settings.snakesExactFinish ?? true,
         threeSixesPenalty: room.settings.snakesTripleSixPenalty ?? true,
+        extraTurnOnSix: room.settings.snakesExtraTurnOnSix ?? true,
       });
     } else if (room.settings.gameType === 'uno' && orderedPlayers.length >= 2) {
       room.unoState = createUnoState({

@@ -308,6 +308,7 @@ export const App: React.FC = () => {
   const [lobbySwitchNotice, setLobbySwitchNotice] = useState<string | null>(null);
   const [dotsHintMove, setDotsHintMove] = useState<Move | null>(null);
   const [chessReplayMode, setChessReplayMode] = useState(false);
+  const [isSnakesAnimating, setIsSnakesAnimating] = useState(false);
 
   // Offline (Local / AI) state for Dots & Boxes
   const [localConfig, setLocalConfig] = useState<GameConfig | null>(null);
@@ -967,16 +968,22 @@ export const App: React.FC = () => {
     }
   }, [localSnakesState, localUnoState, localRummy51State, localRoundNumber]);
 
-  // Apply local/AI Snakes roll
-  const commitLocalSnakesRoll = useCallback(() => {
-    setLocalSnakesState((prev) => {
-      if (!prev || prev.status !== 'playing') return prev;
-      const res = rollSnakesDice(prev);
-      if (!res.ok) return prev;
-      if (res.state.status === 'finished') playWinFanfare();
-      return res.state;
-    });
-  }, []);
+  // Apply local/AI Snakes roll (guarded against stale double-taps or out-of-turn fires)
+  const commitLocalSnakesRoll = useCallback(
+    (expectedMoveCount?: number, expectedPlayerId?: string) => {
+      setLocalSnakesState((prev) => {
+        if (!prev || prev.status !== 'playing') return prev;
+        if (typeof expectedMoveCount === 'number' && prev.moveCount !== expectedMoveCount) {
+          return prev;
+        }
+        const res = rollSnakesDice(prev, expectedPlayerId);
+        if (!res.ok) return prev;
+        if (res.state.status === 'finished') playWinFanfare();
+        return res.state;
+      });
+    },
+    [],
+  );
 
   // Apply local/AI UNO action
   const commitLocalUnoAction = useCallback((action: UnoPlayerAction, actorId?: string) => {
@@ -1299,7 +1306,7 @@ export const App: React.FC = () => {
     };
   }, [localChessState, localState, localXOState, commitLocalChessMove]);
 
-  // Trigger AI turn for Snakes & Ladders
+  // Trigger AI turn for Snakes & Ladders (strictly waits until the previous move's animation finishes!)
   useEffect(() => {
     if (!localSnakesState || localSnakesState.status !== 'playing') {
       if (!localState && !localXOState && !localChessState && !localUnoState && !localRummy51State) {
@@ -1312,13 +1319,20 @@ export const App: React.FC = () => {
       setIsAIThinking(false);
       return;
     }
+    if (isSnakesAnimating) {
+      setIsAIThinking(false);
+      return;
+    }
     setIsAIThinking(true);
+    const expectedMove = localSnakesState.moveCount;
+    const expectedId = current.id;
     const timer = window.setTimeout(() => {
-      commitLocalSnakesRoll();
-    }, 850);
+      commitLocalSnakesRoll(expectedMove, expectedId);
+    }, 520);
     return () => window.clearTimeout(timer);
   }, [
     localSnakesState,
+    isSnakesAnimating,
     localState,
     localXOState,
     localChessState,
@@ -2901,6 +2915,7 @@ export const App: React.FC = () => {
             state={genericToScoreView(onlineRoom.snakesState, onlineRoom.seriesStats)}
             gameType="snakes"
             compactMode
+            hideTurnBar
             theme={theme}
             lang={lang}
             isOnline
@@ -2919,7 +2934,9 @@ export const App: React.FC = () => {
               onlineRoom.snakesState.players[onlineRoom.snakesState.currentPlayerIndex]?.id ===
                 myPlayerId
             }
-            onRollDice={() => transportRef.current?.rollSnakesDice()}
+            onRollDice={(expectedMoveCount) =>
+              transportRef.current?.rollSnakesDice(expectedMoveCount)
+            }
             theme={theme}
             lang={lang}
             spectatorMode={isSpectator}
@@ -3006,7 +3023,9 @@ export const App: React.FC = () => {
           <UnoBoard
             state={onlineRoom.unoState}
             viewerPlayerId={isSpectator ? null : myPlayerId}
-            onAction={(act) => transportRef.current?.unoAction(act)}
+            onAction={(act) =>
+              transportRef.current?.unoAction(act, onlineRoom.unoState?.moveCount)
+            }
             theme={theme}
             lang={lang}
             spectatorMode={isSpectator}
@@ -3094,7 +3113,9 @@ export const App: React.FC = () => {
           <Rummy51Board
             state={onlineRoom.rummy51State}
             viewerPlayerId={isSpectator ? null : myPlayerId}
-            onAction={(act) => transportRef.current?.rummy51Action(act)}
+            onAction={(act) =>
+              transportRef.current?.rummy51Action(act, onlineRoom.rummy51State?.moveCount)
+            }
             theme={theme}
             lang={lang}
             spectatorMode={isSpectator}
@@ -3153,6 +3174,7 @@ export const App: React.FC = () => {
             state={genericToScoreView(localSnakesState, localSeriesStats)}
             gameType="snakes"
             compactMode
+            hideTurnBar
             theme={theme}
             lang={lang}
             myPlayerId={localSnakesState.players.some((p) => p.isAI) ? 'human' : undefined}
@@ -3169,7 +3191,10 @@ export const App: React.FC = () => {
               localSnakesState.status === 'playing' &&
               !localSnakesState.players[localSnakesState.currentPlayerIndex]?.isAI
             }
-            onRollDice={commitLocalSnakesRoll}
+            onRollDice={(expectedMoveCount, expectedPlayerId) =>
+              commitLocalSnakesRoll(expectedMoveCount, expectedPlayerId)
+            }
+            onAnimatingChange={setIsSnakesAnimating}
             theme={theme}
             lang={lang}
             aiThinking={isAIThinking}

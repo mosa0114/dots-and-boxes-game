@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   validateRummyMeld,
   type Rummy51State,
@@ -118,6 +118,20 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
   const [customOrder, setCustomOrder] = useState<string[] | null>(null);
   const [revealedForPlayerId, setRevealedForPlayerId] = useState<string | null>(viewerPlayerId);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const actionPendingRef = useRef(false);
+
+  useEffect(() => {
+    actionPendingRef.current = false;
+  }, [state.moveCount, state.turnPhase, state.status]);
+
+  const dispatchTurnAction = (act: Rummy51PlayerAction) => {
+    if (actionPendingRef.current) return;
+    actionPendingRef.current = true;
+    window.setTimeout(() => {
+      actionPendingRef.current = false;
+    }, 2500);
+    onAction(act);
+  };
 
   const currentPlayer = state.players[state.currentPlayerIndex];
   const effectiveViewerId = isLocalPassAndPlay ? currentPlayer?.id ?? null : viewerPlayerId;
@@ -249,24 +263,24 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
   };
 
   const handleSubmitMelds = () => {
-    if (!canSubmitMelds) return;
+    if (!canSubmitMelds || actionPendingRef.current) return;
     playUnoShout();
-    onAction({ type: 'meld', groups: combinedGroups });
+    dispatchTurnAction({ type: 'meld', groups: combinedGroups });
     setSelectedIds([]);
     setStagedGroups([]);
     setFeedbackMsg(null);
   };
 
   const handleDiscard = () => {
-    if (!canDiscard) return;
+    if (!canDiscard || actionPendingRef.current) return;
     playCardFlip();
-    onAction({ type: 'discard', cardId: selectedIds[0] });
+    dispatchTurnAction({ type: 'discard', cardId: selectedIds[0] });
     setSelectedIds([]);
     setFeedbackMsg(null);
   };
 
   const handleMeldClick = (meld: RummyTableMeld) => {
-    if (!isMyTurn || state.turnPhase !== 'play' || selectedIds.length !== 1) return;
+    if (!isMyTurn || actionPendingRef.current || state.turnPhase !== 'play' || selectedIds.length !== 1) return;
     if (!myOpened) {
       setFeedbackMsg(
         lang === 'ar'
@@ -285,7 +299,7 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
       const swapCheck = validateRummyMeld(swapCand);
       if (swapCheck.valid && swapCheck.type === meld.type) {
         playUnoShout();
-        onAction({ type: 'swap-joker', cardId: card.id, meldId: meld.id });
+        dispatchTurnAction({ type: 'swap-joker', cardId: card.id, meldId: meld.id });
         setSelectedIds([]);
         setFeedbackMsg(null);
         return;
@@ -296,7 +310,7 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
     const layCheck = validateRummyMeld([...meld.cards, card]);
     if (layCheck.valid && layCheck.type === meld.type) {
       playCardFlip();
-      onAction({ type: 'layoff', cardId: card.id, meldId: meld.id });
+      dispatchTurnAction({ type: 'layoff', cardId: card.id, meldId: meld.id });
       setSelectedIds([]);
       setFeedbackMsg(null);
       return;
@@ -378,8 +392,9 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
             data-testid="rummy-draw-stock"
             disabled={!isMyTurn || aiThinking || state.turnPhase !== 'draw'}
             onClick={() => {
+              if (actionPendingRef.current) return;
               playCardFlip();
-              onAction({ type: 'draw', source: 'stock' });
+              dispatchTurnAction({ type: 'draw', source: 'stock' });
             }}
             className={`relative w-20 h-28 rounded-xl bg-gradient-to-br from-amber-700 via-rose-900 to-slate-950 border-2 border-amber-200/90 shadow-lg flex flex-col items-center justify-center gap-1 transition-all ${
               isMyTurn && !aiThinking && state.turnPhase === 'draw'
@@ -411,8 +426,9 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
                   testId="rummy-draw-discard"
                   disabled={!isMyTurn || aiThinking || state.turnPhase !== 'draw'}
                   onClick={() => {
+                    if (actionPendingRef.current) return;
                     playCardFlip();
-                    onAction({ type: 'draw', source: 'discard' });
+                    dispatchTurnAction({ type: 'draw', source: 'discard' });
                   }}
                 />
               </div>

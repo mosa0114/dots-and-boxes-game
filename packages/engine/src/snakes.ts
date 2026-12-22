@@ -35,6 +35,7 @@ export interface SnakesConfig {
   players: PlayerInfo[];
   exactFinish?: boolean;
   threeSixesPenalty?: boolean;
+  extraTurnOnSix?: boolean;
 }
 
 export interface SnakesMoveEvent {
@@ -60,6 +61,7 @@ export interface SnakesState {
   moveCount: number;
   exactFinish: boolean;
   threeSixesPenalty: boolean;
+  extraTurnOnSix: boolean;
   lastEvent: SnakesMoveEvent | null;
   snakesHitByPlayer: Record<string, number>;
   laddersClimbedByPlayer: Record<string, number>;
@@ -107,6 +109,7 @@ export function createSnakesState(config: SnakesConfig): SnakesState {
     moveCount: 0,
     exactFinish: config.exactFinish ?? true,
     threeSixesPenalty: config.threeSixesPenalty ?? true,
+    extraTurnOnSix: config.extraTurnOnSix ?? true,
     lastEvent: null,
     snakesHitByPlayer,
     laddersClimbedByPlayer,
@@ -137,8 +140,10 @@ export function rollSnakesDice(
 
   const from = state.positions[currentPlayer.id] ?? 0;
 
+  const allowExtraTurnOnSix = state.extraTurnOnSix !== false;
+
   // Triple-six rule: rolling a third consecutive 6 forfeits that roll and passes the turn
-  if (dice === 6 && state.threeSixesPenalty && state.consecutiveSixes >= 2) {
+  if (dice === 6 && allowExtraTurnOnSix && state.threeSixesPenalty && state.consecutiveSixes >= 2) {
     const event: SnakesMoveEvent = {
       playerId: currentPlayer.id,
       dice,
@@ -208,7 +213,7 @@ export function rollSnakesDice(
   }
 
   const finished = to === 100;
-  const extraTurn = !finished && dice === 6;
+  const extraTurn = !finished && dice === 6 && allowExtraTurnOnSix;
   const nextPlayerIndex = finished
     ? state.currentPlayerIndex
     : extraTurn
