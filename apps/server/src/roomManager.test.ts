@@ -263,4 +263,27 @@ describe('RoomManager', () => {
     rm.resignChess(room.code, spec.id);
     expect(rm.serializeRoom(room).tournamentWinnerId).toBe(p1.id);
   });
+
+  it('hosts online Snakes & Ladders, UNO, and Rummy 51 rooms cleanly', () => {
+    const rm = new RoomManager();
+    // 1. Snakes
+    const { room: sRoom, player: sp1 } = rm.createRoom('sn1', { name: 'موسى' }, { gameType: 'snakes', maxPlayers: 4 });
+    rm.joinRoom(sRoom.code, 'sn2', { name: 'علي' });
+    expect(rm.startGame(sRoom.code, sp1.id).ok).toBe(true);
+    expect(rm.rollSnakes(sRoom.code, sp1.id).ok).toBe(true);
+    expect(rm.getRoom(sRoom.code)?.snakesState?.moveCount).toBe(1);
+
+    // 2. UNO
+    const { room: uRoom, player: up1 } = rm.createRoom('un1', { name: 'موسى' }, { gameType: 'uno', maxPlayers: 4 });
+    rm.joinRoom(uRoom.code, 'un2', { name: 'علي' });
+    expect(rm.startGame(uRoom.code, up1.id).ok).toBe(true);
+    expect(rm.applyUnoAction(uRoom.code, up1.id, { type: 'draw' }).ok).toBe(true);
+
+    // 3. Rummy 51
+    const { room: rRoom, player: rp1 } = rm.createRoom('rm1', { name: 'موسى' }, { gameType: 'rummy51', maxPlayers: 4 });
+    rm.joinRoom(rRoom.code, 'rm2', { name: 'علي' });
+    expect(rm.startGame(rRoom.code, rp1.id).ok).toBe(true);
+    const firstCardId = rm.getRoom(rRoom.code)!.rummy51State!.hands[rp1.id][0].id;
+    expect(rm.applyRummy51Action(rRoom.code, rp1.id, { type: 'discard', cardId: firstCardId }).ok).toBe(true);
+  });
 });

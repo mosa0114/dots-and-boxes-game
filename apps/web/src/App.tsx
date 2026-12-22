@@ -4,16 +4,31 @@ import {
   applyChessMove,
   applyMove,
   applyXOMove,
+  callUno,
+  catchUnoPlayer,
+  challengeUnoWild4,
   createChessState,
   createGameState,
+  createRummy51State,
+  createSnakesState,
+  createUnoState,
   createXOState,
+  discardRummyCard,
+  drawRummyCard,
+  drawUnoCard,
   getAvailableMoves,
   getAvailableXOMoves,
   getLegalChessMoves,
+  layOffRummyCard,
+  meldRummyGroups,
   offerChessDraw,
+  passAfterUnoDraw,
+  playUnoCard,
   resignChessGame,
   respondChessDraw,
+  rollSnakesDice,
   suggestSafeHintMove,
+  swapRummyJoker,
   timeoutChessGame,
   timeoutDotsGame,
   undoChessMove,
@@ -26,6 +41,15 @@ import {
   type GameState,
   type GameType,
   type Move,
+  type PlayerInfo,
+  type Rummy51AIDecision,
+  type Rummy51Config,
+  type Rummy51State,
+  type SnakesConfig,
+  type SnakesState,
+  type UnoAIDecision,
+  type UnoConfig,
+  type UnoState,
   type XOConfig,
   type XOMove,
   type XOState,
@@ -38,7 +62,9 @@ import {
   type PublicRoomState,
   type ReactionEvent,
   type RoomSettings,
+  type Rummy51PlayerAction,
   type SeriesPlayerStats,
+  type UnoPlayerAction,
 } from './socket';
 import {
   createRoomTransport,
@@ -53,7 +79,15 @@ import {
   type GuestProfile,
 } from './guestProfile';
 import { VoiceChatManager, type VoiceStateSnapshot } from './voiceChat';
-import { playBoxClosed, playNotifyChime, playPenStroke, playWinFanfare, setSoundMuted } from './sound';
+import {
+  playBoxClosed,
+  playCardFlip,
+  playNotifyChime,
+  playPenStroke,
+  playUnoShout,
+  playWinFanfare,
+  setSoundMuted,
+} from './sound';
 import { NotebookShell } from './components/NotebookShell';
 import { SetupPanel } from './components/SetupPanel';
 import { OnlineLobby } from './components/OnlineLobby';
@@ -61,6 +95,9 @@ import { ScoreBar, type ScoreBarGameView } from './components/ScoreBar';
 import { GameBoard } from './components/GameBoard';
 import { XOBoard } from './components/XOBoard';
 import { ChessBoard } from './components/ChessBoard';
+import { SnakesBoard } from './components/SnakesBoard';
+import { UnoBoard } from './components/UnoBoard';
+import { Rummy51Board } from './components/Rummy51Board';
 import { GameOverModal, type GameOverStateView } from './components/GameOverModal';
 import { RoomCommsBar } from './components/RoomCommsBar';
 import { ProfileModal } from './components/ProfileModal';
@@ -89,6 +126,9 @@ function readGameFromUrl(): GameType {
   const g = params.get('game')?.trim().toLowerCase();
   if (g === 'chess') return 'chess';
   if (g === 'xo') return 'xo';
+  if (g === 'snakes') return 'snakes';
+  if (g === 'uno') return 'uno';
+  if (g === 'rummy51') return 'rummy51';
   return 'dots';
 }
 
@@ -126,7 +166,41 @@ function xoToGameOverView(
 function normalizeGameType(gt?: GameType): GameType {
   if (gt === 'chess') return 'chess';
   if (gt === 'xo') return 'xo';
+  if (gt === 'snakes') return 'snakes';
+  if (gt === 'uno') return 'uno';
+  if (gt === 'rummy51') return 'rummy51';
   return 'dots';
+}
+
+function genericToScoreView(
+  st: { players: PlayerInfo[]; currentPlayerIndex: number; status: 'playing' | 'finished' },
+  seriesStats?: Record<string, SeriesPlayerStats>,
+): ScoreBarGameView {
+  const scores: Record<string, number> = {};
+  for (const p of st.players) {
+    scores[p.id] = seriesStats?.[p.id]?.wins ?? 0;
+  }
+  return {
+    players: st.players,
+    currentPlayerIndex: st.currentPlayerIndex,
+    scores,
+    status: st.status,
+  };
+}
+
+function genericToGameOverView(
+  st: { players: PlayerInfo[]; winnerIds: string[] },
+  seriesStats?: Record<string, SeriesPlayerStats>,
+): GameOverStateView {
+  const scores: Record<string, number> = {};
+  for (const p of st.players) {
+    scores[p.id] = seriesStats?.[p.id]?.wins ?? 0;
+  }
+  return {
+    players: st.players,
+    scores,
+    winnerIds: st.winnerIds,
+  };
 }
 
 function chessToScoreView(
@@ -217,6 +291,14 @@ export const App: React.FC = () => {
   const [localChessConfig, setLocalChessConfig] = useState<ChessConfig | null>(null);
   const [localChessState, setLocalChessState] = useState<ChessState | null>(null);
 
+  // Offline (Local / AI) state for Snakes & Ladders, UNO, and Rummy 51
+  const [localSnakesConfig, setLocalSnakesConfig] = useState<SnakesConfig | null>(null);
+  const [localSnakesState, setLocalSnakesState] = useState<SnakesState | null>(null);
+  const [localUnoConfig, setLocalUnoConfig] = useState<UnoConfig | null>(null);
+  const [localUnoState, setLocalUnoState] = useState<UnoState | null>(null);
+  const [localRummy51Config, setLocalRummy51Config] = useState<Rummy51Config | null>(null);
+  const [localRummy51State, setLocalRummy51State] = useState<Rummy51State | null>(null);
+
   // Shared local series stats & timer
   const [localRoundNumber, setLocalRoundNumber] = useState(1);
   const [localSeriesTargetWins, setLocalSeriesTargetWins] = useState<number | null>(null);
@@ -289,12 +371,31 @@ export const App: React.FC = () => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     const gameName =
-      activeGame === 'chess' ? t.chessTitle : activeGame === 'xo' ? t.xoTitle : t.appTitle;
+      activeGame === 'chess'
+        ? t.chessTitle
+        : activeGame === 'xo'
+          ? t.xoTitle
+          : activeGame === 'snakes'
+            ? t.snakesTitle
+            : activeGame === 'uno'
+              ? t.unoTitle
+              : activeGame === 'rummy51'
+                ? t.rummy51Title
+                : t.appTitle;
     document.title =
       lang === 'ar'
         ? `${gameName} | ألعاب الدفتر والقلم`
         : `${gameName} | Pen & Paper Arcade`;
-  }, [lang, activeGame, t.appTitle, t.xoTitle, t.chessTitle]);
+  }, [
+    lang,
+    activeGame,
+    t.appTitle,
+    t.xoTitle,
+    t.chessTitle,
+    t.snakesTitle,
+    t.unoTitle,
+    t.rummy51Title,
+  ]);
 
   // Keep browser URL ?room=CODE&game=... synced if Host switches game inside Lobby
   useEffect(() => {
@@ -314,9 +415,29 @@ export const App: React.FC = () => {
     if (onlineRoom.status === 'lobby') {
       if (prevLobbyGameRef.current && prevLobbyGameRef.current !== gType && !me?.isHost) {
         const gLabel =
-          gType === 'chess' ? t.chessTitle : gType === 'xo' ? t.xoTitle : t.appTitle;
+          gType === 'chess'
+            ? t.chessTitle
+            : gType === 'xo'
+              ? t.xoTitle
+              : gType === 'snakes'
+                ? t.snakesTitle
+                : gType === 'uno'
+                  ? t.unoTitle
+                  : gType === 'rummy51'
+                    ? t.rummy51Title
+                    : t.appTitle;
         const gRule =
-          gType === 'chess' ? t.chessRulesHint : gType === 'xo' ? t.xoRulesHint : t.rulesHint;
+          gType === 'chess'
+            ? t.chessRulesHint
+            : gType === 'xo'
+              ? t.xoRulesHint
+              : gType === 'snakes'
+                ? t.snakesRulesHint
+                : gType === 'uno'
+                  ? t.unoRulesHint
+                  : gType === 'rummy51'
+                    ? t.rummy51RulesHint
+                    : t.rulesHint;
         setLobbySwitchNotice(`${t.lobbyGameSwitchedToast} ${gLabel} — ${gRule}`);
         playNotifyChime(false);
         if (lobbySwitchTimerRef.current) window.clearTimeout(lobbySwitchTimerRef.current);
@@ -478,6 +599,40 @@ export const App: React.FC = () => {
             }
             prevMoveCountRef.current = mc;
           }
+        } else if (room.snakesState) {
+          if (room.roundNumber !== prevRoundRef.current) {
+            prevRoundRef.current = room.roundNumber;
+            prevMoveCountRef.current = 0;
+          }
+          const mc = room.snakesState.moveCount;
+          if (mc > prevMoveCountRef.current) {
+            if (room.snakesState.status === 'finished') playWinFanfare();
+            prevMoveCountRef.current = mc;
+          }
+        } else if (room.unoState) {
+          if (room.roundNumber !== prevRoundRef.current) {
+            prevRoundRef.current = room.roundNumber;
+            prevMoveCountRef.current = 0;
+          }
+          const mc = room.unoState.moveCount;
+          if (mc > prevMoveCountRef.current) {
+            if (room.unoState.status === 'finished') playWinFanfare();
+            else if (room.unoState.lastAction?.type === 'uno-call') playUnoShout();
+            else playCardFlip();
+            prevMoveCountRef.current = mc;
+          }
+        } else if (room.rummy51State) {
+          if (room.roundNumber !== prevRoundRef.current) {
+            prevRoundRef.current = room.roundNumber;
+            prevMoveCountRef.current = 0;
+          }
+          const mc = room.rummy51State.moveCount;
+          if (mc > prevMoveCountRef.current) {
+            if (room.rummy51State.status === 'finished') playWinFanfare();
+            else if (room.rummy51State.lastAction?.type === 'meld') playUnoShout();
+            else playCardFlip();
+            prevMoveCountRef.current = mc;
+          }
         } else {
           prevMoveCountRef.current = 0;
         }
@@ -581,6 +736,27 @@ export const App: React.FC = () => {
               boxesClosed: 0,
               chessQuickMate: won && cs.endReason === 'checkmate' && cs.moveCount <= 20,
             }),
+          );
+        } else if (onlineRoom.snakesState) {
+          recordedMatchKeyRef.current = key;
+          const ss = onlineRoom.snakesState;
+          const won = ss.winnerIds.includes(myPlayerId);
+          setGuestProfile(
+            recordGuestMatchResult({ gameType: 'snakes', won, draw: false, boxesClosed: 0 }),
+          );
+        } else if (onlineRoom.unoState) {
+          recordedMatchKeyRef.current = key;
+          const us = onlineRoom.unoState;
+          const won = us.winnerIds.includes(myPlayerId);
+          setGuestProfile(
+            recordGuestMatchResult({ gameType: 'uno', won, draw: false, boxesClosed: 0 }),
+          );
+        } else if (onlineRoom.rummy51State) {
+          recordedMatchKeyRef.current = key;
+          const rs = onlineRoom.rummy51State;
+          const won = rs.winnerIds.includes(myPlayerId);
+          setGuestProfile(
+            recordGuestMatchResult({ gameType: 'rummy51', won, draw: false, boxesClosed: 0 }),
           );
         }
       }
@@ -713,6 +889,114 @@ export const App: React.FC = () => {
       }
     }
   }, [localChessState, localRoundNumber]);
+
+  // Record Local / AI Snakes, UNO, and Rummy 51 finished matches
+  useEffect(() => {
+    const active = localSnakesState
+      ? { gt: 'snakes' as const, st: localSnakesState }
+      : localUnoState
+        ? { gt: 'uno' as const, st: localUnoState }
+        : localRummy51State
+          ? { gt: 'rummy51' as const, st: localRummy51State }
+          : null;
+    if (!active || active.st.status !== 'finished') return;
+
+    if (recordedLocalSeriesRoundRef.current !== localRoundNumber) {
+      recordedLocalSeriesRoundRef.current = localRoundNumber;
+      const isDraw = active.st.winnerIds.length > 1;
+      setLocalSeriesStats((prev) => {
+        const next: Record<string, SeriesPlayerStats> = { ...prev };
+        for (const p of active.st.players) {
+          const cur = next[p.id] ?? { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
+          const won = !isDraw && active.st.winnerIds.includes(p.id);
+          next[p.id] = {
+            wins: cur.wins + (won ? 1 : 0),
+            draws: cur.draws + (isDraw ? 1 : 0),
+            totalBoxes: cur.totalBoxes + (won ? 1 : 0),
+            gamesPlayed: cur.gamesPlayed + 1,
+          };
+        }
+        return next;
+      });
+    }
+
+    if (active.st.players.some((p) => p.isAI)) {
+      const key = `ai-${active.gt}-${localRoundNumber}-${active.st.moveCount}`;
+      if (recordedMatchKeyRef.current !== key) {
+        recordedMatchKeyRef.current = key;
+        const won = active.st.winnerIds.includes('human');
+        setGuestProfile(
+          recordGuestMatchResult({
+            gameType: active.gt,
+            won,
+            draw: false,
+            boxesClosed: 0,
+          }),
+        );
+      }
+    }
+  }, [localSnakesState, localUnoState, localRummy51State, localRoundNumber]);
+
+  // Apply local/AI Snakes roll
+  const commitLocalSnakesRoll = useCallback(() => {
+    setLocalSnakesState((prev) => {
+      if (!prev || prev.status !== 'playing') return prev;
+      const res = rollSnakesDice(prev);
+      if (!res.ok) return prev;
+      if (res.state.status === 'finished') playWinFanfare();
+      return res.state;
+    });
+  }, []);
+
+  // Apply local/AI UNO action
+  const commitLocalUnoAction = useCallback((action: UnoPlayerAction, actorId?: string) => {
+    setLocalUnoState((prev) => {
+      if (!prev || prev.status !== 'playing') return prev;
+      const pid = actorId ?? prev.players[prev.currentPlayerIndex]?.id;
+      if (!pid) return prev;
+      let res;
+      if (action.type === 'play') {
+        res = playUnoCard(prev, pid, action.cardId, action.chosenColor);
+      } else if (action.type === 'draw') {
+        res = drawUnoCard(prev, pid);
+      } else if (action.type === 'pass') {
+        res = passAfterUnoDraw(prev, pid);
+      } else if (action.type === 'call-uno') {
+        res = callUno(prev, pid);
+      } else if (action.type === 'catch-uno') {
+        res = catchUnoPlayer(prev, pid);
+      } else {
+        res = challengeUnoWild4(prev, pid, action.doChallenge);
+      }
+      if (!res.ok) return prev;
+      if (res.state.status === 'finished') playWinFanfare();
+      return res.state;
+    });
+  }, []);
+
+  // Apply local/AI Rummy 51 action
+  const commitLocalRummy51Action = useCallback((action: Rummy51PlayerAction, actorId?: string) => {
+    setLocalRummy51State((prev) => {
+      if (!prev || prev.status !== 'playing') return prev;
+      const pid = actorId ?? prev.players[prev.currentPlayerIndex]?.id;
+      if (!pid) return prev;
+      let res;
+      if (action.type === 'draw') {
+        res = drawRummyCard(prev, pid, action.source);
+      } else if (action.type === 'meld') {
+        res = meldRummyGroups(prev, pid, action.groups);
+      } else if (action.type === 'layoff') {
+        res = layOffRummyCard(prev, pid, action.cardId, action.meldId);
+      } else if (action.type === 'swap-joker') {
+        res = swapRummyJoker(prev, pid, action.cardId, action.meldId);
+      } else {
+        res = discardRummyCard(prev, pid, action.cardId);
+      }
+      if (!res.ok) return prev;
+      if (res.state.status === 'finished') playWinFanfare();
+      return res.state;
+    });
+  }, []);
 
   // Apply local/AI Dots move
   const commitLocalMove = useCallback(
@@ -985,6 +1269,156 @@ export const App: React.FC = () => {
     };
   }, [localChessState, localState, localXOState, commitLocalChessMove]);
 
+  // Trigger AI turn for Snakes & Ladders
+  useEffect(() => {
+    if (!localSnakesState || localSnakesState.status !== 'playing') {
+      if (!localState && !localXOState && !localChessState && !localUnoState && !localRummy51State) {
+        setIsAIThinking(false);
+      }
+      return;
+    }
+    const current = localSnakesState.players[localSnakesState.currentPlayerIndex];
+    if (!current?.isAI) {
+      setIsAIThinking(false);
+      return;
+    }
+    setIsAIThinking(true);
+    const timer = window.setTimeout(() => {
+      commitLocalSnakesRoll();
+    }, 850);
+    return () => window.clearTimeout(timer);
+  }, [
+    localSnakesState,
+    localState,
+    localXOState,
+    localChessState,
+    localUnoState,
+    localRummy51State,
+    commitLocalSnakesRoll,
+  ]);
+
+  // Trigger AI turn for UNO
+  useEffect(() => {
+    if (!localUnoState || localUnoState.status !== 'playing') {
+      if (!localState && !localXOState && !localChessState && !localSnakesState && !localRummy51State) {
+        setIsAIThinking(false);
+      }
+      return;
+    }
+    const current = localUnoState.players[localUnoState.currentPlayerIndex];
+    if (!current?.isAI) {
+      setIsAIThinking(false);
+      return;
+    }
+    setIsAIThinking(true);
+    const worker = aiWorkerRef.current;
+    const reqId = ++aiReqIdRef.current;
+    const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled || !worker) return;
+      const handleMsg = (ev: MessageEvent<{ requestId: number; move: UnoAIDecision | null }>) => {
+        if (ev.data.requestId !== reqId) return;
+        worker.removeEventListener('message', handleMsg);
+        if (cancelled || !ev.data.move) return;
+        const m = ev.data.move;
+        if (m.kind === 'play') {
+          if (m.shouldCallUno) {
+            playUnoShout();
+            commitLocalUnoAction({ type: 'call-uno' }, current.id);
+          }
+          playCardFlip();
+          commitLocalUnoAction({ type: 'play', cardId: m.cardId, chosenColor: m.chosenColor }, current.id);
+        } else if (m.kind === 'draw') {
+          playCardFlip();
+          commitLocalUnoAction({ type: 'draw' }, current.id);
+        } else if (m.kind === 'pass') {
+          commitLocalUnoAction({ type: 'pass' }, current.id);
+        } else if (m.kind === 'catch') {
+          playUnoShout();
+          commitLocalUnoAction({ type: 'catch-uno' }, current.id);
+        } else if (m.kind === 'challenge') {
+          commitLocalUnoAction({ type: 'challenge', doChallenge: m.acceptChallenge }, current.id);
+        }
+      };
+      worker.addEventListener('message', handleMsg);
+      worker.postMessage({ kind: 'uno', requestId: reqId, state: localUnoState, difficulty });
+    }, 520);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    localUnoState,
+    localState,
+    localXOState,
+    localChessState,
+    localSnakesState,
+    localRummy51State,
+    commitLocalUnoAction,
+  ]);
+
+  // Trigger AI turn for Rummy 51
+  useEffect(() => {
+    if (!localRummy51State || localRummy51State.status !== 'playing') {
+      if (!localState && !localXOState && !localChessState && !localSnakesState && !localUnoState) {
+        setIsAIThinking(false);
+      }
+      return;
+    }
+    const current = localRummy51State.players[localRummy51State.currentPlayerIndex];
+    if (!current?.isAI) {
+      setIsAIThinking(false);
+      return;
+    }
+    setIsAIThinking(true);
+    const worker = aiWorkerRef.current;
+    const reqId = ++aiReqIdRef.current;
+    const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled || !worker) return;
+      const handleMsg = (
+        ev: MessageEvent<{ requestId: number; move: Rummy51AIDecision | null }>,
+      ) => {
+        if (ev.data.requestId !== reqId) return;
+        worker.removeEventListener('message', handleMsg);
+        if (cancelled || !ev.data.move) return;
+        const m = ev.data.move;
+        if (m.kind === 'draw') {
+          playCardFlip();
+          commitLocalRummy51Action({ type: 'draw', source: m.source }, current.id);
+        } else if (m.kind === 'meld') {
+          playUnoShout();
+          commitLocalRummy51Action({ type: 'meld', groups: m.groups }, current.id);
+        } else if (m.kind === 'layoff') {
+          playCardFlip();
+          commitLocalRummy51Action({ type: 'layoff', cardId: m.cardId, meldId: m.meldId }, current.id);
+        } else if (m.kind === 'swap-joker') {
+          playUnoShout();
+          commitLocalRummy51Action({ type: 'swap-joker', cardId: m.cardId, meldId: m.meldId }, current.id);
+        } else if (m.kind === 'discard') {
+          playCardFlip();
+          commitLocalRummy51Action({ type: 'discard', cardId: m.cardId }, current.id);
+        }
+      };
+      worker.addEventListener('message', handleMsg);
+      worker.postMessage({ kind: 'rummy51', requestId: reqId, state: localRummy51State, difficulty });
+    }, 480);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    localRummy51State,
+    localState,
+    localXOState,
+    localChessState,
+    localSnakesState,
+    localUnoState,
+    commitLocalRummy51Action,
+  ]);
+
   // Local Blitz timer auto-move (supports Dots, X-O, and Chess)
   useEffect(() => {
     if (!localTurnDeadline) return;
@@ -1254,14 +1688,26 @@ export const App: React.FC = () => {
     window.history.replaceState({}, '', window.location.pathname || '/');
   };
 
-  const handleStartLocalOrAI = (config: GameConfig, seriesTargetWins: number | null) => {
-    setErrorText(null);
+  const clearAllLocalGames = () => {
+    setLocalState(null);
+    setLocalConfig(null);
     setLocalXOState(null);
     setLocalXOConfig(null);
     setLocalChessState(null);
     setLocalChessConfig(null);
+    setLocalSnakesState(null);
+    setLocalSnakesConfig(null);
+    setLocalUnoState(null);
+    setLocalUnoConfig(null);
+    setLocalRummy51State(null);
+    setLocalRummy51Config(null);
     setDotsHintMove(null);
     setChessReplayMode(false);
+  };
+
+  const handleStartLocalOrAI = (config: GameConfig, seriesTargetWins: number | null) => {
+    setErrorText(null);
+    clearAllLocalGames();
     const state = createGameState(config);
     setLocalConfig(config);
     setLocalState(state);
@@ -1275,11 +1721,7 @@ export const App: React.FC = () => {
 
   const handleStartLocalOrAIXO = (config: XOConfig, seriesTargetWins: number | null) => {
     setErrorText(null);
-    setLocalState(null);
-    setLocalConfig(null);
-    setLocalChessState(null);
-    setLocalChessConfig(null);
-    setChessReplayMode(false);
+    clearAllLocalGames();
     const state = createXOState(config);
     setLocalXOConfig(config);
     setLocalXOState(state);
@@ -1292,11 +1734,7 @@ export const App: React.FC = () => {
 
   const handleStartLocalOrAIChess = (config: ChessConfig, seriesTargetWins: number | null) => {
     setErrorText(null);
-    setLocalState(null);
-    setLocalConfig(null);
-    setLocalXOState(null);
-    setLocalXOConfig(null);
-    setChessReplayMode(false);
+    clearAllLocalGames();
     const state = createChessState(config);
     setLocalChessConfig(config);
     setLocalChessState(state);
@@ -1305,6 +1743,42 @@ export const App: React.FC = () => {
     setLocalSeriesStats({});
     recordedLocalSeriesRoundRef.current = 0;
     setLocalTurnDeadline(config.blitzSeconds ? Date.now() + config.blitzSeconds * 1000 : null);
+  };
+
+  const handleStartLocalOrAISnakes = (config: SnakesConfig, seriesTargetWins: number | null) => {
+    setErrorText(null);
+    clearAllLocalGames();
+    setLocalSnakesConfig(config);
+    setLocalSnakesState(createSnakesState(config));
+    setLocalRoundNumber(1);
+    setLocalSeriesTargetWins(seriesTargetWins);
+    setLocalSeriesStats({});
+    recordedLocalSeriesRoundRef.current = 0;
+    setLocalTurnDeadline(null);
+  };
+
+  const handleStartLocalOrAIUno = (config: UnoConfig, seriesTargetWins: number | null) => {
+    setErrorText(null);
+    clearAllLocalGames();
+    setLocalUnoConfig(config);
+    setLocalUnoState(createUnoState(config));
+    setLocalRoundNumber(1);
+    setLocalSeriesTargetWins(seriesTargetWins);
+    setLocalSeriesStats({});
+    recordedLocalSeriesRoundRef.current = 0;
+    setLocalTurnDeadline(null);
+  };
+
+  const handleStartLocalOrAIRummy51 = (config: Rummy51Config, seriesTargetWins: number | null) => {
+    setErrorText(null);
+    clearAllLocalGames();
+    setLocalRummy51Config(config);
+    setLocalRummy51State(createRummy51State(config));
+    setLocalRoundNumber(1);
+    setLocalSeriesTargetWins(seriesTargetWins);
+    setLocalSeriesStats({});
+    recordedLocalSeriesRoundRef.current = 0;
+    setLocalTurnDeadline(null);
   };
 
   const handleLocalNewTournament = () => {
@@ -1327,6 +1801,12 @@ export const App: React.FC = () => {
       setLocalTurnDeadline(
         localChessConfig.blitzSeconds ? Date.now() + localChessConfig.blitzSeconds * 1000 : null,
       );
+    } else if (localSnakesConfig) {
+      setLocalSnakesState(createSnakesState(localSnakesConfig));
+    } else if (localUnoConfig) {
+      setLocalUnoState(createUnoState(localUnoConfig));
+    } else if (localRummy51Config) {
+      setLocalRummy51State(createRummy51State(localRummy51Config));
     }
   };
 
@@ -1373,18 +1853,39 @@ export const App: React.FC = () => {
       setLocalTurnDeadline(
         localChessConfig.blitzSeconds ? Date.now() + localChessConfig.blitzSeconds * 1000 : null,
       );
+      return;
+    }
+    if (localSnakesConfig) {
+      const nextRound = localRoundNumber + 1;
+      const rotated = localSnakesConfig.players.map(
+        (_, i) => localSnakesConfig.players[(i + (nextRound - 1)) % localSnakesConfig.players.length],
+      );
+      setLocalRoundNumber(nextRound);
+      setLocalSnakesState(createSnakesState({ ...localSnakesConfig, players: rotated }));
+      return;
+    }
+    if (localUnoConfig) {
+      const nextRound = localRoundNumber + 1;
+      const rotated = localUnoConfig.players.map(
+        (_, i) => localUnoConfig.players[(i + (nextRound - 1)) % localUnoConfig.players.length],
+      );
+      setLocalRoundNumber(nextRound);
+      setLocalUnoState(createUnoState({ ...localUnoConfig, players: rotated }));
+      return;
+    }
+    if (localRummy51Config) {
+      const nextRound = localRoundNumber + 1;
+      const rotated = localRummy51Config.players.map(
+        (_, i) =>
+          localRummy51Config.players[(i + (nextRound - 1)) % localRummy51Config.players.length],
+      );
+      setLocalRoundNumber(nextRound);
+      setLocalRummy51State(createRummy51State({ ...localRummy51Config, players: rotated }));
     }
   };
 
   const handleExitLocal = () => {
-    setLocalState(null);
-    setLocalConfig(null);
-    setLocalXOState(null);
-    setLocalXOConfig(null);
-    setLocalChessState(null);
-    setLocalChessConfig(null);
-    setDotsHintMove(null);
-    setChessReplayMode(false);
+    clearAllLocalGames();
     setLocalSeriesStats({});
     setLocalSeriesTargetWins(null);
     setLocalRoundNumber(1);
@@ -1424,8 +1925,28 @@ export const App: React.FC = () => {
   const activeOnlineChess = Boolean(
     onlineRoom && onlineRoom.chessState && onlineRoom.status !== 'lobby',
   );
+  const activeOnlineSnakes = Boolean(
+    onlineRoom && onlineRoom.snakesState && onlineRoom.status !== 'lobby',
+  );
+  const activeOnlineUno = Boolean(
+    onlineRoom && onlineRoom.unoState && onlineRoom.status !== 'lobby',
+  );
+  const activeOnlineRummy51 = Boolean(
+    onlineRoom && onlineRoom.rummy51State && onlineRoom.status !== 'lobby',
+  );
   const inActiveMatch = Boolean(
-    activeOnlineDots || activeOnlineXO || activeOnlineChess || localState || localXOState || localChessState,
+    activeOnlineDots ||
+      activeOnlineXO ||
+      activeOnlineChess ||
+      activeOnlineSnakes ||
+      activeOnlineUno ||
+      activeOnlineRummy51 ||
+      localState ||
+      localXOState ||
+      localChessState ||
+      localSnakesState ||
+      localUnoState ||
+      localRummy51State,
   );
 
   const displayOnlineDots =
@@ -1463,7 +1984,10 @@ export const App: React.FC = () => {
     (!isSpectator && onlineRoom?.status === 'playing') ||
       localState?.status === 'playing' ||
       localXOState?.status === 'playing' ||
-      localChessState?.status === 'playing',
+      localChessState?.status === 'playing' ||
+      localSnakesState?.status === 'playing' ||
+      localUnoState?.status === 'playing' ||
+      localRummy51State?.status === 'playing',
   );
 
   // Browser tab / accidental refresh guard while actively playing
@@ -1622,7 +2146,13 @@ export const App: React.FC = () => {
       onToggleMute={toggleMute}
     >
       {/* VIEW 1: Setup Menu */}
-      {!onlineRoom && !localState && !localXOState && !localChessState && (
+      {!onlineRoom &&
+        !localState &&
+        !localXOState &&
+        !localChessState &&
+        !localSnakesState &&
+        !localUnoState &&
+        !localRummy51State && (
         <SetupPanel
           lang={lang}
           theme={theme}
@@ -1645,6 +2175,9 @@ export const App: React.FC = () => {
           onStartLocalOrAI={handleStartLocalOrAI}
           onStartLocalOrAIXO={handleStartLocalOrAIXO}
           onStartLocalOrAIChess={handleStartLocalOrAIChess}
+          onStartLocalOrAISnakes={handleStartLocalOrAISnakes}
+          onStartLocalOrAIUno={handleStartLocalOrAIUno}
+          onStartLocalOrAIRummy51={handleStartLocalOrAIRummy51}
         />
       )}
 
@@ -2261,6 +2794,471 @@ export const App: React.FC = () => {
               onRematch={handleLocalRematch}
               onNewTournament={handleLocalNewTournament}
               onReviewMoves={() => setChessReplayMode(true)}
+              onBackToMenu={handleExitLocal}
+            />
+          )}
+        </div>
+      )}
+
+      {/* VIEW 3D: Active Online Snakes & Ladders Match */}
+      {activeOnlineSnakes && onlineRoom?.snakesState && (
+        <div className="relative">
+          {spectatorBannerNode}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-80">
+            <span className="inline-flex items-center gap-1.5">
+              <Users className="h-3.5 w-3.5" />
+              {t.roomCode}: <code className="font-mono text-sm">{onlineRoom.code}</code> •{' '}
+              {t.roundLabel} #{onlineRoom.roundNumber}
+            </span>
+            <button
+              type="button"
+              onClick={() => requestProtectedExit(handleLeaveOnlineRoom)}
+              className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
+            >
+              {t.leaveRoom}
+            </button>
+          </div>
+
+          <ScoreBar
+            state={genericToScoreView(onlineRoom.snakesState, onlineRoom.seriesStats)}
+            gameType="snakes"
+            theme={theme}
+            lang={lang}
+            isOnline
+            myPlayerId={myPlayerId ?? undefined}
+            toastText={toastText}
+            seriesStats={onlineRoom.seriesStats}
+            seriesTargetWins={onlineRoom.settings.seriesTargetWins ?? null}
+            roundNumber={onlineRoom.roundNumber}
+          />
+
+          <SnakesBoard
+            state={onlineRoom.snakesState}
+            canRoll={
+              !isSpectator &&
+              onlineRoom.snakesState.status === 'playing' &&
+              onlineRoom.snakesState.players[onlineRoom.snakesState.currentPlayerIndex]?.id ===
+                myPlayerId
+            }
+            onRollDice={() => transportRef.current?.rollSnakesDice()}
+            theme={theme}
+            lang={lang}
+            spectatorMode={isSpectator}
+          />
+
+          <div className="mt-4 flex flex-wrap items-center gap-1 border-t pt-3 border-current/10">
+            {QUICK_EMOJIS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                onClick={() => transportRef.current?.sendReaction(emoji)}
+                className={`rounded-lg border px-2 py-1 text-base transition active:scale-90 ${
+                  isChalk
+                    ? 'border-white/15 bg-white/10 hover:bg-white/20'
+                    : 'border-slate-200 bg-white/80 hover:bg-white'
+                }`}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+
+          {commsBarNode}
+
+          {onlineRoom.status === 'finished' && (
+            <GameOverModal
+              state={genericToGameOverView(onlineRoom.snakesState, onlineRoom.seriesStats)}
+              gameType="snakes"
+              theme={theme}
+              lang={lang}
+              isOnline
+              isHost={Boolean(myOnlinePlayer?.isHost)}
+              isSpectator={isSpectator}
+              spectatorQueued={Boolean(mySpectator?.wantsToPlayNext)}
+              roundNumber={onlineRoom.roundNumber}
+              seriesStats={onlineRoom.seriesStats}
+              tournamentWinnerId={onlineRoom.tournamentWinnerId}
+              rematchReadyCount={onlineRoom.players.filter((p) => p.rematchReady).length}
+              connectedCount={onlineRoom.players.filter((p) => p.connected).length}
+              hasRequestedRematch={Boolean(myOnlinePlayer?.rematchReady)}
+              onRematch={() => transportRef.current?.requestRematch()}
+              onNewTournament={() => transportRef.current?.resetSeriesAndStart()}
+              onToggleSpectatorQueue={() => transportRef.current?.toggleSpectatorQueue()}
+              onBackToLobby={() => transportRef.current?.returnToLobby()}
+              onBackToMenu={handleLeaveOnlineRoom}
+            />
+          )}
+        </div>
+      )}
+
+      {/* VIEW 3E: Active Online UNO Match */}
+      {activeOnlineUno && onlineRoom?.unoState && (
+        <div className="relative">
+          {spectatorBannerNode}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-80">
+            <span className="inline-flex items-center gap-1.5">
+              <Users className="h-3.5 w-3.5" />
+              {t.roomCode}: <code className="font-mono text-sm">{onlineRoom.code}</code> •{' '}
+              {t.roundLabel} #{onlineRoom.roundNumber}
+            </span>
+            <button
+              type="button"
+              onClick={() => requestProtectedExit(handleLeaveOnlineRoom)}
+              className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
+            >
+              {t.leaveRoom}
+            </button>
+          </div>
+
+          <ScoreBar
+            state={genericToScoreView(onlineRoom.unoState, onlineRoom.seriesStats)}
+            gameType="uno"
+            theme={theme}
+            lang={lang}
+            isOnline
+            myPlayerId={myPlayerId ?? undefined}
+            toastText={toastText}
+            seriesStats={onlineRoom.seriesStats}
+            seriesTargetWins={onlineRoom.settings.seriesTargetWins ?? null}
+            roundNumber={onlineRoom.roundNumber}
+          />
+
+          <UnoBoard
+            state={onlineRoom.unoState}
+            viewerPlayerId={isSpectator ? null : myPlayerId}
+            onAction={(act) => transportRef.current?.unoAction(act)}
+            theme={theme}
+            lang={lang}
+            spectatorMode={isSpectator}
+          />
+
+          <div className="mt-4 flex flex-wrap items-center gap-1 border-t pt-3 border-current/10">
+            {QUICK_EMOJIS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                onClick={() => transportRef.current?.sendReaction(emoji)}
+                className={`rounded-lg border px-2 py-1 text-base transition active:scale-90 ${
+                  isChalk
+                    ? 'border-white/15 bg-white/10 hover:bg-white/20'
+                    : 'border-slate-200 bg-white/80 hover:bg-white'
+                }`}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+
+          {commsBarNode}
+
+          {onlineRoom.status === 'finished' && (
+            <GameOverModal
+              state={genericToGameOverView(onlineRoom.unoState, onlineRoom.seriesStats)}
+              gameType="uno"
+              endReasonText={`${t.unoPointsLabel}: +${onlineRoom.unoState.roundPoints}`}
+              theme={theme}
+              lang={lang}
+              isOnline
+              isHost={Boolean(myOnlinePlayer?.isHost)}
+              isSpectator={isSpectator}
+              spectatorQueued={Boolean(mySpectator?.wantsToPlayNext)}
+              roundNumber={onlineRoom.roundNumber}
+              seriesStats={onlineRoom.seriesStats}
+              tournamentWinnerId={onlineRoom.tournamentWinnerId}
+              rematchReadyCount={onlineRoom.players.filter((p) => p.rematchReady).length}
+              connectedCount={onlineRoom.players.filter((p) => p.connected).length}
+              hasRequestedRematch={Boolean(myOnlinePlayer?.rematchReady)}
+              onRematch={() => transportRef.current?.requestRematch()}
+              onNewTournament={() => transportRef.current?.resetSeriesAndStart()}
+              onToggleSpectatorQueue={() => transportRef.current?.toggleSpectatorQueue()}
+              onBackToLobby={() => transportRef.current?.returnToLobby()}
+              onBackToMenu={handleLeaveOnlineRoom}
+            />
+          )}
+        </div>
+      )}
+
+      {/* VIEW 3F: Active Online Rummy 51 Match */}
+      {activeOnlineRummy51 && onlineRoom?.rummy51State && (
+        <div className="relative">
+          {spectatorBannerNode}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-80">
+            <span className="inline-flex items-center gap-1.5">
+              <Users className="h-3.5 w-3.5" />
+              {t.roomCode}: <code className="font-mono text-sm">{onlineRoom.code}</code> •{' '}
+              {t.roundLabel} #{onlineRoom.roundNumber}
+            </span>
+            <button
+              type="button"
+              onClick={() => requestProtectedExit(handleLeaveOnlineRoom)}
+              className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
+            >
+              {t.leaveRoom}
+            </button>
+          </div>
+
+          <ScoreBar
+            state={genericToScoreView(onlineRoom.rummy51State, onlineRoom.seriesStats)}
+            gameType="rummy51"
+            theme={theme}
+            lang={lang}
+            isOnline
+            myPlayerId={myPlayerId ?? undefined}
+            toastText={toastText}
+            seriesStats={onlineRoom.seriesStats}
+            seriesTargetWins={onlineRoom.settings.seriesTargetWins ?? null}
+            roundNumber={onlineRoom.roundNumber}
+          />
+
+          <Rummy51Board
+            state={onlineRoom.rummy51State}
+            viewerPlayerId={isSpectator ? null : myPlayerId}
+            onAction={(act) => transportRef.current?.rummy51Action(act)}
+            theme={theme}
+            lang={lang}
+            spectatorMode={isSpectator}
+          />
+
+          <div className="mt-4 flex flex-wrap items-center gap-1 border-t pt-3 border-current/10">
+            {QUICK_EMOJIS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                onClick={() => transportRef.current?.sendReaction(emoji)}
+                className={`rounded-lg border px-2 py-1 text-base transition active:scale-90 ${
+                  isChalk
+                    ? 'border-white/15 bg-white/10 hover:bg-white/20'
+                    : 'border-slate-200 bg-white/80 hover:bg-white'
+                }`}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+
+          {commsBarNode}
+
+          {onlineRoom.status === 'finished' && (
+            <GameOverModal
+              state={genericToGameOverView(onlineRoom.rummy51State, onlineRoom.seriesStats)}
+              gameType="rummy51"
+              endReasonText={onlineRoom.rummy51State.wasHand ? t.rummy51HandBonus : null}
+              theme={theme}
+              lang={lang}
+              isOnline
+              isHost={Boolean(myOnlinePlayer?.isHost)}
+              isSpectator={isSpectator}
+              spectatorQueued={Boolean(mySpectator?.wantsToPlayNext)}
+              roundNumber={onlineRoom.roundNumber}
+              seriesStats={onlineRoom.seriesStats}
+              tournamentWinnerId={onlineRoom.tournamentWinnerId}
+              rematchReadyCount={onlineRoom.players.filter((p) => p.rematchReady).length}
+              connectedCount={onlineRoom.players.filter((p) => p.connected).length}
+              hasRequestedRematch={Boolean(myOnlinePlayer?.rematchReady)}
+              onRematch={() => transportRef.current?.requestRematch()}
+              onNewTournament={() => transportRef.current?.resetSeriesAndStart()}
+              onToggleSpectatorQueue={() => transportRef.current?.toggleSpectatorQueue()}
+              onBackToLobby={() => transportRef.current?.returnToLobby()}
+              onBackToMenu={handleLeaveOnlineRoom}
+            />
+          )}
+        </div>
+      )}
+
+      {/* VIEW 4D: Active Local / AI Snakes & Ladders Match */}
+      {localSnakesState && (
+        <div>
+          <ScoreBar
+            state={genericToScoreView(localSnakesState, localSeriesStats)}
+            gameType="snakes"
+            theme={theme}
+            lang={lang}
+            myPlayerId={localSnakesState.players.some((p) => p.isAI) ? 'human' : undefined}
+            isAIThinking={isAIThinking}
+            toastText={toastText}
+            seriesStats={localSeriesStats}
+            seriesTargetWins={localSeriesTargetWins}
+            roundNumber={localRoundNumber}
+          />
+
+          <SnakesBoard
+            state={localSnakesState}
+            canRoll={
+              localSnakesState.status === 'playing' &&
+              !localSnakesState.players[localSnakesState.currentPlayerIndex]?.isAI
+            }
+            onRollDice={commitLocalSnakesRoll}
+            theme={theme}
+            lang={lang}
+            aiThinking={isAIThinking}
+          />
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
+            <button
+              type="button"
+              onClick={() => requestProtectedExit(handleExitLocal)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                isChalk
+                  ? 'border-white/20 bg-white/10 hover:bg-white/20'
+                  : 'border-slate-300 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <Home className="h-3.5 w-3.5" />
+              {t.backToMenu}
+            </button>
+          </div>
+
+          {localSnakesState.status === 'finished' && (
+            <GameOverModal
+              state={genericToGameOverView(localSnakesState, localSeriesStats)}
+              gameType="snakes"
+              theme={theme}
+              lang={lang}
+              roundNumber={localRoundNumber}
+              seriesStats={localSeriesStats}
+              tournamentWinnerId={localTournamentWinnerId}
+              onRematch={handleLocalRematch}
+              onNewTournament={handleLocalNewTournament}
+              onBackToMenu={handleExitLocal}
+            />
+          )}
+        </div>
+      )}
+
+      {/* VIEW 4E: Active Local / AI UNO Match */}
+      {localUnoState && (
+        <div>
+          <ScoreBar
+            state={genericToScoreView(localUnoState, localSeriesStats)}
+            gameType="uno"
+            theme={theme}
+            lang={lang}
+            myPlayerId={localUnoState.players.some((p) => p.isAI) ? 'human' : undefined}
+            isAIThinking={isAIThinking}
+            toastText={toastText}
+            seriesStats={localSeriesStats}
+            seriesTargetWins={localSeriesTargetWins}
+            roundNumber={localRoundNumber}
+          />
+
+          <UnoBoard
+            state={localUnoState}
+            viewerPlayerId={
+              localUnoState.players.some((p) => p.isAI)
+                ? 'human'
+                : localUnoState.players[localUnoState.currentPlayerIndex]?.id ?? null
+            }
+            isLocalPassAndPlay={!localUnoState.players.some((p) => p.isAI)}
+            onAction={(act) =>
+              commitLocalUnoAction(
+                act,
+                localUnoState.players.some((p) => p.isAI)
+                  ? 'human'
+                  : localUnoState.players[localUnoState.currentPlayerIndex]?.id,
+              )
+            }
+            theme={theme}
+            lang={lang}
+            aiThinking={isAIThinking}
+          />
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
+            <button
+              type="button"
+              onClick={() => requestProtectedExit(handleExitLocal)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                isChalk
+                  ? 'border-white/20 bg-white/10 hover:bg-white/20'
+                  : 'border-slate-300 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <Home className="h-3.5 w-3.5" />
+              {t.backToMenu}
+            </button>
+          </div>
+
+          {localUnoState.status === 'finished' && (
+            <GameOverModal
+              state={genericToGameOverView(localUnoState, localSeriesStats)}
+              gameType="uno"
+              endReasonText={`${t.unoPointsLabel}: +${localUnoState.roundPoints}`}
+              theme={theme}
+              lang={lang}
+              roundNumber={localRoundNumber}
+              seriesStats={localSeriesStats}
+              tournamentWinnerId={localTournamentWinnerId}
+              onRematch={handleLocalRematch}
+              onNewTournament={handleLocalNewTournament}
+              onBackToMenu={handleExitLocal}
+            />
+          )}
+        </div>
+      )}
+
+      {/* VIEW 4F: Active Local / AI Rummy 51 Match */}
+      {localRummy51State && (
+        <div>
+          <ScoreBar
+            state={genericToScoreView(localRummy51State, localSeriesStats)}
+            gameType="rummy51"
+            theme={theme}
+            lang={lang}
+            myPlayerId={localRummy51State.players.some((p) => p.isAI) ? 'human' : undefined}
+            isAIThinking={isAIThinking}
+            toastText={toastText}
+            seriesStats={localSeriesStats}
+            seriesTargetWins={localSeriesTargetWins}
+            roundNumber={localRoundNumber}
+          />
+
+          <Rummy51Board
+            state={localRummy51State}
+            viewerPlayerId={
+              localRummy51State.players.some((p) => p.isAI)
+                ? 'human'
+                : localRummy51State.players[localRummy51State.currentPlayerIndex]?.id ?? null
+            }
+            isLocalPassAndPlay={!localRummy51State.players.some((p) => p.isAI)}
+            onAction={(act) =>
+              commitLocalRummy51Action(
+                act,
+                localRummy51State.players.some((p) => p.isAI)
+                  ? 'human'
+                  : localRummy51State.players[localRummy51State.currentPlayerIndex]?.id,
+              )
+            }
+            theme={theme}
+            lang={lang}
+            aiThinking={isAIThinking}
+          />
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
+            <button
+              type="button"
+              onClick={() => requestProtectedExit(handleExitLocal)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                isChalk
+                  ? 'border-white/20 bg-white/10 hover:bg-white/20'
+                  : 'border-slate-300 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <Home className="h-3.5 w-3.5" />
+              {t.backToMenu}
+            </button>
+          </div>
+
+          {localRummy51State.status === 'finished' && (
+            <GameOverModal
+              state={genericToGameOverView(localRummy51State, localSeriesStats)}
+              gameType="rummy51"
+              endReasonText={localRummy51State.wasHand ? t.rummy51HandBonus : null}
+              theme={theme}
+              lang={lang}
+              roundNumber={localRoundNumber}
+              seriesStats={localSeriesStats}
+              tournamentWinnerId={localTournamentWinnerId}
+              onRematch={handleLocalRematch}
+              onNewTournament={handleLocalNewTournament}
               onBackToMenu={handleExitLocal}
             />
           )}

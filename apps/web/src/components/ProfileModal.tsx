@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Flame, Trophy, Award, LayoutGrid, Hash, Crown } from 'lucide-react';
+import { X, Flame, Trophy, Award, LayoutGrid, Hash, Crown, Dices, Layers, Spade } from 'lucide-react';
 import { BADGE_CATALOG, type GuestProfile } from '../guestProfile';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 
@@ -21,6 +21,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ profile, theme, lang
     { id: 'dots' as const, label: t.gameTabDots, icon: LayoutGrid, st: stats.perGame.dots },
     { id: 'xo' as const, label: t.gameTabXO, icon: Hash, st: stats.perGame.xo },
     { id: 'chess' as const, label: t.gameTabChess, icon: Crown, st: stats.perGame.chess },
+    { id: 'snakes' as const, label: t.gameTabSnakes, icon: Dices, st: stats.perGame.snakes },
+    { id: 'uno' as const, label: t.gameTabUno, icon: Layers, st: stats.perGame.uno },
+    { id: 'rummy51' as const, label: t.gameTabRummy51, icon: Spade, st: stats.perGame.rummy51 },
   ];
 
   return (

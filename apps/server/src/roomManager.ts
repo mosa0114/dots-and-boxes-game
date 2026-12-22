@@ -3,16 +3,31 @@ import {
   applyChessMove,
   applyMove,
   applyXOMove,
+  callUno,
+  catchUnoPlayer,
+  challengeUnoWild4,
   createChessState,
   createGameState,
+  createRummy51State,
+  createSnakesState,
+  createUnoState,
   createXOState,
+  discardRummyCard,
+  drawRummyCard,
+  drawUnoCard,
   getAvailableMoves,
   getAvailableXOMoves,
   getLegalChessMoves,
+  layOffRummyCard,
+  meldRummyGroups,
   offerChessDraw,
+  passAfterUnoDraw,
   PEN_COLORS,
+  playUnoCard,
   resignChessGame,
   respondChessDraw,
+  rollSnakesDice,
+  swapRummyJoker,
   timeoutChessGame,
   timeoutDotsGame,
   type ChessClockConfig,
@@ -24,10 +39,29 @@ import {
   type GameVariant,
   type Move,
   type PlayerInfo,
+  type Rummy51State,
+  type SnakesState,
+  type UnoColor,
+  type UnoState,
   type XOMode,
   type XOMove,
   type XOState,
 } from '@dots/engine';
+
+export type UnoPlayerAction =
+  | { type: 'play'; cardId: string; chosenColor?: UnoColor }
+  | { type: 'draw' }
+  | { type: 'pass' }
+  | { type: 'call-uno' }
+  | { type: 'catch-uno' }
+  | { type: 'challenge'; doChallenge: boolean };
+
+export type Rummy51PlayerAction =
+  | { type: 'draw'; source: 'stock' | 'discard' }
+  | { type: 'meld'; groups: string[][] }
+  | { type: 'layoff'; cardId: string; meldId: string }
+  | { type: 'swap-joker'; cardId: string; meldId: string }
+  | { type: 'discard'; cardId: string };
 
 export interface RoomSpectator {
   id: string;
@@ -70,6 +104,9 @@ export interface RoomSettings {
   blitzSeconds: number | null;
   totalClockSeconds?: number | null;
   chessClock?: ChessClockConfig | null;
+  snakesExactFinish?: boolean;
+  snakesTripleSixPenalty?: boolean;
+  unoAllowStacking?: boolean;
   seriesTargetWins?: number | null;
   maxPlayers: number;
 }
@@ -100,6 +137,9 @@ export interface Room {
   gameState: GameState | null;
   xoState: XOState | null;
   chessState: ChessState | null;
+  snakesState: SnakesState | null;
+  unoState: UnoState | null;
+  rummy51State: Rummy51State | null;
   turnDeadline: number | null;
   roundNumber: number;
   seriesStats: Record<string, SeriesPlayerStats>;
@@ -127,6 +167,9 @@ export interface PublicRoomState {
   gameState: GameState | null;
   xoState: XOState | null;
   chessState: ChessState | null;
+  snakesState: SnakesState | null;
+  unoState: UnoState | null;
+  rummy51State: Rummy51State | null;
   turnDeadline: number | null;
   serverNow: number;
   roundNumber: number;
@@ -237,12 +280,14 @@ export class RoomManager {
       rematchReady: false,
     };
 
-    const gType =
-      settingsInput?.gameType === 'chess'
-        ? 'chess'
-        : settingsInput?.gameType === 'xo'
-          ? 'xo'
-          : 'dots';
+    const gType: GameType =
+      settingsInput?.gameType === 'chess' ||
+      settingsInput?.gameType === 'xo' ||
+      settingsInput?.gameType === 'snakes' ||
+      settingsInput?.gameType === 'uno' ||
+      settingsInput?.gameType === 'rummy51'
+        ? settingsInput.gameType
+        : 'dots';
     const twoPlayerOnly = gType === 'xo' || gType === 'chess';
     const settings: RoomSettings = {
       gameType: gType,
@@ -259,6 +304,9 @@ export class RoomManager {
           ? Math.min(1800, Math.floor(settingsInput.totalClockSeconds))
           : null,
       chessClock: settingsInput?.chessClock ?? null,
+      snakesExactFinish: settingsInput?.snakesExactFinish ?? true,
+      snakesTripleSixPenalty: settingsInput?.snakesTripleSixPenalty ?? true,
+      unoAllowStacking: settingsInput?.unoAllowStacking ?? true,
       seriesTargetWins:
         settingsInput?.seriesTargetWins && settingsInput.seriesTargetWins >= 2
           ? Math.min(5, Math.floor(settingsInput.seriesTargetWins))
@@ -275,6 +323,9 @@ export class RoomManager {
       gameState: null,
       xoState: null,
       chessState: null,
+      snakesState: null,
+      unoState: null,
+      rummy51State: null,
       turnDeadline: null,
       roundNumber: 0,
       seriesStats: {
@@ -480,8 +531,14 @@ export class RoomManager {
     if (!host) return { ok: false, error: 'HOST_ONLY' };
 
     if (patch.gameType !== undefined) {
-      const nextType =
-        patch.gameType === 'chess' ? 'chess' : patch.gameType === 'xo' ? 'xo' : 'dots';
+      const nextType: GameType =
+        patch.gameType === 'chess' ||
+        patch.gameType === 'xo' ||
+        patch.gameType === 'snakes' ||
+        patch.gameType === 'uno' ||
+        patch.gameType === 'rummy51'
+          ? patch.gameType
+          : 'dots';
       if ((nextType === 'xo' || nextType === 'chess') && room.players.length > 2) {
         return { ok: false, error: 'TOO_MANY_PLAYERS_FOR_GAME' };
       }
@@ -541,6 +598,15 @@ export class RoomManager {
     if (patch.chessClock !== undefined) {
       room.settings.chessClock = patch.chessClock ?? null;
     }
+    if (patch.snakesExactFinish !== undefined) {
+      room.settings.snakesExactFinish = Boolean(patch.snakesExactFinish);
+    }
+    if (patch.snakesTripleSixPenalty !== undefined) {
+      room.settings.snakesTripleSixPenalty = Boolean(patch.snakesTripleSixPenalty);
+    }
+    if (patch.unoAllowStacking !== undefined) {
+      room.settings.unoAllowStacking = Boolean(patch.unoAllowStacking);
+    }
     if (patch.seriesTargetWins !== undefined) {
       room.settings.seriesTargetWins =
         patch.seriesTargetWins && patch.seriesTargetWins >= 2
@@ -590,17 +656,33 @@ export class RoomManager {
       });
     }
 
-    if (room.settings.gameType === 'chess' && orderedPlayers.length >= 2) {
-      room.gameState = null;
-      room.xoState = null;
+    room.gameState = null;
+    room.xoState = null;
+    room.chessState = null;
+    room.snakesState = null;
+    room.unoState = null;
+    room.rummy51State = null;
+
+    if (room.settings.gameType === 'snakes' && orderedPlayers.length >= 2) {
+      room.snakesState = createSnakesState({
+        players: orderedPlayers,
+        exactFinish: room.settings.snakesExactFinish ?? true,
+        threeSixesPenalty: room.settings.snakesTripleSixPenalty ?? true,
+      });
+    } else if (room.settings.gameType === 'uno' && orderedPlayers.length >= 2) {
+      room.unoState = createUnoState({
+        players: orderedPlayers,
+        allowStacking: room.settings.unoAllowStacking ?? true,
+      });
+    } else if (room.settings.gameType === 'rummy51' && orderedPlayers.length >= 2) {
+      room.rummy51State = createRummy51State({ players: orderedPlayers });
+    } else if (room.settings.gameType === 'chess' && orderedPlayers.length >= 2) {
       room.chessState = createChessState({
         blitzSeconds: room.settings.blitzSeconds,
         clock: room.settings.chessClock ?? null,
         players: [orderedPlayers[0], orderedPlayers[1]],
       });
     } else if (room.settings.gameType === 'xo' && orderedPlayers.length >= 2) {
-      room.gameState = null;
-      room.chessState = null;
       room.xoState = createXOState({
         mode: room.settings.xoMode ?? 'classic-3',
         blitzSeconds: room.settings.blitzSeconds,
@@ -610,8 +692,6 @@ export class RoomManager {
         ],
       });
     } else {
-      room.xoState = null;
-      room.chessState = null;
       room.gameState = createGameState({
         boxRows: room.settings.boxRows,
         boxCols: room.settings.boxCols,
@@ -825,6 +905,101 @@ export class RoomManager {
     return this.beginMatch(room);
   }
 
+  private recordWinnerSeries(room: Room, players: PlayerInfo[], winnerIds: string[]): void {
+    const isDraw = winnerIds.length > 1;
+    for (const p of players) {
+      const prev = room.seriesStats[p.id] ?? { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
+      const won = !isDraw && winnerIds.includes(p.id);
+      room.seriesStats[p.id] = {
+        wins: prev.wins + (won ? 1 : 0),
+        draws: prev.draws + (isDraw ? 1 : 0),
+        totalBoxes: prev.totalBoxes + (won ? 1 : 0),
+        gamesPlayed: prev.gamesPlayed + 1,
+      };
+    }
+  }
+
+  rollSnakes(code: string, playerId: string): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room || !room.snakesState || room.status !== 'playing') {
+      return { ok: false, error: 'GAME_NOT_ACTIVE' };
+    }
+    const res = rollSnakesDice(room.snakesState, playerId);
+    if (!res.ok) return { ok: false, error: res.error };
+    room.snakesState = res.state;
+    room.lastActivity = Date.now();
+    if (res.state.status === 'finished') {
+      room.status = 'finished';
+      room.turnDeadline = null;
+      this.recordWinnerSeries(room, res.state.players, res.state.winnerIds);
+    }
+    return { ok: true, room };
+  }
+
+  applyUnoAction(
+    code: string,
+    playerId: string,
+    action: UnoPlayerAction,
+  ): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room || !room.unoState || room.status !== 'playing') {
+      return { ok: false, error: 'GAME_NOT_ACTIVE' };
+    }
+    const us = room.unoState;
+    const res =
+      action.type === 'play'
+        ? playUnoCard(us, playerId, action.cardId, action.chosenColor)
+        : action.type === 'draw'
+          ? drawUnoCard(us, playerId)
+          : action.type === 'pass'
+            ? passAfterUnoDraw(us, playerId)
+            : action.type === 'call-uno'
+              ? callUno(us, playerId)
+              : action.type === 'catch-uno'
+                ? catchUnoPlayer(us, playerId)
+                : challengeUnoWild4(us, playerId, action.doChallenge);
+    if (!res.ok) return { ok: false, error: res.error };
+    room.unoState = res.state;
+    room.lastActivity = Date.now();
+    if (res.state.status === 'finished') {
+      room.status = 'finished';
+      room.turnDeadline = null;
+      this.recordWinnerSeries(room, res.state.players, res.state.winnerIds);
+    }
+    return { ok: true, room };
+  }
+
+  applyRummy51Action(
+    code: string,
+    playerId: string,
+    action: Rummy51PlayerAction,
+  ): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room || !room.rummy51State || room.status !== 'playing') {
+      return { ok: false, error: 'GAME_NOT_ACTIVE' };
+    }
+    const rs = room.rummy51State;
+    const res =
+      action.type === 'draw'
+        ? drawRummyCard(rs, playerId, action.source)
+        : action.type === 'meld'
+          ? meldRummyGroups(rs, playerId, action.groups)
+          : action.type === 'layoff'
+            ? layOffRummyCard(rs, playerId, action.cardId, action.meldId)
+            : action.type === 'swap-joker'
+              ? swapRummyJoker(rs, playerId, action.cardId, action.meldId)
+              : discardRummyCard(rs, playerId, action.cardId);
+    if (!res.ok) return { ok: false, error: res.error };
+    room.rummy51State = res.state;
+    room.lastActivity = Date.now();
+    if (res.state.status === 'finished') {
+      room.status = 'finished';
+      room.turnDeadline = null;
+      this.recordWinnerSeries(room, res.state.players, res.state.winnerIds);
+    }
+    return { ok: true, room };
+  }
+
   private recordChessSeries(room: Room, finishedState: ChessState): void {
     const isDraw = finishedState.winnerIds.length > 1;
     for (const p of finishedState.players) {
@@ -897,7 +1072,13 @@ export class RoomManager {
       const qIdx = room.spectators.findIndex((s) => s.wantsToPlayNext && s.connected);
       if (qIdx !== -1 && room.players.length >= 2) {
         const winnerIds =
-          room.chessState?.winnerIds ?? room.xoState?.winnerIds ?? room.gameState?.winnerIds ?? [];
+          room.chessState?.winnerIds ??
+          room.xoState?.winnerIds ??
+          room.snakesState?.winnerIds ??
+          room.unoState?.winnerIds ??
+          room.rummy51State?.winnerIds ??
+          room.gameState?.winnerIds ??
+          [];
         let outIdx = room.players.findIndex((p) => !winnerIds.includes(p.id) && !p.isHost);
         if (outIdx === -1) outIdx = room.players.findIndex((p) => !winnerIds.includes(p.id));
         if (outIdx === -1) outIdx = room.players.findIndex((p) => !p.isHost);
@@ -964,6 +1145,9 @@ export class RoomManager {
     room.gameState = null;
     room.xoState = null;
     room.chessState = null;
+    room.snakesState = null;
+    room.unoState = null;
+    room.rummy51State = null;
     room.turnDeadline = null;
     for (const p of room.players) {
       p.rematchReady = false;
@@ -1138,6 +1322,9 @@ export class RoomManager {
       gameState: room.gameState,
       xoState: room.xoState,
       chessState: room.chessState,
+      snakesState: room.snakesState,
+      unoState: room.unoState,
+      rummy51State: room.rummy51State,
       turnDeadline: room.turnDeadline,
       serverNow: Date.now(),
       roundNumber: room.roundNumber,

@@ -67,7 +67,7 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     ? state.players.find((p) => p.id === tournamentWinnerId) ?? null
     : null;
 
-  const isWinBased = gameType === 'xo' || gameType === 'chess';
+  const isWinBased = gameType !== 'dots';
 
   const sortedPlayers = [...state.players].sort((a, b) => {
     if (isWinBased) {
@@ -275,7 +275,13 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                   ? t.chessTitle
                   : gameType === 'xo'
                     ? t.xoTitle
-                    : t.appTitle;
+                    : gameType === 'snakes'
+                      ? t.snakesTitle
+                      : gameType === 'uno'
+                        ? t.unoTitle
+                        : gameType === 'rummy51'
+                          ? t.rummy51Title
+                          : t.appTitle;
               const headline = isDraw ? t.drawTitle : `${t.winnerTitle} ${winner.name}`;
               await shareOrDownloadResultCard({
                 lang,

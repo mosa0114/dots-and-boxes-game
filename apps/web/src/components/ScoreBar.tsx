@@ -151,7 +151,7 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
                     style={{ backgroundColor: p.color }}
                   />
                   <span>{p.name}:</span>
-                  {gameType === 'xo' || gameType === 'chess' ? (
+                  {gameType !== 'dots' ? (
                     <span>
                       {st.wins}
                       {seriesTargetWins ? `/${seriesTargetWins}` : ` ${t.xoWinsUnit}`}
@@ -309,7 +309,13 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
                 ? t.chessYourTurn
                 : gameType === 'xo'
                   ? t.xoYourTurn
-                  : t.yourTurn}
+                  : gameType === 'snakes'
+                    ? t.snakesYourTurn
+                    : gameType === 'uno'
+                      ? t.unoYourTurn
+                      : gameType === 'rummy51'
+                        ? t.rummy51YourTurn
+                        : t.yourTurn}
             </span>
           ) : (
             <span>

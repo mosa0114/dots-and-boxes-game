@@ -1,5 +1,12 @@
 import type { ChessMoveInput, GameType, Move, XOMove } from '@dots/engine';
-import { getSocket, type PublicRoomState, type ReactionEvent, type RoomSettings } from './socket';
+import {
+  getSocket,
+  type PublicRoomState,
+  type ReactionEvent,
+  type RoomSettings,
+  type Rummy51PlayerAction,
+  type UnoPlayerAction,
+} from './socket';
 import {
   FirebaseRoomController,
   type JoinAck,
@@ -51,6 +58,9 @@ export interface RoomTransport {
   resignChess: () => void;
   offerChessDraw: () => void;
   respondChessDraw: (accept: boolean) => void;
+  rollSnakesDice: () => void;
+  unoAction: (action: UnoPlayerAction) => void;
+  rummy51Action: (action: Rummy51PlayerAction) => void;
   claimClockTimeout: () => void;
   resetSeriesAndStart: () => void;
   sendReaction: (emoji: string) => void;
@@ -94,6 +104,9 @@ export function createRoomTransport(
       resignChess: () => fb.resignChess(),
       offerChessDraw: () => fb.offerChessDraw(),
       respondChessDraw: (accept) => fb.respondChessDraw(accept),
+      rollSnakesDice: () => fb.rollSnakesDice(),
+      unoAction: (action) => fb.unoAction(action),
+      rummy51Action: (action) => fb.rummy51Action(action),
       claimClockTimeout: () => fb.claimClockTimeout(),
       resetSeriesAndStart: () => fb.resetSeriesAndStart(),
       sendReaction: (emoji) => fb.sendReaction(emoji),
@@ -155,6 +168,9 @@ export function createRoomTransport(
     resignChess: () => socket.emit('room:chess-resign'),
     offerChessDraw: () => socket.emit('room:chess-draw-offer'),
     respondChessDraw: (accept) => socket.emit('room:chess-draw-respond', { accept }),
+    rollSnakesDice: () => socket.emit('room:snakes-roll'),
+    unoAction: (action) => socket.emit('room:uno-action', action),
+    rummy51Action: (action) => socket.emit('room:rummy51-action', action),
     claimClockTimeout: () => socket.emit('room:clock-timeout'),
     resetSeriesAndStart: () => socket.emit('room:reset-series'),
     sendReaction: (emoji) => socket.emit('room:reaction', { emoji }),

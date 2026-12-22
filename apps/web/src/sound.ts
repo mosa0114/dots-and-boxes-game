@@ -144,3 +144,110 @@ export function playWinFanfare() {
     osc.stop(now + i * 0.09 + 0.55);
   });
 }
+
+/** Tactile wooden dice rattle sound */
+export function playDiceRoll() {
+  triggerHaptic('tap');
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  for (let i = 0; i < 4; i++) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220 + Math.random() * 240, now + i * 0.045);
+    gain.gain.setValueAtTime(0.001, now + i * 0.045);
+    gain.gain.exponentialRampToValueAtTime(0.11, now + i * 0.045 + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.04);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + i * 0.045);
+    osc.stop(now + i * 0.045 + 0.045);
+  }
+}
+
+/** Cheerful ascending arpeggio when climbing a ladder */
+export function playLadderClimb() {
+  triggerHaptic('combo');
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const notes = [392, 493.88, 587.33, 783.99, 987.77];
+  notes.forEach((f, i) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(f, now + i * 0.055);
+    gain.gain.setValueAtTime(0.001, now + i * 0.055);
+    gain.gain.exponentialRampToValueAtTime(0.12, now + i * 0.055 + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + i * 0.055);
+    osc.stop(now + i * 0.055 + 0.18);
+  });
+}
+
+/** Playful descending slide when bitten by a snake */
+export function playSnakeSlide() {
+  triggerHaptic('check');
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(520, now);
+  osc.frequency.exponentialRampToValueAtTime(140, now + 0.36);
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.exponentialRampToValueAtTime(0.08, now + 0.03);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.4);
+}
+
+/** Crisp card snap / flick sound for UNO and Rummy 51 */
+export function playCardFlip() {
+  triggerHaptic('tap');
+  const ctx = getCtx();
+  if (!ctx) return;
+  const duration = 0.055;
+  const bufferSize = Math.floor(ctx.sampleRate * duration);
+  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) {
+    const env = Math.pow(1 - i / bufferSize, 1.8);
+    data[i] = (Math.random() * 2 - 1) * env * 0.28;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'highpass';
+  filter.frequency.value = 1100;
+  src.connect(filter);
+  filter.connect(ctx.destination);
+  src.start();
+}
+
+/** Energetic double-chime for calling UNO! or landing a 51 meld */
+export function playUnoShout() {
+  triggerHaptic('combo');
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  [659.25, 880, 1174.66].forEach((f, i) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f, now + i * 0.065);
+    gain.gain.setValueAtTime(0.001, now + i * 0.065);
+    gain.gain.exponentialRampToValueAtTime(0.14, now + i * 0.065 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.065 + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + i * 0.065);
+    osc.stop(now + i * 0.065 + 0.27);
+  });
+}

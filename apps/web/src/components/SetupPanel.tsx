@@ -12,6 +12,9 @@ import {
   type GameType,
   type GameVariant,
   type PlayerInfo,
+  type Rummy51Config,
+  type SnakesConfig,
+  type UnoConfig,
   type XOConfig,
   type XOMode,
 } from '@dots/engine';
@@ -52,6 +55,9 @@ interface SetupPanelProps {
   onStartLocalOrAI: (config: GameConfig, seriesTargetWins: number | null) => void;
   onStartLocalOrAIXO: (config: XOConfig, seriesTargetWins: number | null) => void;
   onStartLocalOrAIChess: (config: ChessConfig, seriesTargetWins: number | null) => void;
+  onStartLocalOrAISnakes: (config: SnakesConfig, seriesTargetWins: number | null) => void;
+  onStartLocalOrAIUno: (config: UnoConfig, seriesTargetWins: number | null) => void;
+  onStartLocalOrAIRummy51: (config: Rummy51Config, seriesTargetWins: number | null) => void;
 }
 
 const BLITZ_OPTIONS: (number | null)[] = [null, 10, 15, 30];
@@ -78,12 +84,19 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   onStartLocalOrAI,
   onStartLocalOrAIXO,
   onStartLocalOrAIChess,
+  onStartLocalOrAISnakes,
+  onStartLocalOrAIUno,
+  onStartLocalOrAIRummy51,
 }) => {
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
   const isXO = activeGame === 'xo';
   const isChess = activeGame === 'chess';
   const isDots = activeGame === 'dots';
+  const isSnakes = activeGame === 'snakes';
+  const isUno = activeGame === 'uno';
+  const isRummy51 = activeGame === 'rummy51';
+  const supportsMultiplayer = isDots || isSnakes || isUno || isRummy51;
 
   const [mode, setMode] = useState<SetupMode>('online');
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -106,9 +119,13 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   const [chessClock, setChessClock] = useState<ChessClockConfig | null>(null);
   const [seriesTargetWins, setSeriesTargetWins] = useState<number | null>(null);
   const [maxPlayers, setMaxPlayers] = useState(2);
+  const [snakesExactFinish, setSnakesExactFinish] = useState(true);
+  const [snakesTripleSixPenalty, setSnakesTripleSixPenalty] = useState(true);
+  const [unoAllowStacking, setUnoAllowStacking] = useState(false);
 
   // AI settings
   const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>('medium');
+  const [aiBotCount, setAiBotCount] = useState(1);
 
   // Local Pass & Play players — empty names & symbols so every player enters their own
   const [localCount, setLocalCount] = useState(2);
@@ -155,7 +172,9 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       ? cleanInitial
       : isChess
         ? '♔'
-        : cleanInitial || 'X';
+        : isXO
+          ? cleanInitial || 'X'
+          : cleanInitial || Array.from(cleanName)[0] || '★';
     setValidationError(null);
     onUpdateGuest({
       name: cleanName,
@@ -176,11 +195,14 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         boxRows,
         boxCols,
         variant,
-        blitzSeconds: isChess ? null : blitzSeconds,
+        blitzSeconds: isDots || isXO ? blitzSeconds : null,
         totalClockSeconds: isDots ? dotsTotalClockSec : null,
         chessClock: isChess ? chessClock : null,
+        snakesExactFinish,
+        snakesTripleSixPenalty,
+        unoAllowStacking,
         seriesTargetWins,
-        maxPlayers: isDots ? maxPlayers : 2,
+        maxPlayers: supportsMultiplayer ? maxPlayers : 2,
       },
     );
   };
@@ -210,13 +232,15 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         effectiveInitial = '♚';
       } else if (targetGame === 'xo') {
         effectiveInitial = 'O';
+      } else if (targetGame === 'snakes' || targetGame === 'uno' || targetGame === 'rummy51') {
+        effectiveInitial = Array.from(cleanName)[0] || '★';
       } else {
         setValidationError(t.valInitialRequired);
         initialInputRef.current?.focus();
         return;
       }
     } else if (!cleanInitial) {
-      effectiveInitial = isChess ? '♚' : 'O';
+      effectiveInitial = isChess ? '♚' : isXO ? 'O' : Array.from(cleanName)[0] || '★';
     }
 
     setValidationError(null);
@@ -238,6 +262,46 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
     const id = validateSingleIdentity();
     if (!id) return;
     const aiColor = PEN_COLORS.find((c) => c.hex !== myColor)?.hex ?? PEN_COLORS[1].hex;
+
+    if (isSnakes || isUno || isRummy51) {
+      const botPalette = PEN_COLORS.filter((c) => c.hex !== myColor);
+      const botCount = Math.min(3, Math.max(1, aiBotCount));
+      const players: PlayerInfo[] = [
+        { id: 'human', name: id.name, initial: Array.from(id.name)[0] || '★', color: myColor },
+      ];
+      for (let i = 0; i < botCount; i++) {
+        players.push({
+          id: `ai-bot-${i + 1}`,
+          name:
+            botCount === 1
+              ? lang === 'ar'
+                ? 'الكمبيوتر'
+                : 'AI Bot'
+              : lang === 'ar'
+                ? `كمبيوتر ${i + 1}`
+                : `Bot ${i + 1}`,
+          initial: `B${i + 1}`,
+          color: botPalette[i % botPalette.length].hex,
+          isAI: true,
+          aiDifficulty,
+        });
+      }
+      if (isSnakes) {
+        onStartLocalOrAISnakes(
+          {
+            players,
+            exactFinish: snakesExactFinish,
+            threeSixesPenalty: snakesTripleSixPenalty,
+          },
+          seriesTargetWins,
+        );
+      } else if (isUno) {
+        onStartLocalOrAIUno({ players, allowStacking: unoAllowStacking }, seriesTargetWins);
+      } else {
+        onStartLocalOrAIRummy51({ players }, seriesTargetWins);
+      }
+      return;
+    }
 
     if (isChess) {
       onStartLocalOrAIChess(
@@ -366,6 +430,43 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       return;
     }
 
+    if (isSnakes || isUno || isRummy51) {
+      const active = localPlayers.slice(0, localCount);
+      for (const p of active) {
+        if (!p.name.trim()) {
+          setValidationError(t.valLocalNamesIncomplete);
+          return;
+        }
+      }
+      const colors = new Set(active.map((p) => p.color));
+      if (colors.size < active.length) {
+        setValidationError(t.valDuplicateColor);
+        return;
+      }
+      setValidationError(null);
+      const players: PlayerInfo[] = active.map((p, idx) => ({
+        id: `local-${idx + 1}`,
+        name: p.name.trim(),
+        initial: Array.from(p.name.trim())[0] || `${idx + 1}`,
+        color: p.color,
+      }));
+      if (isSnakes) {
+        onStartLocalOrAISnakes(
+          {
+            players,
+            exactFinish: snakesExactFinish,
+            threeSixesPenalty: snakesTripleSixPenalty,
+          },
+          seriesTargetWins,
+        );
+      } else if (isUno) {
+        onStartLocalOrAIUno({ players, allowStacking: unoAllowStacking }, seriesTargetWins);
+      } else {
+        onStartLocalOrAIRummy51({ players }, seriesTargetWins);
+      }
+      return;
+    }
+
     const active = localPlayers.slice(0, localCount);
     for (const p of active) {
       if (!p.name.trim() || !p.initial.trim()) {
@@ -433,7 +534,17 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         }`}
       >
         <Sparkles className="inline h-4 w-4 me-1.5 text-amber-500" />
-        {isChess ? t.chessRulesHint : isXO ? t.xoRulesHint : t.rulesHint}
+        {isChess
+          ? t.chessRulesHint
+          : isXO
+            ? t.xoRulesHint
+            : isSnakes
+              ? t.snakesRulesHint
+              : isUno
+                ? t.unoRulesHint
+                : isRummy51
+                  ? t.rummy51RulesHint
+                  : t.rulesHint}
       </p>
 
       {/* Mode Tabs */}
@@ -665,7 +776,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       {/* Local Players Customizer */}
       {mode === 'local' && (
         <section className={`rounded-xl border p-4 space-y-3 ${cardCls}`}>
-          {isDots && (
+          {supportsMultiplayer && (
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold opacity-80">{t.playerCount}</span>
               <div className="flex gap-1.5">
@@ -689,7 +800,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {localPlayers.slice(0, isDots ? localCount : 2).map((p, idx) => (
+            {localPlayers.slice(0, supportsMultiplayer ? localCount : 2).map((p, idx) => (
               <div
                 key={idx}
                 className={`rounded-lg border p-2.5 space-y-2 ${
@@ -723,7 +834,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                     >
                       {idx === 0 ? 'X' : 'O'}
                     </span>
-                  ) : (
+                  ) : isDots ? (
                     <input
                       type="text"
                       maxLength={2}
@@ -732,6 +843,13 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                       onChange={(e) => updateLocalPlayer(idx, { initial: e.target.value })}
                       className={`w-14 rounded-md border px-1 py-1 text-center text-sm font-bold font-hand-ar outline-none ${inputCls}`}
                     />
+                  ) : (
+                    <span
+                      className="flex h-8 w-10 shrink-0 items-center justify-center rounded-md text-sm font-extrabold text-white"
+                      style={{ backgroundColor: p.color }}
+                    >
+                      {p.name.trim() ? Array.from(p.name.trim())[0] : `${idx + 1}`}
+                    </span>
                   )}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -757,28 +875,52 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
 
       {/* AI Difficulty Picker */}
       {mode === 'ai' && (
-        <section className={`rounded-xl border p-4 space-y-2 ${cardCls}`}>
-          <label className="block text-xs font-bold opacity-80">{t.aiDifficulty}</label>
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                { id: 'easy', label: t.aiEasy },
-                { id: 'medium', label: t.aiMedium },
-                { id: 'hard', label: t.aiHard },
-              ] as const
-            ).map((d) => (
-              <button
-                key={d.id}
-                type="button"
-                onClick={() => setAiDifficulty(d.id)}
-                className={`rounded-lg border px-2 py-2 text-xs sm:text-sm transition ${
-                  aiDifficulty === d.id ? chipActive : chipInactive
-                }`}
-              >
-                {d.label}
-              </button>
-            ))}
-          </div>
+        <section className={`rounded-xl border p-4 space-y-3 ${cardCls}`}>
+          {!isSnakes && (
+            <div className="space-y-2">
+              <label className="block text-xs font-bold opacity-80">{t.aiDifficulty}</label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'easy', label: t.aiEasy },
+                    { id: 'medium', label: t.aiMedium },
+                    { id: 'hard', label: t.aiHard },
+                  ] as const
+                ).map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => setAiDifficulty(d.id)}
+                    className={`rounded-lg border px-2 py-2 text-xs sm:text-sm transition ${
+                      aiDifficulty === d.id ? chipActive : chipInactive
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(isSnakes || isUno || isRummy51) && (
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold opacity-80">{t.aiBotsCountLabel}</span>
+              <div className="flex gap-1.5">
+                {[1, 2, 3].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setAiBotCount(n)}
+                    className={`rounded-lg border px-3 py-1 text-xs transition ${
+                      aiBotCount === n ? chipActive : chipInactive
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -841,6 +983,39 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
               })}
             </div>
           </div>
+        ) : isSnakes ? (
+          <div className="space-y-2.5">
+            <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+              <span>{t.snakesExactFinishLabel}</span>
+              <input
+                type="checkbox"
+                checked={snakesExactFinish}
+                onChange={(e) => setSnakesExactFinish(e.target.checked)}
+                className="h-4 w-4 accent-blue-600"
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+              <span>{t.snakesTripleSixLabel}</span>
+              <input
+                type="checkbox"
+                checked={snakesTripleSixPenalty}
+                onChange={(e) => setSnakesTripleSixPenalty(e.target.checked)}
+                className="h-4 w-4 accent-blue-600"
+              />
+            </label>
+          </div>
+        ) : isUno ? (
+          <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+            <span>{t.unoStackingLabel}</span>
+            <input
+              type="checkbox"
+              checked={unoAllowStacking}
+              onChange={(e) => setUnoAllowStacking(e.target.checked)}
+              className="h-4 w-4 accent-blue-600"
+            />
+          </label>
+        ) : isRummy51 ? (
+          <p className="text-xs font-semibold opacity-80">{t.rummy51RulesHint}</p>
         ) : (
           <div>
             <label className="mb-1.5 block text-xs font-bold opacity-80">{t.gridSize}</label>
@@ -867,7 +1042,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           </div>
         )}
 
-        {!isChess && (
+        {(isDots || isXO) && (
           <div className={`grid grid-cols-1 ${isDots ? 'sm:grid-cols-2' : ''} gap-3`}>
             {isDots && (
               <div>
@@ -961,7 +1136,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           </div>
         </div>
 
-        {mode === 'online' && isDots && (
+        {mode === 'online' && supportsMultiplayer && (
           <div className="flex items-center justify-between pt-1">
             <span className="text-xs font-bold opacity-80">{t.maxPlayers}</span>
             <div className="flex gap-1.5">

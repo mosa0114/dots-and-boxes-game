@@ -113,7 +113,13 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
         ? t.chessTitle
         : room.settings.gameType === 'xo'
           ? t.xoTitle
-          : t.appTitle;
+          : room.settings.gameType === 'snakes'
+            ? t.snakesTitle
+            : room.settings.gameType === 'uno'
+              ? t.unoTitle
+              : room.settings.gameType === 'rummy51'
+                ? t.rummy51Title
+                : t.appTitle;
     const shareText =
       lang === 'ar'
         ? `تعال العب معي «${gameLabel}»! كود الغرفة: ${room.code}`
@@ -502,6 +508,39 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 })}
               </div>
             </div>
+          ) : room.settings.gameType === 'snakes' ? (
+            <div className="space-y-2 text-xs font-bold">
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>{t.snakesExactFinishLabel}</span>
+                <input
+                  type="checkbox"
+                  checked={room.settings.snakesExactFinish ?? true}
+                  onChange={(e) => onUpdateSettings({ snakesExactFinish: e.target.checked })}
+                  className="h-4 w-4 accent-blue-600"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>{t.snakesTripleSixLabel}</span>
+                <input
+                  type="checkbox"
+                  checked={room.settings.snakesTripleSixPenalty ?? true}
+                  onChange={(e) => onUpdateSettings({ snakesTripleSixPenalty: e.target.checked })}
+                  className="h-4 w-4 accent-blue-600"
+                />
+              </label>
+            </div>
+          ) : room.settings.gameType === 'uno' ? (
+            <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+              <span>{t.unoStackingLabel}</span>
+              <input
+                type="checkbox"
+                checked={room.settings.unoAllowStacking ?? false}
+                onChange={(e) => onUpdateSettings({ unoAllowStacking: e.target.checked })}
+                className="h-4 w-4 accent-blue-600"
+              />
+            </label>
+          ) : room.settings.gameType === 'rummy51' ? (
+            <p className="text-xs font-semibold opacity-80">{t.rummy51RulesHint}</p>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-bold opacity-80">{t.gridSize}</span>

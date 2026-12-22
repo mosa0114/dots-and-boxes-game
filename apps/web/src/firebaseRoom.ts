@@ -17,25 +17,44 @@ import {
   applyChessMove,
   applyMove,
   applyXOMove,
+  callUno,
+  catchUnoPlayer,
+  challengeUnoWild4,
   createChessState,
   createGameState,
+  createRummy51State,
+  createSnakesState,
+  createUnoState,
   createXOState,
+  discardRummyCard,
+  drawRummyCard,
+  drawUnoCard,
   getAvailableMoves,
   getAvailableXOMoves,
   getLegalChessMoves,
+  layOffRummyCard,
+  meldRummyGroups,
   offerChessDraw,
+  passAfterUnoDraw,
   PEN_COLORS,
+  playUnoCard,
   resignChessGame,
   respondChessDraw,
+  rollSnakesDice,
+  swapRummyJoker,
   timeoutChessGame,
   timeoutDotsGame,
   type ChessMoveInput,
   type ChessPromotion,
   type ChessState,
   type GameState,
+  type GameType,
   type GameVariant,
   type Move,
   type PlayerInfo,
+  type Rummy51State,
+  type SnakesState,
+  type UnoState,
   type XOMode,
   type XOMove,
   type XOState,
@@ -45,7 +64,9 @@ import type {
   PublicRoomState,
   ReactionEvent,
   RoomSettings,
+  Rummy51PlayerAction,
   SeriesPlayerStats,
+  UnoPlayerAction,
 } from './socket';
 
 export interface VoiceSignalPayload {
@@ -104,6 +125,9 @@ interface StoredFirebaseRoom {
   gameStateJson: string | null;
   xoStateJson?: string | null;
   chessStateJson?: string | null;
+  snakesStateJson?: string | null;
+  unoStateJson?: string | null;
+  rummy51StateJson?: string | null;
   turnDeadline: number | null;
   roundNumber: number;
   createdAt: number;
@@ -256,6 +280,33 @@ function accumulateXOSeriesStats(
   return next;
 }
 
+function normalizeRoomGameType(gt?: string): GameType {
+  if (gt === 'chess' || gt === 'xo' || gt === 'snakes' || gt === 'uno' || gt === 'rummy51') {
+    return gt;
+  }
+  return 'dots';
+}
+
+function accumulateWinnerSeriesStats(
+  existing: Record<string, SeriesPlayerStats> | null | undefined,
+  players: PlayerInfo[],
+  winnerIds: string[],
+): Record<string, SeriesPlayerStats> {
+  const next: Record<string, SeriesPlayerStats> = { ...(existing ?? {}) };
+  const isDraw = winnerIds.length > 1;
+  for (const p of players) {
+    const prev = next[p.id] ?? { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
+    const won = !isDraw && winnerIds.includes(p.id);
+    next[p.id] = {
+      wins: prev.wins + (won ? 1 : 0),
+      draws: prev.draws + (isDraw ? 1 : 0),
+      totalBoxes: prev.totalBoxes + (won ? 1 : 0),
+      gamesPlayed: prev.gamesPlayed + 1,
+    };
+  }
+  return next;
+}
+
 function accumulateChessSeriesStats(
   existing: Record<string, SeriesPlayerStats> | null | undefined,
   finishedState: ChessState,
@@ -314,6 +365,36 @@ function serializePublicRoom(raw: StoredFirebaseRoom): PublicRoomState {
     }
   }
 
+  let snakesState: SnakesState | null = null;
+  if (raw.snakesStateJson) {
+    try {
+      snakesState = JSON.parse(raw.snakesStateJson) as SnakesState;
+      for (const gp of snakesState.players) gp.connected = presence[gp.id] !== false;
+    } catch {
+      snakesState = null;
+    }
+  }
+
+  let unoState: UnoState | null = null;
+  if (raw.unoStateJson) {
+    try {
+      unoState = JSON.parse(raw.unoStateJson) as UnoState;
+      for (const gp of unoState.players) gp.connected = presence[gp.id] !== false;
+    } catch {
+      unoState = null;
+    }
+  }
+
+  let rummy51State: Rummy51State | null = null;
+  if (raw.rummy51StateJson) {
+    try {
+      rummy51State = JSON.parse(raw.rummy51StateJson) as Rummy51State;
+      for (const gp of rummy51State.players) gp.connected = presence[gp.id] !== false;
+    } catch {
+      rummy51State = null;
+    }
+  }
+
   const messages: ChatMessage[] = raw.chat
     ? Object.values(raw.chat)
         .filter((m): m is ChatMessage => Boolean(m && m.text))
@@ -359,6 +440,9 @@ function serializePublicRoom(raw: StoredFirebaseRoom): PublicRoomState {
     gameState,
     xoState,
     chessState,
+    snakesState,
+    unoState,
+    rummy51State,
     turnDeadline: raw.turnDeadline ?? null,
     serverNow: Date.now(),
     roundNumber: raw.roundNumber ?? 0,
@@ -390,6 +474,12 @@ function rotateWinnerStaysSpectator(room: StoredFirebaseRoom): {
       winnerIds = (JSON.parse(room.chessStateJson) as ChessState).winnerIds ?? [];
     } else if (room.xoStateJson) {
       winnerIds = (JSON.parse(room.xoStateJson) as XOState).winnerIds ?? [];
+    } else if (room.snakesStateJson) {
+      winnerIds = (JSON.parse(room.snakesStateJson) as SnakesState).winnerIds ?? [];
+    } else if (room.unoStateJson) {
+      winnerIds = (JSON.parse(room.unoStateJson) as UnoState).winnerIds ?? [];
+    } else if (room.rummy51StateJson) {
+      winnerIds = (JSON.parse(room.rummy51StateJson) as Rummy51State).winnerIds ?? [];
     } else if (room.gameStateJson) {
       winnerIds = (JSON.parse(room.gameStateJson) as GameState).winnerIds ?? [];
     }
@@ -475,6 +565,67 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
   }
 
   const now = Date.now();
+  const clearStates = {
+    gameStateJson: null as string | null,
+    xoStateJson: null as string | null,
+    chessStateJson: null as string | null,
+    snakesStateJson: null as string | null,
+    unoStateJson: null as string | null,
+    rummy51StateJson: null as string | null,
+  };
+
+  if (room.settings.gameType === 'snakes' && ordered.length >= 2) {
+    const ss = createSnakesState({
+      players: ordered,
+      exactFinish: room.settings.snakesExactFinish ?? true,
+      threeSixesPenalty: room.settings.snakesTripleSixPenalty ?? true,
+    });
+    return {
+      ...room,
+      ...clearStates,
+      players: resetPlayers,
+      spectators: toSpectatorsArray(room.spectators),
+      roundNumber: nextRound,
+      status: 'playing',
+      snakesStateJson: JSON.stringify(ss),
+      turnDeadline: null,
+      updatedAt: now,
+    };
+  }
+
+  if (room.settings.gameType === 'uno' && ordered.length >= 2) {
+    const us = createUnoState({
+      players: ordered,
+      allowStacking: room.settings.unoAllowStacking ?? true,
+    });
+    return {
+      ...room,
+      ...clearStates,
+      players: resetPlayers,
+      spectators: toSpectatorsArray(room.spectators),
+      roundNumber: nextRound,
+      status: 'playing',
+      unoStateJson: JSON.stringify(us),
+      turnDeadline: null,
+      updatedAt: now,
+    };
+  }
+
+  if (room.settings.gameType === 'rummy51' && ordered.length >= 2) {
+    const rs = createRummy51State({ players: ordered });
+    return {
+      ...room,
+      ...clearStates,
+      players: resetPlayers,
+      spectators: toSpectatorsArray(room.spectators),
+      roundNumber: nextRound,
+      status: 'playing',
+      rummy51StateJson: JSON.stringify(rs),
+      turnDeadline: null,
+      updatedAt: now,
+    };
+  }
+
   if (room.settings.gameType === 'chess' && ordered.length >= 2) {
     const cs = createChessState(
       {
@@ -486,12 +637,11 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
     );
     return {
       ...room,
+      ...clearStates,
       players: resetPlayers,
       spectators: toSpectatorsArray(room.spectators),
       roundNumber: nextRound,
       status: 'playing',
-      gameStateJson: null,
-      xoStateJson: null,
       chessStateJson: JSON.stringify(cs),
       turnDeadline: room.settings.blitzSeconds ? now + room.settings.blitzSeconds * 1000 : null,
       updatedAt: now,
@@ -508,13 +658,12 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
     });
     return {
       ...room,
+      ...clearStates,
       players: resetPlayers,
       spectators: toSpectatorsArray(room.spectators),
       roundNumber: nextRound,
       status: 'playing',
-      gameStateJson: null,
       xoStateJson: JSON.stringify(xs),
-      chessStateJson: null,
       turnDeadline: room.settings.blitzSeconds ? now + room.settings.blitzSeconds * 1000 : null,
       updatedAt: now,
     };
@@ -531,13 +680,12 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
 
   return {
     ...room,
+    ...clearStates,
     players: resetPlayers,
     spectators: toSpectatorsArray(room.spectators),
     roundNumber: nextRound,
     status: 'playing',
     gameStateJson: JSON.stringify(gs),
-    xoStateJson: null,
-    chessStateJson: null,
     turnDeadline: room.settings.blitzSeconds ? now + room.settings.blitzSeconds * 1000 : null,
     updatedAt: now,
   };
@@ -827,7 +975,7 @@ export class FirebaseRoomController {
     this.isHostRole = false;
   }
 
-  async peekRoomGameType(rawCode: string): Promise<'dots' | 'xo' | 'chess' | null> {
+  async peekRoomGameType(rawCode: string): Promise<GameType | null> {
     const code = normalizeRoomCode(rawCode);
     if (!code || code.length < 4) return null;
     try {
@@ -836,8 +984,7 @@ export class FirebaseRoomController {
       if (!val || val.status === 'closed' || Date.now() - (val.updatedAt || 0) > ROOM_TTL_MS) {
         return null;
       }
-      const gt = val.settings?.gameType;
-      return gt === 'chess' ? 'chess' : gt === 'xo' ? 'xo' : 'dots';
+      return normalizeRoomGameType(val.settings?.gameType);
     } catch {
       return null;
     }
@@ -864,12 +1011,7 @@ export class FirebaseRoomController {
         rematchReady: false,
       };
 
-      const gType =
-        settingsInput.gameType === 'chess'
-          ? 'chess'
-          : settingsInput.gameType === 'xo'
-            ? 'xo'
-            : 'dots';
+      const gType = normalizeRoomGameType(settingsInput.gameType);
       const twoPlayerOnly = gType === 'xo' || gType === 'chess';
       const settings: RoomSettings = {
         gameType: gType,
@@ -893,6 +1035,9 @@ export class FirebaseRoomController {
               incrementSec: Math.max(0, Math.floor(settingsInput.chessClock.incrementSec)),
             }
           : null,
+        snakesExactFinish: settingsInput.snakesExactFinish ?? true,
+        snakesTripleSixPenalty: settingsInput.snakesTripleSixPenalty ?? true,
+        unoAllowStacking: settingsInput.unoAllowStacking ?? true,
         seriesTargetWins:
           settingsInput.seriesTargetWins && settingsInput.seriesTargetWins >= 2
             ? Math.min(5, Math.floor(settingsInput.seriesTargetWins))
@@ -911,6 +1056,9 @@ export class FirebaseRoomController {
         gameStateJson: null,
         xoStateJson: null,
         chessStateJson: null,
+        snakesStateJson: null,
+        unoStateJson: null,
+        rummy51StateJson: null,
         turnDeadline: null,
         roundNumber: 0,
         createdAt: now,
@@ -1253,9 +1401,7 @@ export class FirebaseRoomController {
       let nextRoundNumber = current.roundNumber;
 
       if (patch.gameType !== undefined) {
-        const nextType =
-          patch.gameType === 'chess' ? 'chess' : patch.gameType === 'xo' ? 'xo' : 'dots';
-        // Never silently strand a 3rd/4th player if switching to a 2-player game
+        const nextType = normalizeRoomGameType(patch.gameType);
         if ((nextType === 'xo' || nextType === 'chess') && playersArr.length > 2) {
           return current;
         }
@@ -1270,7 +1416,6 @@ export class FirebaseRoomController {
             s.maxPlayers = 2;
             nextPlayers = playersArr.map((p, idx) => ({ ...p, initial: idx === 0 ? 'X' : 'O' }));
           } else {
-            // Switching back to Dots: give each player their first name character if they had chess/XO default icons
             const used: string[] = [];
             nextPlayers = playersArr.map((p) => {
               const rawInit =
@@ -1283,6 +1428,15 @@ export class FirebaseRoomController {
             });
           }
         }
+      }
+      if (patch.snakesExactFinish !== undefined) {
+        s.snakesExactFinish = Boolean(patch.snakesExactFinish);
+      }
+      if (patch.snakesTripleSixPenalty !== undefined) {
+        s.snakesTripleSixPenalty = Boolean(patch.snakesTripleSixPenalty);
+      }
+      if (patch.unoAllowStacking !== undefined) {
+        s.unoAllowStacking = Boolean(patch.unoAllowStacking);
       }
       if (patch.xoMode !== undefined) {
         s.xoMode = patch.xoMode;
@@ -1535,6 +1689,107 @@ export class FirebaseRoomController {
     }).catch(() => {});
   }
 
+  rollSnakesDice() {
+    if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
+    const code = this.activeCode;
+    const pid = this.myPlayerId;
+    const tok = this.myToken;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current || current.status !== 'playing' || !current.snakesStateJson) return current;
+      const playersArr = toPlayersArray(current.players);
+      if (!playersArr.some((p) => p.id === pid && p.token === tok)) return current;
+      const ss = JSON.parse(current.snakesStateJson) as SnakesState;
+      const res = rollSnakesDice(ss, pid);
+      if (!res.ok) return current;
+      const finished = res.state.status === 'finished';
+      return {
+        ...current,
+        snakesStateJson: JSON.stringify(res.state),
+        status: finished ? 'finished' : 'playing',
+        seriesStats: finished
+          ? accumulateWinnerSeriesStats(current.seriesStats, res.state.players, res.state.winnerIds)
+          : (current.seriesStats ?? null),
+        turnDeadline: null,
+        updatedAt: Date.now(),
+      };
+    }).catch(() => {});
+  }
+
+  unoAction(action: UnoPlayerAction) {
+    if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
+    const code = this.activeCode;
+    const pid = this.myPlayerId;
+    const tok = this.myToken;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current || current.status !== 'playing' || !current.unoStateJson) return current;
+      const playersArr = toPlayersArray(current.players);
+      if (!playersArr.some((p) => p.id === pid && p.token === tok)) return current;
+      const us = JSON.parse(current.unoStateJson) as UnoState;
+      const res =
+        action.type === 'play'
+          ? playUnoCard(us, pid, action.cardId, action.chosenColor)
+          : action.type === 'draw'
+            ? drawUnoCard(us, pid)
+            : action.type === 'pass'
+              ? passAfterUnoDraw(us, pid)
+              : action.type === 'call-uno'
+                ? callUno(us, pid)
+                : action.type === 'catch-uno'
+                  ? catchUnoPlayer(us, pid)
+                  : challengeUnoWild4(us, pid, action.doChallenge);
+      if (!res.ok) return current;
+      const finished = res.state.status === 'finished';
+      return {
+        ...current,
+        unoStateJson: JSON.stringify(res.state),
+        status: finished ? 'finished' : 'playing',
+        seriesStats: finished
+          ? accumulateWinnerSeriesStats(current.seriesStats, res.state.players, res.state.winnerIds)
+          : (current.seriesStats ?? null),
+        turnDeadline: null,
+        updatedAt: Date.now(),
+      };
+    }).catch(() => {});
+  }
+
+  rummy51Action(action: Rummy51PlayerAction) {
+    if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
+    const code = this.activeCode;
+    const pid = this.myPlayerId;
+    const tok = this.myToken;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current || current.status !== 'playing' || !current.rummy51StateJson) return current;
+      const playersArr = toPlayersArray(current.players);
+      if (!playersArr.some((p) => p.id === pid && p.token === tok)) return current;
+      const rs = JSON.parse(current.rummy51StateJson) as Rummy51State;
+      const res =
+        action.type === 'draw'
+          ? drawRummyCard(rs, pid, action.source)
+          : action.type === 'meld'
+            ? meldRummyGroups(rs, pid, action.groups)
+            : action.type === 'layoff'
+              ? layOffRummyCard(rs, pid, action.cardId, action.meldId)
+              : action.type === 'swap-joker'
+                ? swapRummyJoker(rs, pid, action.cardId, action.meldId)
+                : discardRummyCard(rs, pid, action.cardId);
+      if (!res.ok) return current;
+      const finished = res.state.status === 'finished';
+      return {
+        ...current,
+        rummy51StateJson: JSON.stringify(res.state),
+        status: finished ? 'finished' : 'playing',
+        seriesStats: finished
+          ? accumulateWinnerSeriesStats(current.seriesStats, res.state.players, res.state.winnerIds)
+          : (current.seriesStats ?? null),
+        turnDeadline: null,
+        updatedAt: Date.now(),
+      };
+    }).catch(() => {});
+  }
+
   claimClockTimeout() {
     if (!this.activeCode || !this.myPlayerId) return;
     const code = this.activeCode;
@@ -1699,6 +1954,9 @@ export class FirebaseRoomController {
         gameStateJson: null,
         xoStateJson: null,
         chessStateJson: null,
+        snakesStateJson: null,
+        unoStateJson: null,
+        rummy51StateJson: null,
         turnDeadline: null,
         players: playersArr.map((p) => ({ ...p, rematchReady: false })),
         updatedAt: Date.now(),
@@ -1762,6 +2020,9 @@ export class FirebaseRoomController {
           gameStateJson: backToLobby ? null : (current.gameStateJson ?? null),
           xoStateJson: backToLobby ? null : (current.xoStateJson ?? null),
           chessStateJson: backToLobby ? null : (current.chessStateJson ?? null),
+          snakesStateJson: backToLobby ? null : (current.snakesStateJson ?? null),
+          unoStateJson: backToLobby ? null : (current.unoStateJson ?? null),
+          rummy51StateJson: backToLobby ? null : (current.rummy51StateJson ?? null),
           turnDeadline: backToLobby ? null : (current.turnDeadline ?? null),
           lastToast: { id: `left_${now}_${randomHex(3)}`, type: 'player-left', ts: now },
           updatedAt: now,

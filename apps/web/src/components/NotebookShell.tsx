@@ -12,6 +12,9 @@ import {
   ChevronDown,
   Check,
   Award,
+  Dices,
+  Layers,
+  Spade,
 } from 'lucide-react';
 import type { GameType } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
@@ -92,7 +95,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
     ? 'border-amber-300 bg-amber-300/20 text-amber-200'
     : 'border-blue-600 bg-blue-50 text-blue-700';
 
-  const gamesCatalog = [
+  const boardGamesCatalog = [
     {
       id: 'dots' as const,
       label: t.gameTabDots,
@@ -114,8 +117,33 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
       icon: Crown,
       disabled: disableGameSwitch || disableTwoPlayerGames,
     },
+    {
+      id: 'snakes' as const,
+      label: t.gameTabSnakes,
+      desc: t.gameCardSnakesDesc,
+      icon: Dices,
+      disabled: disableGameSwitch,
+    },
   ];
 
+  const cardGamesCatalog = [
+    {
+      id: 'uno' as const,
+      label: t.gameTabUno,
+      desc: t.gameCardUnoDesc,
+      icon: Layers,
+      disabled: disableGameSwitch,
+    },
+    {
+      id: 'rummy51' as const,
+      label: t.gameTabRummy51,
+      desc: t.gameCardRummy51Desc,
+      icon: Spade,
+      disabled: disableGameSwitch,
+    },
+  ];
+
+  const gamesCatalog = [...boardGamesCatalog, ...cardGamesCatalog];
   const activeEntry = gamesCatalog.find((g) => g.id === activeGame) ?? gamesCatalog[0];
   const ActiveIcon = activeEntry.icon;
 
@@ -157,7 +185,13 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                     ? t.chessTitle
                     : activeGame === 'xo'
                       ? t.xoTitle
-                      : t.appTitle}
+                      : activeGame === 'snakes'
+                        ? t.snakesTitle
+                        : activeGame === 'uno'
+                          ? t.unoTitle
+                          : activeGame === 'rummy51'
+                            ? t.rummy51Title
+                            : t.appTitle}
                 </h1>
                 <p
                   className={`text-xs sm:text-sm ${
@@ -168,7 +202,13 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                     ? t.chessSubtitle
                     : activeGame === 'xo'
                       ? t.xoSubtitle
-                      : t.appSubtitle}
+                      : activeGame === 'snakes'
+                        ? t.snakesSubtitle
+                        : activeGame === 'uno'
+                          ? t.unoSubtitle
+                          : activeGame === 'rummy51'
+                            ? t.rummy51Subtitle
+                            : t.appSubtitle}
                 </p>
               </div>
 
@@ -195,67 +235,74 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                 {libraryOpen && (
                   <div
                     data-testid="game-library-menu"
-                    className={`absolute end-0 top-full z-40 mt-2 w-72 sm:w-80 rounded-2xl border p-2 shadow-2xl space-y-1 ${
+                    className={`absolute end-0 top-full z-40 mt-2 w-72 sm:w-80 max-h-[72dvh] overflow-y-auto rounded-2xl border p-2 shadow-2xl space-y-1 ${
                       isChalk
                         ? 'border-amber-200/30 bg-[#182b24] text-white'
                         : 'border-slate-300 bg-white text-slate-900'
                     }`}
                   >
-                    <div className="px-2.5 py-1 text-[11px] font-extrabold opacity-65">
-                      {t.gameLibraryLabel}
-                    </div>
-                    {gamesCatalog.map((g) => {
-                      const Icon = g.icon;
-                      const isActive = activeGame === g.id;
-                      return (
-                        <button
-                          key={g.id}
-                          type="button"
-                          data-testid={`switch-game-${g.id}`}
-                          disabled={g.disabled}
-                          onClick={() => {
-                            onChangeGame(g.id);
-                            setLibraryOpen(false);
-                          }}
-                          className={`flex w-full items-start gap-2.5 rounded-xl border px-3 py-2.5 text-start transition disabled:opacity-45 ${
-                            isActive
-                              ? isChalk
-                                ? 'border-amber-300 bg-amber-300/15'
-                                : 'border-blue-500 bg-blue-50'
-                              : isChalk
-                                ? 'border-transparent hover:bg-white/10'
-                                : 'border-transparent hover:bg-slate-50'
-                          }`}
-                        >
-                          <span
-                            className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-                              isActive
-                                ? isChalk
-                                  ? 'bg-amber-300 text-slate-950'
-                                  : 'bg-blue-600 text-white'
-                                : isChalk
-                                  ? 'bg-white/10 text-amber-200'
-                                  : 'bg-slate-100 text-slate-700'
-                            }`}
-                          >
-                            <Icon className="h-4 w-4" />
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-1 text-xs sm:text-sm font-extrabold">
-                              <span>{g.label}</span>
-                              {isActive && (
-                                <Check
-                                  className={`h-4 w-4 ${
-                                    isChalk ? 'text-amber-300' : 'text-blue-600'
-                                  }`}
-                                />
-                              )}
-                            </div>
-                            <p className="mt-0.5 text-[11px] leading-snug opacity-75">{g.desc}</p>
-                          </div>
-                        </button>
-                      );
-                    })}
+                    {[
+                      { heading: t.gameCategoryBoard, items: boardGamesCatalog },
+                      { heading: t.gameCategoryCards, items: cardGamesCatalog },
+                    ].map((section) => (
+                      <div key={section.heading} className="space-y-1 pb-1">
+                        <div className="px-2.5 py-1 text-[11px] font-extrabold opacity-65">
+                          {section.heading}
+                        </div>
+                        {section.items.map((g) => {
+                          const Icon = g.icon;
+                          const isActive = activeGame === g.id;
+                          return (
+                            <button
+                              key={g.id}
+                              type="button"
+                              data-testid={`switch-game-${g.id}`}
+                              disabled={g.disabled}
+                              onClick={() => {
+                                onChangeGame(g.id);
+                                setLibraryOpen(false);
+                              }}
+                              className={`flex w-full items-start gap-2.5 rounded-xl border px-3 py-2 text-start transition disabled:opacity-45 ${
+                                isActive
+                                  ? isChalk
+                                    ? 'border-amber-300 bg-amber-300/15'
+                                    : 'border-blue-500 bg-blue-50'
+                                  : isChalk
+                                    ? 'border-transparent hover:bg-white/10'
+                                    : 'border-transparent hover:bg-slate-50'
+                              }`}
+                            >
+                              <span
+                                className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                                  isActive
+                                    ? isChalk
+                                      ? 'bg-amber-300 text-slate-950'
+                                      : 'bg-blue-600 text-white'
+                                    : isChalk
+                                      ? 'bg-white/10 text-amber-200'
+                                      : 'bg-slate-100 text-slate-700'
+                                }`}
+                              >
+                                <Icon className="h-4 w-4" />
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-1 text-xs sm:text-sm font-extrabold">
+                                  <span>{g.label}</span>
+                                  {isActive && (
+                                    <Check
+                                      className={`h-4 w-4 ${
+                                        isChalk ? 'text-amber-300' : 'text-blue-600'
+                                      }`}
+                                    />
+                                  )}
+                                </div>
+                                <p className="mt-0.5 text-[11px] leading-snug opacity-75">{g.desc}</p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>

@@ -5,9 +5,28 @@ import type {
   GameState,
   GameType,
   GameVariant,
+  Rummy51State,
+  SnakesState,
+  UnoColor,
+  UnoState,
   XOMode,
   XOState,
 } from '@dots/engine';
+
+export type UnoPlayerAction =
+  | { type: 'play'; cardId: string; chosenColor?: UnoColor }
+  | { type: 'draw' }
+  | { type: 'pass' }
+  | { type: 'call-uno' }
+  | { type: 'catch-uno' }
+  | { type: 'challenge'; doChallenge: boolean };
+
+export type Rummy51PlayerAction =
+  | { type: 'draw'; source: 'stock' | 'discard' }
+  | { type: 'meld'; groups: string[][] }
+  | { type: 'layoff'; cardId: string; meldId: string }
+  | { type: 'swap-joker'; cardId: string; meldId: string }
+  | { type: 'discard'; cardId: string };
 
 export interface PublicRoomPlayer {
   id: string;
@@ -36,6 +55,9 @@ export interface RoomSettings {
   blitzSeconds: number | null;
   totalClockSeconds?: number | null;
   chessClock?: ChessClockConfig | null;
+  snakesExactFinish?: boolean;
+  snakesTripleSixPenalty?: boolean;
+  unoAllowStacking?: boolean;
   seriesTargetWins?: number | null;
   maxPlayers: number;
 }
@@ -66,6 +88,9 @@ export interface PublicRoomState {
   gameState: GameState | null;
   xoState: XOState | null;
   chessState: ChessState | null;
+  snakesState: SnakesState | null;
+  unoState: UnoState | null;
+  rummy51State: Rummy51State | null;
   turnDeadline: number | null;
   serverNow: number;
   roundNumber: number;

@@ -7,6 +7,9 @@ export type BadgeId =
   | 'combo_4'
   | 'chess_quick_mate'
   | 'ultimate_xo_win'
+  | 'snakes_winner'
+  | 'uno_king'
+  | 'rummy51_hand'
   | 'all_rounder'
   | 'veteran_10';
 
@@ -69,12 +72,36 @@ export const BADGE_CATALOG: BadgeDef[] = [
     descEn: 'Win an Ultimate X-O 9×9 match',
   },
   {
+    id: 'snakes_winner',
+    icon: '🐍',
+    titleAr: 'قاهر الثعابين',
+    titleEn: 'Ladder Legend',
+    descAr: 'صل إلى مربع 100 وفز في السلم والثعبان',
+    descEn: 'Reach square 100 in Snakes & Ladders',
+  },
+  {
+    id: 'uno_king',
+    icon: '🃏',
+    titleAr: 'ملك الأونو',
+    titleEn: 'UNO Champion',
+    descAr: 'فز بجولة في لعبة ورق أونو',
+    descEn: 'Win a round of UNO',
+  },
+  {
+    id: 'rummy51_hand',
+    icon: '👑',
+    titleAr: 'أستاذ 51',
+    titleEn: 'Rummy 51 Master',
+    descAr: 'فز بجولة في لعبة ورق 51',
+    descEn: 'Win a round of Rummy 51',
+  },
+  {
     id: 'all_rounder',
     icon: '🎯',
     titleAr: 'اللاعب الشامل',
     titleEn: 'All-Rounder',
-    descAr: 'العب جميع الألعاب الثلاث (المربعات، X-O، الشطرنج)',
-    descEn: 'Play all 3 games (Dots, X-O, Chess)',
+    descAr: 'جرّب 3 ألعاب مختلفة على الأقل',
+    descEn: 'Play at least 3 different games',
   },
   {
     id: 'veteran_10',
@@ -131,6 +158,9 @@ function emptyPerGame(): Record<GameType, PerGameStats> {
     dots: { played: 0, wins: 0, draws: 0 },
     xo: { played: 0, wins: 0, draws: 0 },
     chess: { played: 0, wins: 0, draws: 0 },
+    snakes: { played: 0, wins: 0, draws: 0 },
+    uno: { played: 0, wins: 0, draws: 0 },
+    rummy51: { played: 0, wins: 0, draws: 0 },
   };
 }
 
@@ -180,6 +210,21 @@ export function loadGuestProfile(): GuestProfile {
         played: Number(rawPerGame?.chess?.played) || 0,
         wins: Number(rawPerGame?.chess?.wins) || 0,
         draws: Number(rawPerGame?.chess?.draws) || 0,
+      },
+      snakes: {
+        played: Number(rawPerGame?.snakes?.played) || 0,
+        wins: Number(rawPerGame?.snakes?.wins) || 0,
+        draws: Number(rawPerGame?.snakes?.draws) || 0,
+      },
+      uno: {
+        played: Number(rawPerGame?.uno?.played) || 0,
+        wins: Number(rawPerGame?.uno?.wins) || 0,
+        draws: Number(rawPerGame?.uno?.draws) || 0,
+      },
+      rummy51: {
+        played: Number(rawPerGame?.rummy51?.played) || 0,
+        wins: Number(rawPerGame?.rummy51?.wins) || 0,
+        draws: Number(rawPerGame?.rummy51?.draws) || 0,
       },
     };
     const profile: GuestProfile = {
@@ -273,11 +318,11 @@ export function recordGuestMatchResult(opts: {
   if (nextMaxCombo >= 4) badgeSet.add('combo_4');
   if (opts.chessQuickMate && opts.won) badgeSet.add('chess_quick_mate');
   if (opts.ultimateXOWin && opts.won) badgeSet.add('ultimate_xo_win');
-  if (
-    nextPerGame.dots.played >= 1 &&
-    nextPerGame.xo.played >= 1 &&
-    nextPerGame.chess.played >= 1
-  ) {
+  if (gt === 'snakes' && opts.won) badgeSet.add('snakes_winner');
+  if (gt === 'uno' && opts.won) badgeSet.add('uno_king');
+  if (gt === 'rummy51' && opts.won) badgeSet.add('rummy51_hand');
+  const playedKinds = Object.values(nextPerGame).filter((g) => g.played >= 1).length;
+  if (playedKinds >= 3) {
     badgeSet.add('all_rounder');
   }
   if (nextGamesPlayed >= 10) badgeSet.add('veteran_10');

@@ -7,7 +7,13 @@ import express from 'express';
 import cors from 'cors';
 import { Server } from 'socket.io';
 import type { ChessMoveInput, Move, XOMove } from '@dots/engine';
-import { RoomManager, type PlayerJoinInput, type RoomSettings } from './roomManager.js';
+import {
+  RoomManager,
+  type PlayerJoinInput,
+  type RoomSettings,
+  type Rummy51PlayerAction,
+  type UnoPlayerAction,
+} from './roomManager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -304,6 +310,36 @@ io.on('connection', (socket) => {
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding) return;
     const res = roomManager.respondChessDraw(binding.code, binding.playerId, Boolean(payload?.accept));
+    if (res.ok) {
+      if (res.room.status === 'finished') clearBlitzTimer(binding.code);
+      broadcastRoom(binding.code);
+    }
+  });
+
+  socket.on('room:snakes-roll', () => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding) return;
+    const res = roomManager.rollSnakes(binding.code, binding.playerId);
+    if (res.ok) {
+      if (res.room.status === 'finished') clearBlitzTimer(binding.code);
+      broadcastRoom(binding.code);
+    }
+  });
+
+  socket.on('room:uno-action', (action: UnoPlayerAction) => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding || !action) return;
+    const res = roomManager.applyUnoAction(binding.code, binding.playerId, action);
+    if (res.ok) {
+      if (res.room.status === 'finished') clearBlitzTimer(binding.code);
+      broadcastRoom(binding.code);
+    }
+  });
+
+  socket.on('room:rummy51-action', (action: Rummy51PlayerAction) => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding || !action) return;
+    const res = roomManager.applyRummy51Action(binding.code, binding.playerId, action);
     if (res.ok) {
       if (res.room.status === 'finished') clearBlitzTimer(binding.code);
       broadcastRoom(binding.code);

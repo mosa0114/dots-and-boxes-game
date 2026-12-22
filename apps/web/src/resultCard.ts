@@ -159,7 +159,7 @@ export async function generateResultCardBlob(data: ResultCardData): Promise<Blob
   }
 
   // 4. Scoreboard Cards
-  const isWinBased = data.gameType === 'xo' || data.gameType === 'chess';
+  const isWinBased = data.gameType !== 'dots';
   const sorted = [...data.players].sort((a, b) => {
     if (isWinBased) {
       const aw = data.winnerIds.includes(a.id) ? 1 : 0;
