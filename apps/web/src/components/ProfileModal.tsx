@@ -1,5 +1,6 @@
 import React from 'react';
 import { X, Flame, Trophy, Award, LayoutGrid, Hash, Crown, Dices, Layers, Spade } from 'lucide-react';
+import { getRankTier, INITIAL_ELO } from '@dots/engine';
 import { BADGE_CATALOG, type GuestProfile } from '../guestProfile';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 
@@ -121,8 +122,17 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ profile, theme, lang
                 <Icon className="h-4 w-4 opacity-80" />
                 {label}
               </span>
-              <span className="tabular-nums opacity-85">
-                {st.wins} {t.guestStatsWins} / {st.played} {t.guestStatsGames}
+              <span className="inline-flex items-center gap-2 tabular-nums">
+                <span
+                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-black ${
+                    isChalk ? 'bg-amber-300/20 text-amber-200' : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {getRankTier(st.elo || INITIAL_ELO).icon} {st.elo || INITIAL_ELO}
+                </span>
+                <span className="opacity-85">
+                  {st.wins} {t.guestStatsWins} / {st.played} {t.guestStatsGames}
+                </span>
               </span>
             </div>
           ))}

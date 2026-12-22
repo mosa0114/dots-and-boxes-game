@@ -51,10 +51,13 @@
 ```text
 dots-and-boxes/
 ├── packages/
-│   └── engine/          # محرك قواعد اللعبة النقي + خوارزميات الذكاء الاصطناعي + اختبارات Vitest
+│   └── engine/          # محرك القواعد النقي لـ 6 ألعاب + الذكاء الاصطناعي + تصنيف ELO + عزل الأوراق Anti-Cheat + اختبارات Vitest (44 اختبار)
 ├── apps/
-│   ├── web/             # واجهة React + Vite + Tailwind + Rough.js + Cloud WSS + PWA
-│   └── server/          # خادم Node.js + Express + Socket.IO اختياري للتشغيل المحلي أو الذاتي
+│   ├── web/             # واجهة React 19 + صالة Game Hub + تصميم مخصص لكل لعبة + Code-Splitting + Capacitor 7 (Android/iOS) + PWA
+│   ├── server/          # خادم Node.js + Socket.IO مُعتمد مع State Projection لكل لاعب + CSPRNG + Rate Limiting + ترويسات OWASP/CSP
+│   └── worker/          # خادم Cloudflare Workers + Durable Objects (SQLite + WebSockets + State Projection) جاهز للنشر الفوري
+├── supabase/
+│   └── migrations/      # مخطط PostgreSQL الإنتاجي + Row-Level Security (RLS) + دالة حفظ النتائج الذرية وتصنيف ELO
 └── .github/workflows/
     └── deploy-pages.yml # بناء واختبار ونشر تلقائي على GitHub Pages
 ```

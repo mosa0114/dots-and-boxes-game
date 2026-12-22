@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "notebook-arcade-authoritative",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-12-01",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "GAME_ROOMS",
+        "class_name": "GameRoomObject"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["GameRoomObject"]
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

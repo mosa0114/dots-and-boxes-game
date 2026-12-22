@@ -1,4 +1,4 @@
-import { PEN_COLORS, type GameType } from '@dots/engine';
+import { calculateEloUpdate, INITIAL_ELO, PEN_COLORS, type GameType } from '@dots/engine';
 
 export type BadgeId =
   | 'first_win'
@@ -117,6 +117,7 @@ export interface PerGameStats {
   played: number;
   wins: number;
   draws: number;
+  elo: number;
 }
 
 export interface GuestStats {
@@ -155,12 +156,12 @@ function generateGuestId(): string {
 
 function emptyPerGame(): Record<GameType, PerGameStats> {
   return {
-    dots: { played: 0, wins: 0, draws: 0 },
-    xo: { played: 0, wins: 0, draws: 0 },
-    chess: { played: 0, wins: 0, draws: 0 },
-    snakes: { played: 0, wins: 0, draws: 0 },
-    uno: { played: 0, wins: 0, draws: 0 },
-    rummy51: { played: 0, wins: 0, draws: 0 },
+    dots: { played: 0, wins: 0, draws: 0, elo: INITIAL_ELO },
+    xo: { played: 0, wins: 0, draws: 0, elo: INITIAL_ELO },
+    chess: { played: 0, wins: 0, draws: 0, elo: INITIAL_ELO },
+    snakes: { played: 0, wins: 0, draws: 0, elo: INITIAL_ELO },
+    uno: { played: 0, wins: 0, draws: 0, elo: INITIAL_ELO },
+    rummy51: { played: 0, wins: 0, draws: 0, elo: INITIAL_ELO },
   };
 }
 
@@ -200,31 +201,37 @@ export function loadGuestProfile(): GuestProfile {
         played: Number(rawPerGame?.dots?.played) || 0,
         wins: Number(rawPerGame?.dots?.wins) || 0,
         draws: Number(rawPerGame?.dots?.draws) || 0,
+        elo: Number(rawPerGame?.dots?.elo) || INITIAL_ELO,
       },
       xo: {
         played: Number(rawPerGame?.xo?.played) || 0,
         wins: Number(rawPerGame?.xo?.wins) || 0,
         draws: Number(rawPerGame?.xo?.draws) || 0,
+        elo: Number(rawPerGame?.xo?.elo) || INITIAL_ELO,
       },
       chess: {
         played: Number(rawPerGame?.chess?.played) || 0,
         wins: Number(rawPerGame?.chess?.wins) || 0,
         draws: Number(rawPerGame?.chess?.draws) || 0,
+        elo: Number(rawPerGame?.chess?.elo) || INITIAL_ELO,
       },
       snakes: {
         played: Number(rawPerGame?.snakes?.played) || 0,
         wins: Number(rawPerGame?.snakes?.wins) || 0,
         draws: Number(rawPerGame?.snakes?.draws) || 0,
+        elo: Number(rawPerGame?.snakes?.elo) || INITIAL_ELO,
       },
       uno: {
         played: Number(rawPerGame?.uno?.played) || 0,
         wins: Number(rawPerGame?.uno?.wins) || 0,
         draws: Number(rawPerGame?.uno?.draws) || 0,
+        elo: Number(rawPerGame?.uno?.elo) || INITIAL_ELO,
       },
       rummy51: {
         played: Number(rawPerGame?.rummy51?.played) || 0,
         wins: Number(rawPerGame?.rummy51?.wins) || 0,
         draws: Number(rawPerGame?.rummy51?.draws) || 0,
+        elo: Number(rawPerGame?.rummy51?.elo) || INITIAL_ELO,
       },
     };
     const profile: GuestProfile = {
@@ -301,13 +308,16 @@ export function recordGuestMatchResult(opts: {
   const nextGamesPlayed = current.stats.gamesPlayed + 1;
   const nextWins = current.stats.wins + (opts.won ? 1 : 0);
 
-  const prevGame = current.stats.perGame[gt] ?? { played: 0, wins: 0, draws: 0 };
+  const prevGame = current.stats.perGame[gt] ?? { played: 0, wins: 0, draws: 0, elo: INITIAL_ELO };
+  const outcome: 1 | 0.5 | 0 = opts.won ? 1 : opts.draw ? 0.5 : 0;
+  const { newElo } = calculateEloUpdate(prevGame.elo || INITIAL_ELO, INITIAL_ELO, outcome, prevGame.played);
   const nextPerGame: Record<GameType, PerGameStats> = {
     ...current.stats.perGame,
     [gt]: {
       played: prevGame.played + 1,
       wins: prevGame.wins + (opts.won ? 1 : 0),
       draws: prevGame.draws + (opts.draw ? 1 : 0),
+      elo: newElo,
     },
   };
 

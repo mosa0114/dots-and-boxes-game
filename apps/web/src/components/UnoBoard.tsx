@@ -351,13 +351,13 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
         </button>
       )}
 
-      {/* Center Table Arena */}
+      {/* Center Table Arena — Bespoke Ambient-Lit Arcade Tabletop */}
       <div
-        className={`rounded-3xl p-4 sm:p-6 border-2 flex flex-col items-center gap-4 shadow-inner relative ${
-          isChalk
-            ? 'bg-slate-900/90 border-slate-700'
-            : 'bg-emerald-50/75 border-emerald-200/90'
-        }`}
+        className="arena-uno-felt rounded-3xl p-4 sm:p-6 border-2 flex flex-col items-center gap-4 relative overflow-hidden transition-colors duration-300"
+        style={{
+          borderColor: activeColorMeta.dot,
+          boxShadow: `inset 0 0 55px ${activeColorMeta.dot}44, 0 14px 30px rgba(15, 23, 42, 0.25)`,
+        }}
       >
         {/* Top Meta Pills: Active Color + Direction + Pending Draw */}
         <div className="flex flex-wrap items-center justify-center gap-2">
@@ -429,9 +429,13 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
             </span>
           </button>
 
-          {/* Discard Pile */}
+          {/* Discard Pile with card-land animation */}
           <div className="flex flex-col items-center gap-1">
-            {topDiscard && <UnoCardVisual card={topDiscard} size="lg" />}
+            {topDiscard && (
+              <div key={topDiscard.id} className="animate-card-land">
+                <UnoCardVisual card={topDiscard} size="lg" />
+              </div>
+            )}
           </div>
         </div>
 
@@ -507,39 +511,43 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
           </div>
         )}
 
-        {/* Wild Color Picker */}
+        {/* Wild Circular 4-Slice Color Wheel Picker */}
         {pendingWildCard && (
           <div
             data-testid="uno-color-picker"
-            className={`rounded-2xl p-3 border-2 shadow-xl flex flex-col items-center gap-2 ${
-              isChalk
-                ? 'bg-slate-800 border-amber-400 text-white'
-                : 'bg-white border-amber-500 text-slate-800'
-            }`}
+            className="rounded-2xl p-4 border-2 border-amber-400 bg-slate-900/95 text-white shadow-2xl flex flex-col items-center gap-3"
           >
-            <div className="text-xs font-extrabold">
-              {lang === 'ar' ? 'اختر اللون الجديد:' : 'Choose Wild Color:'}
+            <div className="text-xs font-extrabold text-amber-200">
+              {lang === 'ar' ? '🎨 اختر اللون الجديد:' : '🎨 Choose Wild Color:'}
             </div>
-            <div className="flex items-center gap-2">
-              {(['red', 'blue', 'green', 'yellow'] as UnoColor[]).map((col) => (
+            <div className="grid grid-cols-2 gap-2">
+              {(['red', 'blue', 'green', 'yellow'] as UnoColor[]).map((col, idx) => (
                 <button
                   key={col}
                   type="button"
                   data-testid={`uno-pick-${col}`}
                   onClick={() => handleWildColorSelect(col)}
-                  className={`px-3.5 py-2 rounded-xl bg-gradient-to-br ${COLOR_STYLES[col].bg} text-white text-xs font-black shadow hover:scale-105 transition-transform cursor-pointer`}
+                  className={`w-24 py-2.5 bg-gradient-to-br ${COLOR_STYLES[col].bg} text-white text-xs font-black shadow-md hover:scale-105 transition-transform cursor-pointer ${
+                    idx === 0
+                      ? 'rounded-tl-2xl rounded-br-md'
+                      : idx === 1
+                        ? 'rounded-tr-2xl rounded-bl-md'
+                        : idx === 2
+                          ? 'rounded-bl-2xl rounded-tr-md'
+                          : 'rounded-br-2xl rounded-tl-md'
+                  }`}
                 >
                   {lang === 'ar' ? COLOR_STYLES[col].labelAr : COLOR_STYLES[col].labelEn}
                 </button>
               ))}
-              <button
-                type="button"
-                onClick={() => setPendingWildCard(null)}
-                className="px-2.5 py-2 rounded-xl text-xs font-bold text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                ✕
-              </button>
             </div>
+            <button
+              type="button"
+              onClick={() => setPendingWildCard(null)}
+              className="px-3 py-1 rounded-lg text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+            >
+              {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+            </button>
           </div>
         )}
       </div>
@@ -616,21 +624,33 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
           ) : (
             <div
               data-testid="uno-hand"
-              className="flex items-end gap-1.5 sm:gap-2 overflow-x-auto pb-2 pt-4 px-1"
+              dir="ltr"
+              className="flex items-end justify-start sm:justify-center gap-1 sm:gap-1.5 overflow-x-auto pb-3 pt-5 px-2"
             >
-              {myHand.map((card) => {
+              {myHand.map((card, idx) => {
                 const playable =
                   isMyTurn && !aiThinking && canPlayUnoCard(state, effectiveViewerId, card);
+                const mid = (myHand.length - 1) / 2;
+                const offset = idx - mid;
+                const angle = myHand.length <= 12 ? Math.max(-10, Math.min(10, offset * 1.9)) : 0;
+                const archY = myHand.length <= 12 ? Math.min(10, Math.abs(offset) * 1.6) : 0;
                 return (
-                  <UnoCardVisual
+                  <div
                     key={card.id}
-                    card={card}
-                    playable={playable}
-                    selected={pendingWildCard?.id === card.id}
-                    disabled={!playable}
-                    testId={`uno-card-${card.id}`}
-                    onClick={() => handleCardClick(card)}
-                  />
+                    style={{
+                      transform: `rotate(${angle}deg) translateY(${archY}px)`,
+                      transition: 'transform 180ms ease',
+                    }}
+                  >
+                    <UnoCardVisual
+                      card={card}
+                      playable={playable}
+                      selected={pendingWildCard?.id === card.id}
+                      disabled={!playable}
+                      testId={`uno-card-${card.id}`}
+                      onClick={() => handleCardClick(card)}
+                    />
+                  </div>
                 );
               })}
             </div>

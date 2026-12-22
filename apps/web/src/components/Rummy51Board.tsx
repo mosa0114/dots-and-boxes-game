@@ -345,14 +345,8 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
         })}
       </div>
 
-      {/* Table Surface: Stock + Discard + Melded Sets/Runs */}
-      <div
-        className={`rounded-3xl p-4 border-2 flex flex-col gap-4 shadow-inner ${
-          isChalk
-            ? 'bg-slate-900/90 border-slate-700'
-            : 'bg-emerald-50/75 border-emerald-200/90'
-        }`}
-      >
+      {/* Luxury Green Baize Arabic Card Table: Stock + Discard + Melded Sets/Runs */}
+      <div className="arena-baize rounded-3xl p-4 sm:p-5 flex flex-col gap-4 text-white">
         {/* Phase indicator + Stock & Discard */}
         <div className="flex flex-wrap items-center justify-center gap-5">
           {/* Stock */}
@@ -364,28 +358,29 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
               playCardFlip();
               onAction({ type: 'draw', source: 'stock' });
             }}
-            className={`relative w-20 h-28 rounded-xl bg-gradient-to-br from-indigo-700 to-slate-900 border-2 border-white shadow-md flex flex-col items-center justify-center gap-1 transition-all ${
+            className={`relative w-20 h-28 rounded-xl bg-gradient-to-br from-amber-700 via-rose-900 to-slate-950 border-2 border-amber-200/90 shadow-lg flex flex-col items-center justify-center gap-1 transition-all ${
               isMyTurn && !aiThinking && state.turnPhase === 'draw'
-                ? 'ring-3 ring-amber-400 hover:-translate-y-1 cursor-pointer'
-                : 'opacity-70 cursor-not-allowed'
+                ? 'ring-3 ring-amber-300 hover:-translate-y-1 cursor-pointer'
+                : 'opacity-75 cursor-not-allowed'
             }`}
           >
             <span className="text-lg">🂠</span>
-            <span className="text-[11px] font-black text-white">
+            <span className="text-[11px] font-black text-amber-100">
               {lang === 'ar' ? 'الكومة' : 'Stock'}
             </span>
-            <span className="text-[10px] font-bold text-indigo-200">{state.drawPile.length}</span>
+            <span className="text-[10px] font-bold text-amber-200/90">{state.drawPile.length}</span>
           </button>
 
           {/* Discard */}
           <div className="flex flex-col items-center gap-1">
             {topDiscard ? (
               <div
-                className={
+                key={topDiscard.id}
+                className={`animate-card-land ${
                   isMyTurn && !aiThinking && state.turnPhase === 'draw'
-                    ? 'ring-3 ring-amber-400 rounded-xl'
+                    ? 'ring-3 ring-amber-300 rounded-xl'
                     : ''
-                }
+                }`}
               >
                 <PlayingCard
                   card={topDiscard}
@@ -401,84 +396,95 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
             ) : (
               <div
                 data-testid="rummy-draw-discard"
-                className={`w-16 h-24 rounded-xl border-2 border-dashed flex items-center justify-center text-[11px] font-bold ${
-                  isChalk ? 'border-slate-600 text-slate-500' : 'border-emerald-300 text-emerald-600'
-                }`}
+                className="w-16 h-24 rounded-xl border-2 border-dashed border-emerald-300/60 text-emerald-100/80 flex items-center justify-center text-[11px] font-bold"
               >
                 {lang === 'ar' ? 'الأرض' : 'Discard'}
               </div>
             )}
-            <span className={`text-[10px] font-bold ${isChalk ? 'text-slate-400' : 'text-slate-600'}`}>
+            <span className="text-[10px] font-bold text-emerald-100/85">
               {lang === 'ar' ? 'ورقة الأرض' : 'Discard Pile'}
             </span>
           </div>
 
-          {/* Turn Phase Instruction Pill */}
-          <div
-            className={`max-w-xs rounded-2xl px-3.5 py-2.5 border text-xs font-bold leading-relaxed ${
-              isChalk
-                ? 'bg-slate-800 border-slate-700 text-slate-200'
-                : 'bg-white border-emerald-200 text-slate-700'
-            }`}
-          >
-            {isMyTurn ? (
-              state.turnPhase === 'draw' ? (
-                <span>
-                  👆{' '}
-                  {lang === 'ar'
-                    ? 'الخطوة 1: اسحب ورقة من الكومة أو من الأرض'
-                    : 'Step 1: Draw a card from Stock or Discard'}
+          {/* Turn Phase Instruction + Circular 51-Pt Gauge */}
+          <div className="max-w-xs rounded-2xl px-3.5 py-2.5 border border-amber-300/35 bg-black/30 backdrop-blur-xs flex items-center gap-3 text-xs font-bold leading-relaxed text-emerald-50">
+            {!myOpened && (
+              <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
+                <svg viewBox="0 0 44 44" className="h-12 w-12 -rotate-90">
+                  <circle cx="22" cy="22" r="18" fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="4" />
+                  <circle
+                    cx="22"
+                    cy="22"
+                    r="18"
+                    fill="none"
+                    stroke={combinedMeldPoints >= 51 ? '#4ade80' : '#fbbf24'}
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                    strokeDasharray={113}
+                    strokeDashoffset={113 - (Math.min(51, combinedMeldPoints) / 51) * 113}
+                  />
+                </svg>
+                <span className="absolute text-[10px] font-black tabular-nums text-amber-200">
+                  {combinedMeldPoints}/51
                 </span>
+              </div>
+            )}
+            <div>
+              {isMyTurn ? (
+                state.turnPhase === 'draw' ? (
+                  <span>
+                    👆{' '}
+                    {lang === 'ar'
+                      ? 'الخطوة 1: اسحب ورقة من الكومة أو من الأرض'
+                      : 'Step 1: Draw a card from Stock or Discard'}
+                  </span>
+                ) : (
+                  <span>
+                    🎴{' '}
+                    {lang === 'ar'
+                      ? myOpened
+                        ? 'الخطوة 2: أنزل مجموعات أو ركّب على الطاولة، ثم ارمِ ورقة واحدة'
+                        : 'الخطوة 2: حدّد أوراقك للنزول بـ 51+ نقطة، أو اختر ورقة واحدة للرمي'
+                      : myOpened
+                        ? 'Step 2: Meld/Lay-off on table, then discard 1 card'
+                        : 'Step 2: Select 51+ pts of melds to open, or select 1 card to discard'}
+                  </span>
+                )
               ) : (
                 <span>
-                  🎴{' '}
-                  {lang === 'ar'
-                    ? myOpened
-                      ? 'الخطوة 2: أنزل مجموعات أو ركّب على الطاولة، ثم ارمِ ورقة واحدة'
-                      : 'الخطوة 2: حدّد أوراقك للنزول بـ 51+ نقطة، أو اختر ورقة واحدة للرمي'
-                    : myOpened
-                      ? 'Step 2: Meld/Lay-off on table, then discard 1 card'
-                      : 'Step 2: Select 51+ pts of melds to open, or select 1 card to discard'}
+                  ⏳{' '}
+                  {aiThinking
+                    ? lang === 'ar'
+                      ? 'الكمبيوتر يرتّب أوراقه...'
+                      : 'Bot is playing...'
+                    : lang === 'ar'
+                      ? `دور ${currentPlayer?.name}`
+                      : `${currentPlayer?.name}'s turn`}
                 </span>
-              )
-            ) : (
-              <span>
-                ⏳{' '}
-                {aiThinking
-                  ? lang === 'ar'
-                    ? 'الكمبيوتر يرتّب أوراقه...'
-                    : 'Bot is playing...'
-                  : lang === 'ar'
-                    ? `دور ${currentPlayer?.name}`
-                    : `${currentPlayer?.name}'s turn`}
-              </span>
-            )}
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Table Melds Area */}
-        <div
-          className={`rounded-2xl p-3 border min-h-[84px] ${
-            isChalk ? 'bg-slate-950/60 border-slate-700' : 'bg-white/75 border-emerald-200'
-          }`}
-        >
+        {/* Table Melds Area inside Baize Felt */}
+        <div className="rounded-2xl p-3 border border-amber-200/25 bg-black/22 min-h-[88px]">
           <div className="flex items-center justify-between mb-2">
-            <span className={`text-xs font-extrabold ${isChalk ? 'text-slate-300' : 'text-slate-700'}`}>
+            <span className="text-xs font-extrabold text-amber-100">
               {lang === 'ar'
                 ? `المجموعات النازلة على الطاولة (${state.tableMelds.length})`
                 : `Table Melds (${state.tableMelds.length})`}
             </span>
             {isMyTurn && myOpened && selectedIds.length === 1 && state.tableMelds.length > 0 && (
-              <span className="text-[11px] font-bold text-amber-500">
+              <span className="text-[11px] font-bold text-amber-300">
                 {lang === 'ar'
-                  ? 'اضغط على أي مجموعة للتركيب أو استرجاع الجوكر 🃏'
-                  : 'Click a meld to lay-off or swap Joker 🃏'}
+                  ? 'اضغط على المجموعة المضيئة للتركيب أو استرجاع الجوكر 🃏'
+                  : 'Click a glowing meld to lay-off or swap Joker 🃏'}
               </span>
             )}
           </div>
 
           {state.tableMelds.length === 0 ? (
-            <div className={`text-xs text-center py-4 font-semibold ${isChalk ? 'text-slate-500' : 'text-slate-400'}`}>
+            <div className="text-xs text-center py-4 font-semibold text-emerald-100/70">
               {lang === 'ar'
                 ? 'لا توجد مجموعات نازلة بعد — اجمع 51 نقطة للنزول الأول!'
                 : 'No melds on the table yet — reach 51 pts for opening meld!'}
@@ -487,17 +493,46 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
             <div className="flex flex-wrap gap-3">
               {state.tableMelds.map((meld) => {
                 const owner = state.players.find((p) => p.id === meld.ownerId);
+                const singleCard =
+                  isMyTurn && myOpened && state.turnPhase === 'play' && selectedIds.length === 1
+                    ? cardById.get(selectedIds[0]) ?? null
+                    : null;
+                let canSwapThis = false;
+                let canLayOffThis = false;
+                if (singleCard) {
+                  const jIdx = meld.cards.findIndex((c) => c.suit === 'joker');
+                  if (jIdx !== -1 && singleCard.suit !== 'joker') {
+                    const chk = validateRummyMeld(
+                      meld.cards.map((c, i) => (i === jIdx ? singleCard : c)),
+                    );
+                    canSwapThis = Boolean(chk.valid && chk.type === meld.type);
+                  }
+                  if (!canSwapThis) {
+                    const chk = validateRummyMeld([...meld.cards, singleCard]);
+                    canLayOffThis = Boolean(chk.valid && chk.type === meld.type);
+                  }
+                }
                 const clickable = isMyTurn && state.turnPhase === 'play' && selectedIds.length === 1;
+                const actionHint = canSwapThis
+                  ? lang === 'ar'
+                    ? '🃏 استرجاع الجوكر!'
+                    : '🃏 Swap Joker!'
+                  : canLayOffThis
+                    ? lang === 'ar'
+                      ? '➕ تركيب هنا'
+                      : '➕ Lay-off here'
+                    : null;
+
                 return (
                   <div
                     key={meld.id}
                     onClick={() => clickable && handleMeldClick(meld)}
                     className={`rounded-xl p-1.5 border flex flex-col gap-1 transition-all ${
-                      clickable
-                        ? 'border-amber-400 ring-2 ring-amber-300/60 cursor-pointer hover:scale-[1.02]'
-                        : isChalk
-                          ? 'border-slate-700 bg-slate-900'
-                          : 'border-slate-200 bg-slate-50'
+                      actionHint
+                        ? 'border-amber-300 bg-amber-400/25 ring-2 ring-amber-300 cursor-pointer hover:scale-105 shadow-lg'
+                        : clickable
+                          ? 'border-emerald-300/50 bg-black/25 cursor-pointer hover:border-amber-300/70'
+                          : 'border-white/15 bg-black/25'
                     }`}
                   >
                     <div dir="ltr" className="flex items-center gap-0.5">
@@ -505,9 +540,18 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
                         <PlayingCard key={c.id} card={c} size="xs" />
                       ))}
                     </div>
-                    <div className="text-[9px] font-bold text-slate-400 px-1 flex items-center justify-between">
-                      <span>{meld.type === 'run' ? (lang === 'ar' ? 'سيريا' : 'Run') : (lang === 'ar' ? 'ترس' : 'Set')}</span>
-                      <span>{owner?.name}</span>
+                    <div className="text-[9px] font-bold text-emerald-100/85 px-1 flex items-center justify-between gap-2">
+                      <span>
+                        {actionHint ??
+                          (meld.type === 'run'
+                            ? lang === 'ar'
+                              ? 'سيريا'
+                              : 'Run'
+                            : lang === 'ar'
+                              ? 'ترس'
+                              : 'Set')}
+                      </span>
+                      <span className="opacity-75">{owner?.name}</span>
                     </div>
                   </div>
                 );

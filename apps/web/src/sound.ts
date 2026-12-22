@@ -1,4 +1,5 @@
 // Procedural Web Audio API sound effects (pen stroke on paper, box chime, win fanfare)
+import { triggerNativeImpact } from './nativeBridge';
 
 let audioCtx: AudioContext | null = null;
 let muted = false;
@@ -27,7 +28,11 @@ export function isSoundMuted(): boolean {
 export type HapticKind = 'tap' | 'box' | 'combo' | 'check' | 'win';
 
 export function triggerHaptic(kind: HapticKind) {
-  if (muted || typeof navigator === 'undefined' || !('vibrate' in navigator)) return;
+  if (muted) return;
+  if (triggerNativeImpact(kind === 'tap' ? 'LIGHT' : kind === 'win' || kind === 'combo' ? 'HEAVY' : 'MEDIUM')) {
+    return;
+  }
+  if (typeof navigator === 'undefined' || !('vibrate' in navigator)) return;
   if ('userActivation' in navigator && !navigator.userActivation?.hasBeenActive) return;
   const pattern =
     kind === 'tap'

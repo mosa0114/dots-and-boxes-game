@@ -670,12 +670,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           </div>
         )}
 
-        <div className="relative flex-1 min-w-0">
+        <div className="arena-chess-walnut relative flex-1 min-w-0 rounded-2xl p-2 sm:p-2.5 border border-amber-200/25">
           <div
             dir="ltr"
             data-testid="chess-board"
             data-flipped={flipped ? 'true' : 'false'}
-            className={`grid grid-cols-8 grid-rows-8 aspect-square w-full overflow-hidden rounded-xl border-4 shadow-lg ${squarePalette.frame}`}
+            className={`grid grid-cols-8 grid-rows-8 aspect-square w-full overflow-hidden rounded-lg border-2 shadow-inner ${squarePalette.frame}`}
           >
             {rowIndices.map((r, visualRow) =>
               colIndices.map((c, visualCol) => {

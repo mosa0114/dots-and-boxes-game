@@ -286,4 +286,28 @@ describe('RoomManager', () => {
     const firstCardId = rm.getRoom(rRoom.code)!.rummy51State!.hands[rp1.id][0].id;
     expect(rm.applyRummy51Action(rRoom.code, rp1.id, { type: 'discard', cardId: firstCardId }).ok).toBe(true);
   });
+
+  it('enforces anti-cheat State Projection (zero secret card leakage) and sanitizes XSS in chat', () => {
+    const rm = new RoomManager();
+    const { room, player: p1 } = rm.createRoom('sec1', { name: 'موسى' }, { gameType: 'uno' });
+    const j2 = rm.joinRoom(room.code, 'sec2', { name: 'علي' });
+    if (!j2.ok) throw new Error('join failed');
+    const p2 = j2.player;
+
+    rm.startGame(room.code, p1.id);
+
+    // Projected view for p1 MUST expose p1's cards and mask p2's cards + drawPile!
+    const p1View = rm.serializeRoom(room, p1.id);
+    expect(p1View.unoState!.hands[p1.id].every((c) => !c.id.startsWith('hidden_'))).toBe(true);
+    expect(p1View.unoState!.hands[p2.id].every((c) => c.id.startsWith('hidden_'))).toBe(true);
+    expect(p1View.unoState!.drawPile.every((c) => c.id.startsWith('hidden_deck_'))).toBe(true);
+
+    // Out-of-turn action by p2 is rejected by authoritative engine
+    expect(rm.applyUnoAction(room.code, p2.id, { type: 'draw' }).ok).toBe(false);
+
+    // Chat XSS tags are stripped cleanly
+    const chat = rm.addChatMessage(room.code, p1.id, '<img src=x onerror=alert(1)>مرحبا');
+    expect(chat.ok).toBe(true);
+    if (chat.ok) expect(chat.message.text).not.toContain('<');
+  });
 });

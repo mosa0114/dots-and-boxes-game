@@ -27,6 +27,9 @@ import {
   resignChessGame,
   respondChessDraw,
   rollSnakesDice,
+  sanitizeDisplayText,
+  sanitizeRummy51StateForViewer,
+  sanitizeUnoStateForViewer,
   swapRummyJoker,
   timeoutChessGame,
   timeoutDotsGame,
@@ -924,7 +927,8 @@ export class RoomManager {
     if (!room || !room.snakesState || room.status !== 'playing') {
       return { ok: false, error: 'GAME_NOT_ACTIVE' };
     }
-    const res = rollSnakesDice(room.snakesState, playerId);
+    const csprng = () => crypto.randomInt(0, 1_000_000) / 1_000_000;
+    const res = rollSnakesDice(room.snakesState, playerId, undefined, csprng);
     if (!res.ok) return { ok: false, error: res.error };
     room.snakesState = res.state;
     room.lastActivity = Date.now();
@@ -946,18 +950,19 @@ export class RoomManager {
       return { ok: false, error: 'GAME_NOT_ACTIVE' };
     }
     const us = room.unoState;
+    const csprng = () => crypto.randomInt(0, 1_000_000) / 1_000_000;
     const res =
       action.type === 'play'
         ? playUnoCard(us, playerId, action.cardId, action.chosenColor)
         : action.type === 'draw'
-          ? drawUnoCard(us, playerId)
+          ? drawUnoCard(us, playerId, csprng)
           : action.type === 'pass'
             ? passAfterUnoDraw(us, playerId)
             : action.type === 'call-uno'
               ? callUno(us, playerId)
               : action.type === 'catch-uno'
-                ? catchUnoPlayer(us, playerId)
-                : challengeUnoWild4(us, playerId, action.doChallenge);
+                ? catchUnoPlayer(us, playerId, csprng)
+                : challengeUnoWild4(us, playerId, action.doChallenge, csprng);
     if (!res.ok) return { ok: false, error: res.error };
     room.unoState = res.state;
     room.lastActivity = Date.now();
@@ -979,9 +984,10 @@ export class RoomManager {
       return { ok: false, error: 'GAME_NOT_ACTIVE' };
     }
     const rs = room.rummy51State;
+    const csprng = () => crypto.randomInt(0, 1_000_000) / 1_000_000;
     const res =
       action.type === 'draw'
-        ? drawRummyCard(rs, playerId, action.source)
+        ? drawRummyCard(rs, playerId, action.source, csprng)
         : action.type === 'meld'
           ? meldRummyGroups(rs, playerId, action.groups)
           : action.type === 'layoff'
@@ -1265,7 +1271,7 @@ export class RoomManager {
     const sender = room.players.find((p) => p.id === playerId);
     const specSender = sender ? null : room.spectators.find((s) => s.id === playerId);
     if (!sender && !specSender) return { ok: false };
-    const text = String(rawText ?? '').trim().slice(0, 240);
+    const text = sanitizeDisplayText(String(rawText ?? ''), 240);
     if (!text) return { ok: false };
 
     const message: ChatMessage = {
@@ -1292,13 +1298,14 @@ export class RoomManager {
     }
   }
 
-  serializeRoom(room: Room): PublicRoomState {
+  serializeRoom(room: Room, viewerPlayerId?: string | null): PublicRoomState {
     const target = room.settings.seriesTargetWins ?? null;
     let tournamentWinnerId: string | null = null;
     if (target && target >= 2) {
       const winner = room.players.find((p) => (room.seriesStats[p.id]?.wins ?? 0) >= target);
       tournamentWinnerId = winner?.id ?? null;
     }
+    const shouldProject = viewerPlayerId !== undefined;
     return {
       code: room.code,
       status: room.status,
@@ -1323,8 +1330,14 @@ export class RoomManager {
       xoState: room.xoState,
       chessState: room.chessState,
       snakesState: room.snakesState,
-      unoState: room.unoState,
-      rummy51State: room.rummy51State,
+      unoState:
+        room.unoState && shouldProject
+          ? sanitizeUnoStateForViewer(room.unoState, viewerPlayerId)
+          : room.unoState,
+      rummy51State:
+        room.rummy51State && shouldProject
+          ? sanitizeRummy51StateForViewer(room.rummy51State, viewerPlayerId)
+          : room.rummy51State,
       turnDeadline: room.turnDeadline,
       serverNow: Date.now(),
       roundNumber: room.roundNumber,

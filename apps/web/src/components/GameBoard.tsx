@@ -486,11 +486,27 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         </svg>
       </div>
 
-      {/* Remaining boxes progress pill */}
-      <div className="mt-2 flex items-center gap-2 text-[11px] font-bold opacity-75">
-        <span>
-          {t.boxesLeftLabel}: {remainingBoxes} / {totalBoxes}
-        </span>
+      {/* Remaining boxes progress bar + Combo heat badge */}
+      <div className="mt-3 w-full max-w-[420px] space-y-1">
+        <div className="flex items-center justify-between text-[11px] font-bold opacity-80">
+          <span>
+            {t.boxesLeftLabel}: {remainingBoxes} / {totalBoxes}
+          </span>
+          {state.currentStreak >= 2 && (
+            <span className="rounded-full bg-gradient-to-r from-amber-500 to-rose-500 px-2 py-0.5 text-[10px] font-black text-white shadow">
+              🔥 COMBO ×{state.currentStreak}
+            </span>
+          )}
+        </div>
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-current/15">
+          <div
+            className="h-full rounded-full transition-all duration-300"
+            style={{
+              width: `${totalBoxes > 0 ? Math.round(((totalBoxes - remainingBoxes) / totalBoxes) * 100) : 0}%`,
+              backgroundColor: currentInk,
+            }}
+          />
+        </div>
       </div>
 
       {/* Confirm button when Tap-to-Confirm mode is active and an edge is previewed */}

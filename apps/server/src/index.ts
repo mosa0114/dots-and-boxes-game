@@ -20,8 +20,36 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3001);
 const app = express();
+app.disable('x-powered-by');
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '64kb' }));
+
+// OWASP Security Headers middleware
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://*.firebaseio.com https://*.firebasedatabase.app; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' ws: wss: https://*.firebaseio.com https://*.firebasedatabase.app https://*.googleapis.com; frame-src 'self' https://*.firebaseio.com https://*.firebasedatabase.app; worker-src 'self' blob:;",
+  );
+  next();
+});
+
+// Lightweight sliding-window Rate Limiter per socket to block spam/DoS
+const rateWindows = new Map<string, number[]>();
+function allowRate(key: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  const prev = (rateWindows.get(key) ?? []).filter((ts) => now - ts < windowMs);
+  if (prev.length >= maxRequests) {
+    rateWindows.set(key, prev);
+    return false;
+  }
+  prev.push(now);
+  rateWindows.set(key, prev);
+  return true;
+}
 
 const httpServer = http.createServer(app);
 const io = new Server(httpServer, {
@@ -53,7 +81,7 @@ function scheduleBlitzTimer(code: string) {
   const timer = setTimeout(() => {
     const res = roomManager.applyBlitzTimeout(code);
     if (res.ok) {
-      io.to(code).emit('room:state', roomManager.serializeRoom(res.room));
+      broadcastRoom(res.room.code);
       io.to(code).emit('room:toast', { type: 'timeout' });
       scheduleBlitzTimer(code);
     }
@@ -62,10 +90,23 @@ function scheduleBlitzTimer(code: string) {
   blitzTimers.set(code, timer);
 }
 
+/**
+ * Authoritative Per-Viewer State Projection Broadcast:
+ * Each player socket receives ONLY their own secret hand (UNO/51) with opponents' cards & deck masked.
+ */
 function broadcastRoom(code: string) {
   const room = roomManager.getRoom(code);
   if (!room) return;
-  io.to(code).emit('room:state', roomManager.serializeRoom(room));
+  for (const p of room.players) {
+    if (p.socketId) {
+      io.to(p.socketId).emit('room:state', roomManager.serializeRoom(room, p.id));
+    }
+  }
+  for (const s of room.spectators) {
+    if (s.socketId) {
+      io.to(s.socketId).emit('room:state', roomManager.serializeRoom(room, null));
+    }
+  }
 }
 
 function getLocalLanAddresses(): string[] {
@@ -112,13 +153,17 @@ io.on('connection', (socket) => {
       payload: { player?: PlayerJoinInput; settings?: Partial<RoomSettings> },
       ack?: (res: unknown) => void,
     ) => {
+      if (!allowRate(`create:${socket.handshake.address}`, 8, 60_000)) {
+        ack?.({ ok: false, error: 'RATE_LIMITED' });
+        return;
+      }
       const { room, player } = roomManager.createRoom(
         socket.id,
         payload?.player ?? {},
         payload?.settings,
       );
       socket.join(room.code);
-      const state = roomManager.serializeRoom(room);
+      const state = roomManager.serializeRoom(room, player.id);
       ack?.({ ok: true, code: room.code, playerId: player.id, token: player.token, room: state });
       broadcastRoom(room.code);
     },
@@ -145,7 +190,7 @@ io.on('connection', (socket) => {
         return;
       }
       socket.join(res.room.code);
-      const state = roomManager.serializeRoom(res.room);
+      const state = roomManager.serializeRoom(res.room, res.player.id);
       ack?.({
         ok: true,
         code: res.room.code,
@@ -179,7 +224,7 @@ io.on('connection', (socket) => {
         return;
       }
       socket.join(res.room.code);
-      const state = roomManager.serializeRoom(res.room);
+      const state = roomManager.serializeRoom(res.room, null);
       ack?.({
         ok: true,
         code: res.room.code,
@@ -380,6 +425,7 @@ io.on('connection', (socket) => {
   socket.on('room:chat', (payload: { text: string }) => {
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding || !payload?.text) return;
+    if (!allowRate(`chat:${socket.id}`, 15, 10_000)) return;
     const res = roomManager.addChatMessage(binding.code, binding.playerId, payload.text);
     if (res.ok) broadcastRoom(binding.code);
   });

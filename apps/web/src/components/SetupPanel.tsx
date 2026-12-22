@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { Globe, Bot, Users, Play, LogIn, PlusCircle, Sparkles, UserCheck, Eraser, Eye } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Globe, Bot, Users, Play, LogIn, PlusCircle, Sparkles, UserCheck, Eraser, Eye, ArrowRight, ArrowLeft } from 'lucide-react';
 import {
   CHESS_CLOCK_PRESETS,
   PEN_COLORS,
@@ -58,6 +58,7 @@ interface SetupPanelProps {
   onStartLocalOrAISnakes: (config: SnakesConfig, seriesTargetWins: number | null) => void;
   onStartLocalOrAIUno: (config: UnoConfig, seriesTargetWins: number | null) => void;
   onStartLocalOrAIRummy51: (config: Rummy51Config, seriesTargetWins: number | null) => void;
+  onBackToHub?: () => void;
 }
 
 const BLITZ_OPTIONS: (number | null)[] = [null, 10, 15, 30];
@@ -87,6 +88,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   onStartLocalOrAISnakes,
   onStartLocalOrAIUno,
   onStartLocalOrAIRummy51,
+  onBackToHub,
 }) => {
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
@@ -109,6 +111,10 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
 
   // Room join code
   const [joinCode, setJoinCode] = useState(initialRoomCode);
+
+  useEffect(() => {
+    if (initialRoomCode) setJoinCode(initialRoomCode);
+  }, [initialRoomCode]);
 
   // Shared board settings
   const [boxRows, setBoxRows] = useState(4);
@@ -525,6 +531,25 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
 
   return (
     <div className="space-y-5">
+      {/* Back to Arcade Hub Bar */}
+      {onBackToHub && (
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            data-testid="back-to-hub-btn"
+            onClick={onBackToHub}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition cursor-pointer ${
+              isChalk
+                ? 'border-white/20 bg-white/10 text-amber-100 hover:bg-white/20'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            {lang === 'ar' ? <ArrowRight className="h-3.5 w-3.5" /> : <ArrowLeft className="h-3.5 w-3.5" />}
+            {lang === 'ar' ? 'صالة الألعاب (6 ألعاب)' : 'All Games Hub'}
+          </button>
+        </div>
+      )}
+
       {/* Compact Rules Banner */}
       <p
         className={`rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed ${

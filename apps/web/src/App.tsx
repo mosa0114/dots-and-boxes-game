@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Home, CheckSquare, Square, Users, Lightbulb, Eye } from 'lucide-react';
 import {
   applyChessMove,
@@ -89,19 +89,38 @@ import {
   setSoundMuted,
 } from './sound';
 import { NotebookShell } from './components/NotebookShell';
+import { GameHub } from './components/GameHub';
 import { SetupPanel } from './components/SetupPanel';
-import { OnlineLobby } from './components/OnlineLobby';
 import { ScoreBar, type ScoreBarGameView } from './components/ScoreBar';
-import { GameBoard } from './components/GameBoard';
-import { XOBoard } from './components/XOBoard';
-import { ChessBoard } from './components/ChessBoard';
-import { SnakesBoard } from './components/SnakesBoard';
-import { UnoBoard } from './components/UnoBoard';
-import { Rummy51Board } from './components/Rummy51Board';
 import { GameOverModal, type GameOverStateView } from './components/GameOverModal';
 import { RoomCommsBar } from './components/RoomCommsBar';
-import { ProfileModal } from './components/ProfileModal';
 import { ConfirmExitModal } from './components/ConfirmExitModal';
+
+// Code-split each game's heavy board + lobby + profile into independent on-demand chunks!
+const OnlineLobby = lazy(() =>
+  import('./components/OnlineLobby').then((m) => ({ default: m.OnlineLobby })),
+);
+const GameBoard = lazy(() =>
+  import('./components/GameBoard').then((m) => ({ default: m.GameBoard })),
+);
+const XOBoard = lazy(() =>
+  import('./components/XOBoard').then((m) => ({ default: m.XOBoard })),
+);
+const ChessBoard = lazy(() =>
+  import('./components/ChessBoard').then((m) => ({ default: m.ChessBoard })),
+);
+const SnakesBoard = lazy(() =>
+  import('./components/SnakesBoard').then((m) => ({ default: m.SnakesBoard })),
+);
+const UnoBoard = lazy(() =>
+  import('./components/UnoBoard').then((m) => ({ default: m.UnoBoard })),
+);
+const Rummy51Board = lazy(() =>
+  import('./components/Rummy51Board').then((m) => ({ default: m.Rummy51Board })),
+);
+const ProfileModal = lazy(() =>
+  import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal })),
+);
 
 const QUICK_EMOJIS = ['👏', '🔥', '😅', '🎯', '🧠'];
 
@@ -268,7 +287,11 @@ export const App: React.FC = () => {
   const [guestProfile, setGuestProfile] = useState<GuestProfile>(() => loadGuestProfile());
 
   const [transportMode] = useState(() => detectTransportMode());
-  const [initialRoomCode] = useState(() => readRoomCodeFromUrl());
+  const [initialRoomCode, setInitialRoomCode] = useState(() => readRoomCodeFromUrl());
+  const [showHub, setShowHub] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return !readRoomCodeFromUrl() && !params.get('game');
+  });
   const [serverConnected, setServerConnected] = useState(false);
   const [isRoomBusy, setIsRoomBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -1894,7 +1917,6 @@ export const App: React.FC = () => {
   };
 
   const handleCornerGameSwitch = (nextGame: GameType) => {
-    if (nextGame === activeGame) return;
     setErrorText(null);
     // Allow Host to switch the room's game live while in Lobby (unless >2 players for 2P games)
     if (onlineRoom && onlineRoom.status === 'lobby') {
@@ -1909,6 +1931,7 @@ export const App: React.FC = () => {
       return;
     }
     setActiveGame(nextGame);
+    setShowHub(false);
   };
 
   const toggleMute = () => {
@@ -2145,14 +2168,43 @@ export const App: React.FC = () => {
       onChangeTheme={setTheme}
       onToggleMute={toggleMute}
     >
-      {/* VIEW 1: Setup Menu */}
+      {/* VIEW 0 / VIEW 1: Arcade Hub OR Game Setup Menu */}
+      <Suspense
+        fallback={
+          <div className="py-12 text-center text-sm font-bold opacity-70">
+            {lang === 'ar' ? 'جارٍ تحميل طاولة اللعب...' : 'Loading game table...'}
+          </div>
+        }
+      >
       {!onlineRoom &&
         !localState &&
         !localXOState &&
         !localChessState &&
         !localSnakesState &&
         !localUnoState &&
-        !localRummy51State && (
+        !localRummy51State &&
+        (showHub ? (
+          <GameHub
+            lang={lang}
+            theme={theme}
+            guestProfile={guestProfile}
+            serverConnected={serverConnected}
+            onSelectGame={(g) => {
+              setActiveGame(g);
+              setShowHub(false);
+              setErrorText(null);
+            }}
+            onQuickJoinCode={async (code) => {
+              setInitialRoomCode(code);
+              const peek = transportRef.current
+                ? await transportRef.current.peekRoomGameType(code)
+                : null;
+              if (peek) setActiveGame(peek);
+              setShowHub(false);
+            }}
+            onOpenProfile={() => setProfileOpen(true)}
+          />
+        ) : (
         <SetupPanel
           lang={lang}
           theme={theme}
@@ -2178,8 +2230,9 @@ export const App: React.FC = () => {
           onStartLocalOrAISnakes={handleStartLocalOrAISnakes}
           onStartLocalOrAIUno={handleStartLocalOrAIUno}
           onStartLocalOrAIRummy51={handleStartLocalOrAIRummy51}
+          onBackToHub={() => setShowHub(true)}
         />
-      )}
+      ))}
 
       {/* VIEW 2: Online Private Room Lobby */}
       {onlineRoom && onlineRoom.status === 'lobby' && myPlayerId && (
@@ -3287,6 +3340,7 @@ export const App: React.FC = () => {
           }}
         />
       )}
+      </Suspense>
     </NotebookShell>
   );
 };

@@ -58,6 +58,29 @@ const PIP_LAYOUTS: Record<number, Array<[number, number]>> = {
   ],
 };
 
+const CUBE_ROTATIONS: Record<number, string> = {
+  1: 'rotateX(0deg) rotateY(0deg)',
+  2: 'rotateX(0deg) rotateY(180deg)',
+  3: 'rotateX(0deg) rotateY(-90deg)',
+  4: 'rotateX(0deg) rotateY(90deg)',
+  5: 'rotateX(-90deg) rotateY(0deg)',
+  6: 'rotateX(90deg) rotateY(0deg)',
+};
+
+const DiceFacePips: React.FC<{ value: number }> = ({ value }) => (
+  <svg viewBox="0 0 100 100" className="w-12 h-12">
+    {(PIP_LAYOUTS[value] ?? PIP_LAYOUTS[1]).map(([cx, cy], idx) => (
+      <circle
+        key={idx}
+        cx={cx}
+        cy={cy}
+        r={10}
+        fill={value === 6 ? '#dc2626' : '#0f172a'}
+      />
+    ))}
+  </svg>
+);
+
 function squareCenter(sq: number): { x: number; y: number } {
   const { row, col } = getSnakesSquareCoords(sq);
   return { x: col * 100 + 50, y: row * 100 + 50 };
@@ -309,14 +332,10 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
 
       {/* Main Board + Controls Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_210px] gap-3 items-start">
-        {/* 10x10 SVG Board (forced LTR so boustrophedon coordinates are exact) */}
+        {/* 10x10 SVG Board inside carved timber frame (forced LTR so boustrophedon coordinates are exact) */}
         <div
           dir="ltr"
-          className={`relative rounded-2xl p-2 sm:p-3 border-2 shadow-lg overflow-hidden ${
-            isChalk
-              ? 'bg-slate-900 border-slate-700'
-              : 'bg-amber-50/90 border-amber-200/90'
-          }`}
+          className="arena-snakes-wood relative rounded-2xl p-2.5 sm:p-3.5 border-2 border-amber-900/80 overflow-hidden"
         >
           <svg
             viewBox="0 0 1000 1000"
@@ -594,13 +613,13 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
             </div>
           </div>
 
-          {/* Interactive Pip Dice */}
+          {/* Interactive True 3D CSS Tumbling Cube Dice */}
           <button
             type="button"
             data-testid="snakes-roll-btn"
             disabled={rollDisabled}
             onClick={onRollDice}
-            className={`group relative flex flex-col items-center gap-2.5 p-3 rounded-2xl w-full transition-all border-2 ${
+            className={`group relative flex flex-col items-center gap-3 p-3.5 rounded-2xl w-full transition-all border-2 ${
               rollDisabled
                 ? isChalk
                   ? 'bg-slate-700/60 border-slate-600 opacity-60 cursor-not-allowed'
@@ -608,32 +627,22 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
                 : 'bg-gradient-to-b from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 border-amber-600 text-white shadow-lg active:scale-95 cursor-pointer'
             }`}
           >
-            <svg
-              viewBox="0 0 100 100"
-              className={`w-16 h-16 transition-transform duration-150 ${
-                diceRolling ? 'rotate-180 scale-110' : 'group-hover:scale-105'
-              }`}
-            >
-              <rect
-                x={6}
-                y={6}
-                width={88}
-                height={88}
-                rx={18}
-                fill="#ffffff"
-                stroke="#cbd5e1"
-                strokeWidth={4}
-              />
-              {(PIP_LAYOUTS[diceFace] ?? PIP_LAYOUTS[6]).map(([cx, cy], idx) => (
-                <circle
-                  key={idx}
-                  cx={cx}
-                  cy={cy}
-                  r={9.5}
-                  fill={diceFace === 6 ? '#dc2626' : '#0f172a'}
-                />
-              ))}
-            </svg>
+            <div className="dice-scene my-1" aria-hidden="true">
+              <div
+                className={`dice-cube ${diceRolling ? 'rolling' : ''}`}
+                style={
+                  diceRolling
+                    ? undefined
+                    : { transform: CUBE_ROTATIONS[diceFace] ?? CUBE_ROTATIONS[6] }
+                }
+              >
+                {[1, 2, 3, 4, 5, 6].map((face) => (
+                  <div key={face} className={`dice-face dice-face-${face}`}>
+                    <DiceFacePips value={face} />
+                  </div>
+                ))}
+              </div>
+            </div>
             <span className="text-sm font-black tracking-wide">
               {aiThinking
                 ? lang === 'ar'

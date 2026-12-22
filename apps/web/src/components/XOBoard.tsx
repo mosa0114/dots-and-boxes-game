@@ -319,13 +319,30 @@ export const XOBoard: React.FC<XOBoardProps> = ({
   return (
     <div className="flex flex-col items-center w-full">
       <div
-        className={`relative w-full max-w-[440px] flex items-center justify-center rounded-2xl border-2 p-2 transition-colors duration-200 ${
-          theme === 'chalkboard' ? 'bg-black/15' : 'bg-white/40'
+        className={`relative w-full max-w-[440px] flex flex-col items-center justify-center rounded-2xl border-2 p-2.5 shadow-md transition-colors duration-200 ${
+          theme === 'chalkboard'
+            ? 'bg-slate-900/50 border-emerald-400/30'
+            : 'bg-gradient-to-b from-indigo-50/70 to-white/90'
         }`}
         style={{
-          borderColor: state.status === 'playing' ? `${currentInk}55` : 'transparent',
+          borderColor: state.status === 'playing' ? `${currentInk}77` : 'transparent',
         }}
       >
+        <div className="mb-1 flex items-center gap-1.5 rounded-full bg-current/5 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider opacity-75">
+          <span>
+            {state.mode === 'infinity-3'
+              ? lang === 'ar'
+                ? '∞ الوضع اللانهائي'
+                : '∞ Infinity Mode'
+              : state.mode === 'grid-5'
+                ? lang === 'ar'
+                  ? '⊞ شبكة 5×5 التكتيكية'
+                  : '⊞ Tactical 5×5'
+                : lang === 'ar'
+                  ? '# كلاسيكي 3×3'
+                  : '# Classic 3×3'}
+          </span>
+        </div>
         <svg
           ref={svgRef}
           viewBox={`0 0 ${totalDim} ${totalDim}`}
