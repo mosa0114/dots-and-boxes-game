@@ -120,53 +120,87 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
   const isMyTurn = myPlayerId ? currentPlayer?.id === myPlayerId : true;
   const hasSeriesHistory = Boolean(
     seriesTargetWins ||
+      roundNumber > 1 ||
       (seriesStats && Object.values(seriesStats).some((s) => s.gamesPlayed > 0)),
   );
 
+  // Determine current series leader (for 👑 crown badge)
+  const maxSeriesWins = Math.max(
+    0,
+    ...state.players.map((p) => seriesStats?.[p.id]?.wins ?? 0),
+  );
+  const leaders =
+    maxSeriesWins > 0
+      ? state.players.filter((p) => (seriesStats?.[p.id]?.wins ?? 0) === maxSeriesWins)
+      : [];
+  const soloLeaderId = leaders.length === 1 ? leaders[0].id : null;
+
   return (
-    <div className="mb-4 space-y-2.5">
+    <div className="mb-3 space-y-2">
       {/* Cumulative Series / Mini-Tournament Ribbon */}
       {hasSeriesHistory && (
         <div
           data-testid="series-ribbon"
           className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] sm:text-xs font-bold ${
             isChalk
-              ? 'border-amber-300/25 bg-amber-300/10 text-amber-100'
-              : 'border-amber-300/70 bg-amber-50/80 text-amber-950'
+              ? 'border-amber-300/30 bg-amber-300/12 text-amber-100'
+              : 'border-amber-300/80 bg-amber-50/90 text-amber-950'
           }`}
         >
-          <span className="inline-flex items-center gap-1">
-            <Trophy className="h-3.5 w-3.5 text-amber-500" />
-            {seriesTargetWins
-              ? `${t.tournamentTargetPrefix} ${seriesTargetWins} ${t.xoWinsUnit} • ${t.roundLabel} #${roundNumber}`
-              : `${t.seriesTitle} (${t.roundLabel} #${roundNumber})`}
+          <span className="inline-flex items-center gap-1.5">
+            <Trophy className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+            <span>
+              {seriesTargetWins
+                ? `${t.tournamentTargetPrefix} ${seriesTargetWins} ${t.xoWinsUnit} • ${t.roundLabel} #${roundNumber}`
+                : `${t.seriesTitle} • ${t.roundLabel} #${roundNumber}`}
+            </span>
           </span>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
             {state.players.map((p) => {
               const st = seriesStats?.[p.id] ?? { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
               const liveTotalBoxes =
                 st.totalBoxes +
                 (gameType === 'dots' && state.status === 'playing' ? (state.scores[p.id] ?? 0) : 0);
+              const isLeader = soloLeaderId === p.id;
               return (
                 <span key={`ser-${p.id}`} className="inline-flex items-center gap-1 tabular-nums">
+                  {isLeader && <span title="Leader">👑</span>}
                   <span
-                    className="h-2.5 w-2.5 rounded-full"
+                    className="h-2.5 w-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: p.color }}
                   />
                   <span>{p.name}:</span>
-                  {gameType !== 'dots' ? (
-                    <span>
-                      {st.wins}
-                      {seriesTargetWins ? `/${seriesTargetWins}` : ` ${t.xoWinsUnit}`}
+                  {seriesTargetWins ? (
+                    <span className="inline-flex items-center gap-1">
+                      <span dir="ltr" className="inline-flex items-center gap-0.5">
+                        {Array.from({ length: seriesTargetWins }).map((_, pipIdx) => (
+                          <span
+                            key={pipIdx}
+                            className={`h-2 w-2 rounded-full border ${
+                              pipIdx < st.wins
+                                ? 'border-amber-500 bg-amber-500'
+                                : isChalk
+                                  ? 'border-white/35 bg-transparent'
+                                  : 'border-amber-400/70 bg-white'
+                            }`}
+                          />
+                        ))}
+                      </span>
+                      <span className="font-extrabold">
+                        {st.wins}/{seriesTargetWins}
+                      </span>
+                    </span>
+                  ) : gameType !== 'dots' ? (
+                    <span className="font-extrabold">
+                      {st.wins} {t.xoWinsUnit}
                     </span>
                   ) : (
                     <>
-                      <span>
+                      <span className="font-extrabold">
                         {liveTotalBoxes} {t.boxesCount}
                       </span>
                       <span className="opacity-70">
-                        ({st.wins}
-                        {seriesTargetWins ? `/${seriesTargetWins}` : ` ${t.seriesWinsShort}`})
+                        ({st.wins} {t.seriesWinsShort})
                       </span>
                     </>
                   )}

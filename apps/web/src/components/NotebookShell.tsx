@@ -16,6 +16,9 @@ import {
   Layers,
   Spade,
   HelpCircle,
+  Maximize2,
+  Minimize2,
+  Scale,
 } from 'lucide-react';
 import type { GameType } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
@@ -26,12 +29,14 @@ interface NotebookShellProps {
   muted: boolean;
   activeGame: GameType;
   isHubView?: boolean;
+  inActiveMatch?: boolean;
   disableGameSwitch?: boolean;
   disableTwoPlayerGames?: boolean;
   badgesCount?: number;
   onChangeGame: (game: GameType) => void;
   onOpenProfile?: () => void;
   onOpenRules?: () => void;
+  onOpenLegal?: () => void;
   onToggleLang: () => void;
   onChangeTheme: (theme: BoardTheme) => void;
   onToggleMute: () => void;
@@ -44,12 +49,14 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
   muted,
   activeGame,
   isHubView = false,
+  inActiveMatch = false,
   disableGameSwitch = false,
   disableTwoPlayerGames = false,
   badgesCount = 0,
   onChangeGame,
   onOpenProfile,
   onOpenRules,
+  onOpenLegal,
   onToggleLang,
   onChangeTheme,
   onToggleMute,
@@ -58,7 +65,32 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) {
+        setFocusMode((prev) => prev);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const handleToggleScreenFocus = async () => {
+    const next = !focusMode;
+    setFocusMode(next);
+    try {
+      if (next && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else if (!next && document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Focus CSS layout still applies cleanly on browsers without Fullscreen API (e.g. iOS Safari)
+    }
+  };
 
   useEffect(() => {
     if (!libraryOpen) return;
@@ -155,11 +187,18 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
   return (
     <div
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
-      className={`min-h-dvh w-full px-2 py-4 sm:px-4 sm:py-6 flex flex-col items-center justify-start transition-colors duration-300 ${deskClass}`}
+      data-focus-mode={focusMode ? 'true' : 'false'}
+      className={`min-h-dvh w-full safe-viewport-pad ${
+        focusMode ? 'sm:px-2 sm:py-2' : 'sm:px-4 sm:py-5'
+      } flex flex-col items-center justify-start transition-all duration-300 ${deskClass}`}
     >
-      <div className="relative w-full max-w-[760px] pt-3">
-        {/* Realistic blue spiral wire coils for Notebook theme */}
-        {theme === 'notebook' && (
+      <div
+        className={`relative w-full transition-all duration-200 ${
+          focusMode ? 'max-w-[1040px] pt-0' : 'max-w-[860px] pt-2.5 sm:pt-3'
+        }`}
+      >
+        {/* Realistic blue spiral wire coils for Notebook theme (hidden in Focus Mode for max board height) */}
+        {theme === 'notebook' && !focusMode && (
           <div
             aria-hidden="true"
             className="pointer-events-none absolute top-0 left-5 right-5 z-20 flex items-center justify-between px-1"
@@ -174,10 +213,18 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
         )}
 
         <main
-          className={`relative rounded-2xl px-4 pb-6 pt-7 sm:px-8 sm:pb-8 sm:pt-9 transition-colors duration-150 ${sheetClass}`}
+          className={`relative rounded-2xl transition-all duration-150 ${
+            focusMode
+              ? 'px-3 pb-4 pt-3 sm:px-6 sm:pb-6 sm:pt-4'
+              : 'px-3 pb-5 pt-6 sm:px-7 sm:pb-7 sm:pt-8'
+          } ${sheetClass}`}
         >
           {/* Top Bar: Title + Scalable Game Library Dropdown */}
-          <header className="mb-5 space-y-3 border-b pb-3.5 border-current/15">
+          <header
+            className={`${
+              inActiveMatch || focusMode ? 'mb-3 pb-2.5 space-y-2' : 'mb-4 pb-3 space-y-2.5'
+            } border-b border-current/15`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               {/* Title */}
               <div>
@@ -403,18 +450,51 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                   </button>
                 </div>
 
-                {onOpenRules && !isHubView && (
+                {onOpenRules && (
                   <button
                     type="button"
                     data-testid="open-rules-btn"
                     onClick={onOpenRules}
-                    aria-label={lang === 'ar' ? 'قواعد اللعبة' : 'Game Rules'}
-                    title={lang === 'ar' ? 'قواعد اللعبة' : 'Game Rules'}
+                    aria-label={lang === 'ar' ? 'القوانين والقواعد' : 'Game Rules & Laws'}
+                    title={lang === 'ar' ? 'القوانين والقواعد' : 'Game Rules & Laws'}
                     className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${btnBase}`}
                   >
                     <HelpCircle className="h-4 w-4" />
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  data-testid="toggle-fullscreen-btn"
+                  onClick={handleToggleScreenFocus}
+                  aria-label={
+                    focusMode
+                      ? lang === 'ar'
+                        ? 'إنهاء ملء الشاشة'
+                        : 'Exit Focus Screen'
+                      : lang === 'ar'
+                        ? 'توسيع / ملء الشاشة'
+                        : 'Focus / Fullscreen'
+                  }
+                  title={
+                    focusMode
+                      ? lang === 'ar'
+                        ? 'إنهاء ملء الشاشة'
+                        : 'Exit Focus Screen'
+                      : lang === 'ar'
+                        ? 'توسيع / ملء الشاشة'
+                        : 'Focus / Fullscreen'
+                  }
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${
+                    focusMode ? activeThemeBtn : btnBase
+                  }`}
+                >
+                  {focusMode ? (
+                    <Minimize2 className="h-4 w-4" />
+                  ) : (
+                    <Maximize2 className="h-4 w-4" />
+                  )}
+                </button>
 
                 <button
                   type="button"
@@ -438,6 +518,25 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
           </header>
 
           {children}
+
+          {/* Clean Legal & Fair-Play Footer */}
+          {onOpenLegal && !focusMode && (
+            <footer className="mt-5 flex flex-wrap items-center justify-center gap-2 border-t pt-3 border-current/10 text-[11px] font-semibold opacity-70">
+              <button
+                type="button"
+                data-testid="open-legal-footer-btn"
+                onClick={onOpenLegal}
+                className="inline-flex items-center gap-1.5 hover:opacity-100 hover:underline cursor-pointer"
+              >
+                <Scale className="h-3.5 w-3.5" />
+                <span>
+                  {lang === 'ar'
+                    ? 'الشروط والأحكام • سياسة الخصوصية • قوانين اللعب العادل و ELO'
+                    : 'Terms of Use • Privacy Policy • Fair Play & ELO Laws'}
+                </span>
+              </button>
+            </footer>
+          )}
         </main>
       </div>
     </div>

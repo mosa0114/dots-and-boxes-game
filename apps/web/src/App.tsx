@@ -95,6 +95,7 @@ import { ScoreBar, type ScoreBarGameView } from './components/ScoreBar';
 import { GameOverModal, type GameOverStateView } from './components/GameOverModal';
 import { RoomCommsBar } from './components/RoomCommsBar';
 import { ConfirmExitModal } from './components/ConfirmExitModal';
+import type { RulesModalTab } from './components/RulesModal';
 
 // Code-split each game's heavy board + lobby + profile into independent on-demand chunks!
 const OnlineLobby = lazy(() =>
@@ -300,7 +301,7 @@ export const App: React.FC = () => {
   const [errorText, setErrorText] = useState<string | null>(null);
   const [canOfferSpectate, setCanOfferSpectate] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [rulesOpen, setRulesOpen] = useState(false);
+  const [rulesModalTab, setRulesModalTab] = useState<RulesModalTab | null>(null);
   const [hubQuickJoinError, setHubQuickJoinError] = useState<string | null>(null);
   const [hubQuickJoinBusy, setHubQuickJoinBusy] = useState(false);
   const [pendingExitAction, setPendingExitAction] = useState<(() => void) | null>(null);
@@ -1845,8 +1846,14 @@ export const App: React.FC = () => {
 
   const handleLocalRematch = () => {
     setChessReplayMode(false);
+    const nextRound = localRoundNumber + 1;
+    const announceNextRound = () =>
+      showToast(
+        lang === 'ar'
+          ? `🔁 بدأت الجولة #${nextRound} — تم تبديل دور البداية!`
+          : `🔁 Round #${nextRound} started — starting turn rotated!`,
+      );
     if (localConfig) {
-      const nextRound = localRoundNumber + 1;
       const rotated = localConfig.players.map(
         (_, i) => localConfig.players[(i + (nextRound - 1)) % localConfig.players.length],
       );
@@ -1856,10 +1863,10 @@ export const App: React.FC = () => {
       setLocalTurnDeadline(
         localConfig.blitzSeconds ? Date.now() + localConfig.blitzSeconds * 1000 : null,
       );
+      announceNextRound();
       return;
     }
     if (localXOConfig) {
-      const nextRound = localRoundNumber + 1;
       const swap = nextRound % 2 === 0;
       const [a, b] = localXOConfig.players;
       const players: [typeof a, typeof b] = swap
@@ -1871,10 +1878,10 @@ export const App: React.FC = () => {
       setLocalTurnDeadline(
         localXOConfig.blitzSeconds ? Date.now() + localXOConfig.blitzSeconds * 1000 : null,
       );
+      announceNextRound();
       return;
     }
     if (localChessConfig) {
-      const nextRound = localRoundNumber + 1;
       const swap = nextRound % 2 === 0;
       const [a, b] = localChessConfig.players;
       const players: [typeof a, typeof b] = swap
@@ -1886,34 +1893,35 @@ export const App: React.FC = () => {
       setLocalTurnDeadline(
         localChessConfig.blitzSeconds ? Date.now() + localChessConfig.blitzSeconds * 1000 : null,
       );
+      announceNextRound();
       return;
     }
     if (localSnakesConfig) {
-      const nextRound = localRoundNumber + 1;
       const rotated = localSnakesConfig.players.map(
         (_, i) => localSnakesConfig.players[(i + (nextRound - 1)) % localSnakesConfig.players.length],
       );
       setLocalRoundNumber(nextRound);
       setLocalSnakesState(createSnakesState({ ...localSnakesConfig, players: rotated }));
+      announceNextRound();
       return;
     }
     if (localUnoConfig) {
-      const nextRound = localRoundNumber + 1;
       const rotated = localUnoConfig.players.map(
         (_, i) => localUnoConfig.players[(i + (nextRound - 1)) % localUnoConfig.players.length],
       );
       setLocalRoundNumber(nextRound);
       setLocalUnoState(createUnoState({ ...localUnoConfig, players: rotated }));
+      announceNextRound();
       return;
     }
     if (localRummy51Config) {
-      const nextRound = localRoundNumber + 1;
       const rotated = localRummy51Config.players.map(
         (_, i) =>
           localRummy51Config.players[(i + (nextRound - 1)) % localRummy51Config.players.length],
       );
       setLocalRoundNumber(nextRound);
       setLocalRummy51State(createRummy51State({ ...localRummy51Config, players: rotated }));
+      announceNextRound();
     }
   };
 
@@ -2171,12 +2179,14 @@ export const App: React.FC = () => {
       muted={muted}
       activeGame={activeGame}
       isHubView={showHub && !onlineRoom && !inActiveMatch}
+      inActiveMatch={inActiveMatch}
       disableGameSwitch={disableGameSwitch}
       disableTwoPlayerGames={disableTwoPlayerGames}
       badgesCount={guestProfile.stats.badges.length}
       onChangeGame={handleCornerGameSwitch}
       onOpenProfile={() => setProfileOpen(true)}
-      onOpenRules={() => setRulesOpen(true)}
+      onOpenRules={() => setRulesModalTab('rules')}
+      onOpenLegal={() => setRulesModalTab('legal')}
       onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
       onChangeTheme={setTheme}
       onToggleMute={toggleMute}
@@ -3389,12 +3399,13 @@ export const App: React.FC = () => {
         />
       )}
 
-      {rulesOpen && (
+      {rulesModalTab && (
         <RulesModal
           gameType={activeGame}
+          initialTab={rulesModalTab}
           theme={theme}
           lang={lang}
-          onClose={() => setRulesOpen(false)}
+          onClose={() => setRulesModalTab(null)}
         />
       )}
 

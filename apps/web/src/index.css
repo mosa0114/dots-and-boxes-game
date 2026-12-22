@@ -16,6 +16,15 @@ body {
   min-height: 100dvh;
   overflow-x: hidden;
   user-select: none;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior-y: contain;
+}
+
+.safe-viewport-pad {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-left: max(0.375rem, env(safe-area-inset-left));
+  padding-right: max(0.375rem, env(safe-area-inset-right));
 }
 
 .font-hand-ar {
