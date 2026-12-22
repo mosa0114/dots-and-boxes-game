@@ -121,6 +121,9 @@ const Rummy51Board = lazy(() =>
 const ProfileModal = lazy(() =>
   import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal })),
 );
+const RulesModal = lazy(() =>
+  import('./components/RulesModal').then((m) => ({ default: m.RulesModal })),
+);
 
 const QUICK_EMOJIS = ['👏', '🔥', '😅', '🎯', '🧠'];
 
@@ -297,6 +300,9 @@ export const App: React.FC = () => {
   const [errorText, setErrorText] = useState<string | null>(null);
   const [canOfferSpectate, setCanOfferSpectate] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [hubQuickJoinError, setHubQuickJoinError] = useState<string | null>(null);
+  const [hubQuickJoinBusy, setHubQuickJoinBusy] = useState(false);
   const [pendingExitAction, setPendingExitAction] = useState<(() => void) | null>(null);
   const [lobbySwitchNotice, setLobbySwitchNotice] = useState<string | null>(null);
   const [dotsHintMove, setDotsHintMove] = useState<Move | null>(null);
@@ -1708,6 +1714,7 @@ export const App: React.FC = () => {
     setCanOfferSpectate(false);
     setMyPlayerId(null);
     prevMoveCountRef.current = 0;
+    setShowHub(true);
     window.history.replaceState({}, '', window.location.pathname || '/');
   };
 
@@ -1778,6 +1785,7 @@ export const App: React.FC = () => {
     setLocalSeriesStats({});
     recordedLocalSeriesRoundRef.current = 0;
     setLocalTurnDeadline(null);
+    setShowHub(true);
   };
 
   const handleStartLocalOrAIUno = (config: UnoConfig, seriesTargetWins: number | null) => {
@@ -1790,6 +1798,7 @@ export const App: React.FC = () => {
     setLocalSeriesStats({});
     recordedLocalSeriesRoundRef.current = 0;
     setLocalTurnDeadline(null);
+    setShowHub(true);
   };
 
   const handleStartLocalOrAIRummy51 = (config: Rummy51Config, seriesTargetWins: number | null) => {
@@ -1802,6 +1811,7 @@ export const App: React.FC = () => {
     setLocalSeriesStats({});
     recordedLocalSeriesRoundRef.current = 0;
     setLocalTurnDeadline(null);
+    setShowHub(true);
   };
 
   const handleLocalNewTournament = () => {
@@ -1914,6 +1924,7 @@ export const App: React.FC = () => {
     setLocalRoundNumber(1);
     recordedLocalSeriesRoundRef.current = 0;
     setLocalTurnDeadline(null);
+    setShowHub(true);
   };
 
   const handleCornerGameSwitch = (nextGame: GameType) => {
@@ -2165,6 +2176,7 @@ export const App: React.FC = () => {
       badgesCount={guestProfile.stats.badges.length}
       onChangeGame={handleCornerGameSwitch}
       onOpenProfile={() => setProfileOpen(true)}
+      onOpenRules={() => setRulesOpen(true)}
       onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
       onChangeTheme={setTheme}
       onToggleMute={toggleMute}
@@ -2190,18 +2202,58 @@ export const App: React.FC = () => {
             theme={theme}
             guestProfile={guestProfile}
             serverConnected={serverConnected}
+            quickJoinError={hubQuickJoinError}
+            quickJoinBusy={hubQuickJoinBusy}
+            onClearQuickJoinError={() => setHubQuickJoinError(null)}
             onSelectGame={(g) => {
               setActiveGame(g);
               setShowHub(false);
               setErrorText(null);
+              setHubQuickJoinError(null);
             }}
             onQuickJoinCode={async (code) => {
-              setInitialRoomCode(code);
-              const peek = transportRef.current
-                ? await transportRef.current.peekRoomGameType(code)
-                : null;
-              if (peek) setActiveGame(peek);
-              setShowHub(false);
+              setHubQuickJoinError(null);
+              setHubQuickJoinBusy(true);
+              try {
+                const peek = transportRef.current
+                  ? await transportRef.current.peekRoomGameType(code)
+                  : null;
+                if (!peek) {
+                  setHubQuickJoinError(t.errRoomNotFound);
+                  return;
+                }
+                setActiveGame(peek);
+                setInitialRoomCode(code);
+                const savedName = guestProfile.name.trim();
+                const savedInit = guestProfile.initial.trim();
+                const readyForDirectJoin = Boolean(savedName && (peek !== 'dots' || savedInit));
+                if (readyForDirectJoin) {
+                  const effInit =
+                    peek === 'dots'
+                      ? savedInit
+                      : peek === 'chess'
+                        ? '♚'
+                        : peek === 'xo'
+                          ? 'O'
+                          : Array.from(savedName)[0] || '★';
+                  setShowHub(false);
+                  await handleJoinOnlineRoom(code, {
+                    guestId: guestProfile.guestId,
+                    name: savedName,
+                    initial: effInit,
+                    color: guestProfile.color,
+                  });
+                } else {
+                  setErrorText(
+                    lang === 'ar'
+                      ? `تم العثور على الغرفة (${code}) — أدخل اسمك واضغط انضمام للغرفة!`
+                      : `Room (${code}) found — enter your name and tap Join Room!`,
+                  );
+                  setShowHub(false);
+                }
+              } finally {
+                setHubQuickJoinBusy(false);
+              }
             }}
             onOpenProfile={() => setProfileOpen(true)}
           />
@@ -3334,6 +3386,15 @@ export const App: React.FC = () => {
           theme={theme}
           lang={lang}
           onClose={() => setProfileOpen(false)}
+        />
+      )}
+
+      {rulesOpen && (
+        <RulesModal
+          gameType={activeGame}
+          theme={theme}
+          lang={lang}
+          onClose={() => setRulesOpen(false)}
         />
       )}
 

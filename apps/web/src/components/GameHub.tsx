@@ -10,8 +10,11 @@ interface GameHubProps {
   theme: BoardTheme;
   guestProfile: GuestProfile;
   serverConnected: boolean;
+  quickJoinError?: string | null;
+  quickJoinBusy?: boolean;
   onSelectGame: (game: GameType) => void;
   onQuickJoinCode: (code: string) => void;
+  onClearQuickJoinError?: () => void;
   onOpenProfile: () => void;
 }
 
@@ -189,8 +192,11 @@ export const GameHub: React.FC<GameHubProps> = ({
   theme,
   guestProfile,
   serverConnected,
+  quickJoinError = null,
+  quickJoinBusy = false,
   onSelectGame,
   onQuickJoinCode,
+  onClearQuickJoinError,
   onOpenProfile,
 }) => {
   const t = TRANSLATIONS[lang];
@@ -336,7 +342,11 @@ export const GameHub: React.FC<GameHubProps> = ({
                 {guestProfile.stats.badges.length} {lang === 'ar' ? 'أوسمة' : 'badges'}
               </span>
               <span>•</span>
-              <span className="inline-flex items-center gap-1 text-emerald-600">
+              <span
+                className={`inline-flex items-center gap-1 ${
+                  isChalk ? 'text-emerald-300' : 'text-emerald-700'
+                }`}
+              >
                 <ShieldCheck className="h-3.5 w-3.5" />
                 {lang === 'ar' ? 'لعب عادل وآمن' : 'Fair Play Verified'}
               </span>
@@ -345,34 +355,48 @@ export const GameHub: React.FC<GameHubProps> = ({
         </div>
 
         {/* Compact Quick Join Room by Code */}
-        <form onSubmit={handleQuickJoin} className="flex w-full sm:w-auto items-center gap-1.5">
-          <input
-            type="text"
-            value={quickCode}
-            onChange={(e) => {
-              const raw = e.target.value;
-              setQuickCode(
-                raw.includes('http') || raw.includes('room=')
-                  ? normalizeRoomCode(raw)
-                  : raw.toUpperCase(),
-              );
-            }}
-            placeholder={lang === 'ar' ? 'كود غرفة (K7M4)' : 'Room code'}
-            className={`w-full sm:w-36 rounded-xl border px-3 py-2 text-center font-mono text-xs font-bold uppercase outline-none ${
-              isChalk
-                ? 'border-white/20 bg-black/35 text-white placeholder:text-white/45'
-                : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400'
-            }`}
-          />
-          <button
-            type="submit"
-            disabled={!serverConnected || normalizeRoomCode(quickCode).length < 4}
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-extrabold text-white transition hover:bg-emerald-700 disabled:opacity-45 cursor-pointer"
-          >
-            <LogIn className="h-3.5 w-3.5" />
-            {lang === 'ar' ? 'انضم' : 'Join'}
-          </button>
-        </form>
+        <div className="w-full sm:w-auto space-y-1.5">
+          <form onSubmit={handleQuickJoin} className="flex w-full sm:w-auto items-center gap-1.5">
+            <input
+              type="text"
+              value={quickCode}
+              onChange={(e) => {
+                const raw = e.target.value;
+                onClearQuickJoinError?.();
+                setQuickCode(
+                  raw.includes('http') || raw.includes('room=')
+                    ? normalizeRoomCode(raw)
+                    : raw.toUpperCase(),
+                );
+              }}
+              placeholder={lang === 'ar' ? 'كود غرفة (K7M4)' : 'Room code'}
+              className={`w-full sm:w-36 rounded-xl border px-3 py-2 text-center font-mono text-xs font-bold uppercase outline-none ${
+                isChalk
+                  ? 'border-white/20 bg-black/35 text-white placeholder:text-white/45'
+                  : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400'
+              }`}
+            />
+            <button
+              type="submit"
+              disabled={!serverConnected || quickJoinBusy || normalizeRoomCode(quickCode).length < 4}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-extrabold text-white transition hover:bg-emerald-700 disabled:opacity-45 cursor-pointer"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              {quickJoinBusy ? '...' : lang === 'ar' ? 'انضم' : 'Join'}
+            </button>
+          </form>
+          {quickJoinError && (
+            <div
+              role="alert"
+              data-testid="hub-quick-join-error"
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                isChalk ? 'bg-rose-500/25 text-rose-200' : 'bg-rose-100 text-rose-700'
+              }`}
+            >
+              {quickJoinError}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Category 1: Board & Strategy */}

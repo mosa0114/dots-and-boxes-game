@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dots-and-boxes-v12';
+const CACHE_NAME = 'dots-and-boxes-v13';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

@@ -15,6 +15,7 @@ import {
   Dices,
   Layers,
   Spade,
+  HelpCircle,
 } from 'lucide-react';
 import type { GameType } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
@@ -30,6 +31,7 @@ interface NotebookShellProps {
   badgesCount?: number;
   onChangeGame: (game: GameType) => void;
   onOpenProfile?: () => void;
+  onOpenRules?: () => void;
   onToggleLang: () => void;
   onChangeTheme: (theme: BoardTheme) => void;
   onToggleMute: () => void;
@@ -47,6 +49,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
   badgesCount = 0,
   onChangeGame,
   onOpenProfile,
+  onOpenRules,
   onToggleLang,
   onChangeTheme,
   onToggleMute,
@@ -399,6 +402,19 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                     <span className="hidden sm:inline">{t.themeGraph}</span>
                   </button>
                 </div>
+
+                {onOpenRules && !isHubView && (
+                  <button
+                    type="button"
+                    data-testid="open-rules-btn"
+                    onClick={onOpenRules}
+                    aria-label={lang === 'ar' ? 'قواعد اللعبة' : 'Game Rules'}
+                    title={lang === 'ar' ? 'قواعد اللعبة' : 'Game Rules'}
+                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${btnBase}`}
+                  >
+                    <HelpCircle className="h-4 w-4" />
+                  </button>
+                )}
 
                 <button
                   type="button"

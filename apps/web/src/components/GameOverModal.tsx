@@ -100,12 +100,22 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
     : [];
 
   useEffect(() => {
-    confetti({
-      particleCount: 75,
-      spread: 65,
-      origin: { y: 0.65 },
-    });
-  }, []);
+    const shouldCelebrate = !isDraw && !winner?.isAI;
+    if (shouldCelebrate) {
+      confetti({
+        particleCount: 70,
+        spread: 65,
+        origin: { y: 0.65 },
+      });
+    }
+    return () => {
+      try {
+        confetti.reset();
+      } catch {
+        // ignore if canvas already cleared
+      }
+    };
+  }, [isDraw, winner?.isAI]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]">

@@ -295,7 +295,8 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
       </div>
       )}
 
-      {/* Turn Status + Blitz Timer */}
+      {/* Turn Status + Blitz Timer (hidden once match finishes so Replay mode never shows a stale turn prompt) */}
+      {state.status === 'playing' && (
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
         <div
           className={`inline-flex items-center gap-2 rounded-lg px-3 py-1 font-bold ${
@@ -364,6 +365,7 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };
