@@ -964,55 +964,72 @@ export const App: React.FC = () => {
     [],
   );
 
-  // Apply local/AI UNO action
-  const commitLocalUnoAction = useCallback((action: UnoPlayerAction, actorId?: string) => {
-    setLocalUnoState((prev) => {
-      if (!prev || prev.status !== 'playing') return prev;
-      const pid = actorId ?? prev.players[prev.currentPlayerIndex]?.id;
-      if (!pid) return prev;
-      let res;
-      if (action.type === 'play') {
-        res = playUnoCard(prev, pid, action.cardId, action.chosenColor);
-      } else if (action.type === 'draw') {
-        res = drawUnoCard(prev, pid);
-      } else if (action.type === 'pass') {
-        res = passAfterUnoDraw(prev, pid);
-      } else if (action.type === 'call-uno') {
-        res = callUno(prev, pid);
-      } else if (action.type === 'catch-uno') {
-        res = catchUnoPlayer(prev, pid);
-      } else {
-        res = challengeUnoWild4(prev, pid, action.doChallenge);
-      }
-      if (!res.ok) return prev;
-      if (res.state.status === 'finished') playWinFanfare();
-      return res.state;
-    });
-  }, []);
+  // Apply local/AI UNO action (guarded against stale double-tap draws/plays)
+  const commitLocalUnoAction = useCallback(
+    (action: UnoPlayerAction, actorId?: string, expectedMoveCount?: number) => {
+      setLocalUnoState((prev) => {
+        if (!prev || prev.status !== 'playing') return prev;
+        const isOutOfTurnShout = action.type === 'call-uno' || action.type === 'catch-uno';
+        if (
+          !isOutOfTurnShout &&
+          typeof expectedMoveCount === 'number' &&
+          prev.moveCount !== expectedMoveCount
+        ) {
+          return prev;
+        }
+        const pid = actorId ?? prev.players[prev.currentPlayerIndex]?.id;
+        if (!pid) return prev;
+        let res;
+        if (action.type === 'play') {
+          res = playUnoCard(prev, pid, action.cardId, action.chosenColor);
+        } else if (action.type === 'draw') {
+          res = drawUnoCard(prev, pid);
+        } else if (action.type === 'pass') {
+          res = passAfterUnoDraw(prev, pid);
+        } else if (action.type === 'call-uno') {
+          res = callUno(prev, pid);
+        } else if (action.type === 'catch-uno') {
+          res = catchUnoPlayer(prev, pid);
+        } else {
+          res = challengeUnoWild4(prev, pid, action.doChallenge);
+        }
+        if (!res.ok) return prev;
+        if (res.state.status === 'finished') playWinFanfare();
+        return res.state;
+      });
+    },
+    [],
+  );
 
-  // Apply local/AI Rummy 51 action
-  const commitLocalRummy51Action = useCallback((action: Rummy51PlayerAction, actorId?: string) => {
-    setLocalRummy51State((prev) => {
-      if (!prev || prev.status !== 'playing') return prev;
-      const pid = actorId ?? prev.players[prev.currentPlayerIndex]?.id;
-      if (!pid) return prev;
-      let res;
-      if (action.type === 'draw') {
-        res = drawRummyCard(prev, pid, action.source);
-      } else if (action.type === 'meld') {
-        res = meldRummyGroups(prev, pid, action.groups);
-      } else if (action.type === 'layoff') {
-        res = layOffRummyCard(prev, pid, action.cardId, action.meldId);
-      } else if (action.type === 'swap-joker') {
-        res = swapRummyJoker(prev, pid, action.cardId, action.meldId);
-      } else {
-        res = discardRummyCard(prev, pid, action.cardId);
-      }
-      if (!res.ok) return prev;
-      if (res.state.status === 'finished') playWinFanfare();
-      return res.state;
-    });
-  }, []);
+  // Apply local/AI Rummy 51 action (guarded against stale double-tap draws/discards)
+  const commitLocalRummy51Action = useCallback(
+    (action: Rummy51PlayerAction, actorId?: string, expectedMoveCount?: number) => {
+      setLocalRummy51State((prev) => {
+        if (!prev || prev.status !== 'playing') return prev;
+        if (typeof expectedMoveCount === 'number' && prev.moveCount !== expectedMoveCount) {
+          return prev;
+        }
+        const pid = actorId ?? prev.players[prev.currentPlayerIndex]?.id;
+        if (!pid) return prev;
+        let res;
+        if (action.type === 'draw') {
+          res = drawRummyCard(prev, pid, action.source);
+        } else if (action.type === 'meld') {
+          res = meldRummyGroups(prev, pid, action.groups);
+        } else if (action.type === 'layoff') {
+          res = layOffRummyCard(prev, pid, action.cardId, action.meldId);
+        } else if (action.type === 'swap-joker') {
+          res = swapRummyJoker(prev, pid, action.cardId, action.meldId);
+        } else {
+          res = discardRummyCard(prev, pid, action.cardId);
+        }
+        if (!res.ok) return prev;
+        if (res.state.status === 'finished') playWinFanfare();
+        return res.state;
+      });
+    },
+    [],
+  );
 
   // Apply local/AI Dots move
   const commitLocalMove = useCallback(
@@ -3228,6 +3245,7 @@ export const App: React.FC = () => {
                 localUnoState.players.some((p) => p.isAI)
                   ? 'human'
                   : localUnoState.players[localUnoState.currentPlayerIndex]?.id,
+                localUnoState.moveCount,
               )
             }
             theme={theme}
@@ -3285,6 +3303,7 @@ export const App: React.FC = () => {
                 localRummy51State.players.some((p) => p.isAI)
                   ? 'human'
                   : localRummy51State.players[localRummy51State.currentPlayerIndex]?.id,
+                localRummy51State.moveCount,
               )
             }
             theme={theme}

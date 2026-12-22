@@ -118,17 +118,21 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
   const [customOrder, setCustomOrder] = useState<string[] | null>(null);
   const [revealedForPlayerId, setRevealedForPlayerId] = useState<string | null>(viewerPlayerId);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [actionPending, setActionPending] = useState(false);
   const actionPendingRef = useRef(false);
 
   useEffect(() => {
     actionPendingRef.current = false;
+    setActionPending(false);
   }, [state.moveCount, state.turnPhase, state.status]);
 
   const dispatchTurnAction = (act: Rummy51PlayerAction) => {
     if (actionPendingRef.current) return;
     actionPendingRef.current = true;
+    setActionPending(true);
     window.setTimeout(() => {
       actionPendingRef.current = false;
+      setActionPending(false);
     }, 2500);
     onAction(act);
   };
@@ -325,27 +329,30 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
 
   return (
     <div className="w-full max-w-4xl mx-auto flex flex-col gap-3">
-      {/* Opponents Bar */}
-      <div className="flex flex-wrap items-center justify-center gap-2">
+      {/* Opponents Bar with Visual Fanned Card Backs */}
+      <div className="flex flex-wrap items-center justify-center gap-2.5">
         {opponents.map((opp) => {
           const count = (state.hands[opp.id] ?? []).length;
           const opened = Boolean(state.hasOpened[opp.id]);
           const isTurn = currentPlayer?.id === opp.id && state.status === 'playing';
+          const vis = Math.max(0, Math.min(count, 6));
+          const mid = (vis - 1) / 2;
           return (
             <div
               key={opp.id}
-              className={`rounded-xl px-3 py-2 border-2 flex items-center gap-2.5 ${
+              data-testid={`rummy-opponent-${opp.id}`}
+              className={`rounded-2xl px-3 py-2 border-2 flex items-center gap-3 transition-all ${
                 isTurn
                   ? isChalk
-                    ? 'bg-slate-800 border-amber-400 shadow'
-                    : 'bg-white border-amber-500 shadow'
+                    ? 'bg-slate-800 border-amber-400 shadow-md'
+                    : 'bg-white border-amber-500 shadow-md'
                   : isChalk
                     ? 'bg-slate-800/75 border-slate-700'
                     : 'bg-white/90 border-slate-200'
               }`}
             >
               <span
-                className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-black"
+                className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-black shrink-0"
                 style={{ backgroundColor: opp.color }}
               >
                 {opp.isAI ? '🤖' : opp.initial || opp.name.slice(0, 1)}
@@ -355,9 +362,6 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
                   {opp.name}
                 </div>
                 <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className={`text-[11px] font-black px-1.5 py-0.5 rounded ${isChalk ? 'bg-slate-700 text-slate-200' : 'bg-slate-100 text-slate-700'}`}>
-                    🃏 {count}
-                  </span>
                   <span
                     className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
                       opened
@@ -377,6 +381,29 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
                   </span>
                 </div>
               </div>
+              {/* Visual Fanned Card Backs + Crisp Count Badge */}
+              <div dir="ltr" className="relative flex items-end pt-1 pe-1.5">
+                {Array.from({ length: vis }).map((_, idx) => {
+                  const rot = vis === 1 ? 0 : (idx - mid) * 7;
+                  return (
+                    <span
+                      key={idx}
+                      style={{
+                        transform: `rotate(${rot}deg)`,
+                        marginLeft: idx === 0 ? 0 : -10,
+                      }}
+                      className="inline-flex w-4.5 h-6.5 rounded-[4px] bg-gradient-to-br from-amber-700 via-rose-900 to-slate-950 border border-amber-100/90 shadow-xs"
+                    />
+                  );
+                })}
+                <span
+                  className={`absolute -top-0.5 -right-0.5 min-w-[19px] h-[19px] px-1 rounded-full flex items-center justify-center text-[10px] font-black tabular-nums border-2 border-white shadow ${
+                    count <= 3 ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white'
+                  }`}
+                >
+                  {count}
+                </span>
+              </div>
             </div>
           );
         })}
@@ -390,9 +417,9 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
           <button
             type="button"
             data-testid="rummy-draw-stock"
-            disabled={!isMyTurn || aiThinking || state.turnPhase !== 'draw'}
+            disabled={!isMyTurn || aiThinking || actionPending || needsPrivacyReveal || state.turnPhase !== 'draw'}
             onClick={() => {
-              if (actionPendingRef.current) return;
+              if (actionPendingRef.current || needsPrivacyReveal) return;
               playCardFlip();
               dispatchTurnAction({ type: 'draw', source: 'stock' });
             }}
@@ -424,9 +451,9 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
                   card={topDiscard}
                   size="md"
                   testId="rummy-draw-discard"
-                  disabled={!isMyTurn || aiThinking || state.turnPhase !== 'draw'}
+                  disabled={!isMyTurn || aiThinking || actionPending || needsPrivacyReveal || state.turnPhase !== 'draw'}
                   onClick={() => {
-                    if (actionPendingRef.current) return;
+                    if (actionPendingRef.current || needsPrivacyReveal) return;
                     playCardFlip();
                     dispatchTurnAction({ type: 'draw', source: 'discard' });
                   }}
