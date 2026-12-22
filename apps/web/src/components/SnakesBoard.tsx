@@ -59,12 +59,12 @@ const PIP_LAYOUTS: Record<number, Array<[number, number]>> = {
 };
 
 const CUBE_ROTATIONS: Record<number, string> = {
-  1: 'rotateX(0deg) rotateY(0deg)',
-  2: 'rotateX(0deg) rotateY(180deg)',
-  3: 'rotateX(0deg) rotateY(-90deg)',
-  4: 'rotateX(0deg) rotateY(90deg)',
-  5: 'rotateX(-90deg) rotateY(0deg)',
-  6: 'rotateX(90deg) rotateY(0deg)',
+  1: 'rotateX(-14deg) rotateY(16deg)',
+  2: 'rotateX(-14deg) rotateY(196deg)',
+  3: 'rotateX(-14deg) rotateY(-74deg)',
+  4: 'rotateX(-14deg) rotateY(106deg)',
+  5: 'rotateX(-104deg) rotateZ(-16deg)',
+  6: 'rotateX(76deg) rotateZ(16deg)',
 };
 
 const DiceFacePips: React.FC<{ value: number }> = ({ value }) => (
@@ -295,7 +295,7 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
                   className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-extrabold shadow-sm shrink-0"
                   style={{ backgroundColor: p.color }}
                 >
-                  {p.initial || p.name.slice(0, 1)}
+                  {p.isAI ? '🤖' : p.initial || p.name.slice(0, 1)}
                 </span>
                 <div className="min-w-0">
                   <div
@@ -480,7 +480,10 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
               const dist = Math.hypot(dx, dy);
               const perpX = -dy / dist;
               const perpY = dx / dist;
-              const bend = Math.min(95, dist * 0.28) * (idx % 2 === 0 ? 1 : -1);
+              const bend =
+                sn.from === 99
+                  ? -48
+                  : Math.min(90, dist * 0.26) * (idx % 2 === 0 ? 1 : -1);
               const c1x = head.x + dx * 0.33 + perpX * bend;
               const c1y = head.y + dy * 0.33 + perpY * bend;
               const c2x = head.x + dx * 0.68 - perpX * bend;

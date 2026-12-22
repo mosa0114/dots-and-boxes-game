@@ -204,8 +204,8 @@ export const XOBoard: React.FC<XOBoardProps> = ({
       <div className="flex flex-col items-center w-full" data-testid="ultimate-xo-board">
         <div
           dir="ltr"
-          className={`grid grid-cols-3 grid-rows-3 gap-1.5 sm:gap-2 w-full max-w-[490px] aspect-square rounded-2xl border-2 p-1.5 sm:p-2 ${
-            isChalk ? 'border-white/25 bg-black/25' : 'border-slate-400/80 bg-white/70'
+          className={`grid grid-cols-3 grid-rows-3 gap-1 sm:gap-2 w-full max-w-[500px] aspect-square rounded-2xl border-2 p-1 sm:p-2 shadow-md ${
+            isChalk ? 'border-white/30 bg-black/30' : 'border-slate-500/85 bg-slate-100/80'
           }`}
         >
           {[0, 1, 2].map((br) =>
@@ -241,8 +241,8 @@ export const XOBoard: React.FC<XOBoardProps> = ({
                           ? 'bg-white/10 shadow-md'
                           : 'bg-blue-50/70 shadow-sm'
                         : isChalk
-                          ? 'border-white/15 bg-black/20 opacity-85'
-                          : 'border-slate-300/80 bg-white/60 opacity-85'
+                          ? 'border-white/25 bg-black/25 opacity-90'
+                          : 'border-slate-400/90 bg-white/85 opacity-95'
                   }`}
                   style={
                     isForcedTarget && canInteract
@@ -271,14 +271,14 @@ export const XOBoard: React.FC<XOBoardProps> = ({
                           data-testid={`xo-cell-${r}-${c}`}
                           disabled={!playable}
                           onClick={() => playable && onMove({ row: r, col: c })}
-                          className={`relative aspect-square flex items-center justify-center rounded-md border text-sm sm:text-base font-extrabold font-hand-en transition ${
+                          className={`relative aspect-square flex items-center justify-center rounded-md border text-lg sm:text-2xl leading-none font-black font-hand-en transition ${
                             isLast
                               ? isChalk
-                                ? 'bg-amber-300/25 border-amber-300/60'
-                                : 'bg-amber-100 border-amber-400'
+                                ? 'bg-amber-300/30 border-amber-300'
+                                : 'bg-amber-100 border-amber-500'
                               : isChalk
-                                ? 'border-white/15 bg-black/20'
-                                : 'border-slate-200 bg-white/90'
+                                ? 'border-white/25 bg-black/25'
+                                : 'border-slate-300 bg-white'
                           } ${playable ? 'cursor-pointer hover:bg-blue-500/15' : 'cursor-default'}`}
                           style={ink ? { color: ink } : undefined}
                         >

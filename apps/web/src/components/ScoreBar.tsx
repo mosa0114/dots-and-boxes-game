@@ -14,6 +14,8 @@ export interface ScoreBarGameView {
 interface ScoreBarProps {
   state: GameState | ScoreBarGameView;
   gameType?: GameType;
+  /** Hide duplicate player score cards for games that render their own rich player strips */
+  compactMode?: boolean;
   theme: BoardTheme;
   lang: Lang;
   isOnline?: boolean;
@@ -41,6 +43,7 @@ function formatTotalClock(ms: number): string {
 export const ScoreBar: React.FC<ScoreBarProps> = ({
   state,
   gameType = 'dots',
+  compactMode = false,
   theme,
   lang,
   isOnline = false,
@@ -174,7 +177,8 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
         </div>
       )}
 
-      {/* Players Score Cards */}
+      {/* Players Score Cards (omitted in compactMode to avoid duplicate player rows) */}
+      {!compactMode && (
       <div
         className={`grid gap-2 ${
           state.players.length === 2
@@ -289,6 +293,7 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
           );
         })}
       </div>
+      )}
 
       {/* Turn Status + Blitz Timer */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">

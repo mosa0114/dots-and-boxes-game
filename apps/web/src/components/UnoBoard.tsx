@@ -292,7 +292,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
                 className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-black shrink-0"
                 style={{ backgroundColor: opp.color }}
               >
-                {opp.name.slice(0, 1)}
+                {opp.isAI ? '🤖' : opp.initial || opp.name.slice(0, 1)}
               </span>
               <div>
                 <div className={`text-xs font-bold ${isChalk ? 'text-slate-100' : 'text-slate-800'}`}>
@@ -625,21 +625,30 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
             <div
               data-testid="uno-hand"
               dir="ltr"
-              className="flex items-end justify-start sm:justify-center gap-1 sm:gap-1.5 overflow-x-auto pb-3 pt-5 px-2"
+              className="flex flex-wrap items-end justify-center gap-y-3 pb-2 pt-4 px-2"
             >
               {myHand.map((card, idx) => {
                 const playable =
                   isMyTurn && !aiThinking && canPlayUnoCard(state, effectiveViewerId, card);
+                const overlapCls =
+                  idx === 0
+                    ? ''
+                    : myHand.length >= 9
+                      ? '-ms-5 sm:-ms-4'
+                      : myHand.length >= 6
+                        ? '-ms-3.5 sm:-ms-2.5'
+                        : 'ms-1 sm:ms-1.5';
                 const mid = (myHand.length - 1) / 2;
                 const offset = idx - mid;
-                const angle = myHand.length <= 12 ? Math.max(-10, Math.min(10, offset * 1.9)) : 0;
-                const archY = myHand.length <= 12 ? Math.min(10, Math.abs(offset) * 1.6) : 0;
+                const angle = myHand.length <= 8 ? Math.max(-7, Math.min(7, offset * 1.4)) : 0;
                 return (
                   <div
                     key={card.id}
+                    className={`${overlapCls} relative transition-transform duration-150 hover:z-30 ${
+                      playable ? 'z-10' : 'z-0'
+                    }`}
                     style={{
-                      transform: `rotate(${angle}deg) translateY(${archY}px)`,
-                      transition: 'transform 180ms ease',
+                      transform: `rotate(${angle}deg)`,
                     }}
                   >
                     <UnoCardVisual

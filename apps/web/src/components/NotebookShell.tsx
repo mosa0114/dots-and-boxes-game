@@ -24,6 +24,7 @@ interface NotebookShellProps {
   theme: BoardTheme;
   muted: boolean;
   activeGame: GameType;
+  isHubView?: boolean;
   disableGameSwitch?: boolean;
   disableTwoPlayerGames?: boolean;
   badgesCount?: number;
@@ -40,6 +41,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
   theme,
   muted,
   activeGame,
+  isHubView = false,
   disableGameSwitch = false,
   disableTwoPlayerGames = false,
   badgesCount = 0,
@@ -177,38 +179,46 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
               {/* Title */}
               <div>
                 <h1
-                  className={`text-2xl sm:text-3xl font-bold tracking-tight leading-tight ${
+                  className={`text-2xl sm:text-3xl font-bold tracking-tight leading-normal pb-0.5 ${
                     lang === 'ar' ? 'font-hand-ar' : 'font-hand-en text-3xl sm:text-4xl'
                   } ${isChalk ? 'text-amber-100' : 'text-slate-900'}`}
                 >
-                  {activeGame === 'chess'
-                    ? t.chessTitle
-                    : activeGame === 'xo'
-                      ? t.xoTitle
-                      : activeGame === 'snakes'
-                        ? t.snakesTitle
-                        : activeGame === 'uno'
-                          ? t.unoTitle
-                          : activeGame === 'rummy51'
-                            ? t.rummy51Title
-                            : t.appTitle}
+                  {isHubView
+                    ? lang === 'ar'
+                      ? 'ألعاب الدفتر والقلم'
+                      : 'Pen & Paper Arcade'
+                    : activeGame === 'chess'
+                      ? t.chessTitle
+                      : activeGame === 'xo'
+                        ? t.xoTitle
+                        : activeGame === 'snakes'
+                          ? t.snakesTitle
+                          : activeGame === 'uno'
+                            ? t.unoTitle
+                            : activeGame === 'rummy51'
+                              ? t.rummy51Title
+                              : t.appTitle}
                 </h1>
                 <p
-                  className={`text-xs sm:text-sm ${
+                  className={`mt-0.5 text-xs sm:text-sm ${
                     isChalk ? 'text-emerald-100/75' : 'text-slate-500'
                   }`}
                 >
-                  {activeGame === 'chess'
-                    ? t.chessSubtitle
-                    : activeGame === 'xo'
-                      ? t.xoSubtitle
-                      : activeGame === 'snakes'
-                        ? t.snakesSubtitle
-                        : activeGame === 'uno'
-                          ? t.unoSubtitle
-                          : activeGame === 'rummy51'
-                            ? t.rummy51Subtitle
-                            : t.appSubtitle}
+                  {isHubView
+                    ? lang === 'ar'
+                      ? 'صالة 6 ألعاب كلاسيكية وورق — أونلاين، ذكاء اصطناعي، ومحلي'
+                      : '6 Classic Board & Card Games — Online, AI & Pass-and-Play'
+                    : activeGame === 'chess'
+                      ? t.chessSubtitle
+                      : activeGame === 'xo'
+                        ? t.xoSubtitle
+                        : activeGame === 'snakes'
+                          ? t.snakesSubtitle
+                          : activeGame === 'uno'
+                            ? t.unoSubtitle
+                            : activeGame === 'rummy51'
+                              ? t.rummy51Subtitle
+                              : t.appSubtitle}
                 </p>
               </div>
 
@@ -225,8 +235,8 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                       : 'border-blue-300 bg-blue-600 text-white hover:bg-blue-700'
                   }`}
                 >
-                  <ActiveIcon className="h-4 w-4" />
-                  <span>{activeEntry.label}</span>
+                  {isHubView ? <LayoutGrid className="h-4 w-4" /> : <ActiveIcon className="h-4 w-4" />}
+                  <span>{isHubView ? t.gameLibraryLabel : activeEntry.label}</span>
                   <ChevronDown
                     className={`h-4 w-4 transition-transform ${libraryOpen ? 'rotate-180' : ''}`}
                   />
@@ -347,7 +357,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                     type="button"
                     title={t.themeNotebook}
                     onClick={() => onChangeTheme('notebook')}
-                    className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
+                    className={`flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
                       theme === 'notebook'
                         ? activeThemeBtn
                         : isChalk
@@ -362,7 +372,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                     type="button"
                     title={t.themeChalkboard}
                     onClick={() => onChangeTheme('chalkboard')}
-                    className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
+                    className={`flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
                       theme === 'chalkboard'
                         ? activeThemeBtn
                         : isChalk
@@ -377,7 +387,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                     type="button"
                     title={t.themeGraph}
                     onClick={() => onChangeTheme('graph')}
-                    className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
+                    className={`flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
                       theme === 'graph'
                         ? activeThemeBtn
                         : isChalk

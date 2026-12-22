@@ -115,6 +115,7 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [stagedGroups, setStagedGroups] = useState<string[][]>([]);
   const [sortMode, setSortMode] = useState<'suit' | 'rank'>('suit');
+  const [customOrder, setCustomOrder] = useState<string[] | null>(null);
   const [revealedForPlayerId, setRevealedForPlayerId] = useState<string | null>(viewerPlayerId);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
@@ -153,14 +154,31 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
     revealedForPlayerId !== currentPlayer.id;
 
   const sortedHand = useMemo(() => {
-    const copy = [...rawHand];
+    const autoSorted = [...rawHand];
     if (sortMode === 'suit') {
-      copy.sort((a, b) => SUIT_ORDER[a.suit] - SUIT_ORDER[b.suit] || a.rank - b.rank);
+      autoSorted.sort((a, b) => SUIT_ORDER[a.suit] - SUIT_ORDER[b.suit] || a.rank - b.rank);
     } else {
-      copy.sort((a, b) => a.rank - b.rank || SUIT_ORDER[a.suit] - SUIT_ORDER[b.suit]);
+      autoSorted.sort((a, b) => a.rank - b.rank || SUIT_ORDER[a.suit] - SUIT_ORDER[b.suit]);
     }
-    return copy;
-  }, [rawHand, sortMode]);
+    if (!customOrder) return autoSorted;
+    const rankPos = new Map(customOrder.map((id, idx) => [id, idx]));
+    return autoSorted.sort((a, b) => {
+      const pa = rankPos.get(a.id) ?? 999;
+      const pb = rankPos.get(b.id) ?? 999;
+      return pa - pb;
+    });
+  }, [rawHand, sortMode, customOrder]);
+
+  const moveSelectedCard = (delta: -1 | 1) => {
+    if (selectedIds.length !== 1) return;
+    const ids = sortedHand.map((c) => c.id);
+    const idx = ids.indexOf(selectedIds[0]);
+    if (idx === -1) return;
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= ids.length) return;
+    [ids[idx], ids[nextIdx]] = [ids[nextIdx], ids[idx]];
+    setCustomOrder(ids);
+  };
 
   const cardById = useMemo(() => new Map(rawHand.map((c) => [c.id, c])), [rawHand]);
   const stagedIdSet = useMemo(() => new Set(stagedGroups.flat()), [stagedGroups]);
@@ -311,7 +329,7 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
                 className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-black"
                 style={{ backgroundColor: opp.color }}
               >
-                {opp.name.slice(0, 1)}
+                {opp.isAI ? '🤖' : opp.initial || opp.name.slice(0, 1)}
               </span>
               <div>
                 <div className={`text-xs font-bold ${isChalk ? 'text-slate-100' : 'text-slate-800'}`}>
@@ -599,13 +617,42 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {selectedIds.length === 1 && (
+                <div dir="ltr" className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-testid="rummy-move-left"
+                    title={lang === 'ar' ? 'حرّك الورقة يساراً' : 'Move card left'}
+                    onClick={() => moveSelectedCard(-1)}
+                    className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-black cursor-pointer ${
+                      isChalk ? 'bg-slate-700 text-amber-200 hover:bg-slate-600' : 'bg-amber-100 text-amber-900 hover:bg-amber-200'
+                    }`}
+                  >
+                    ◀
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="rummy-move-right"
+                    title={lang === 'ar' ? 'حرّك الورقة يميناً' : 'Move card right'}
+                    onClick={() => moveSelectedCard(1)}
+                    className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-black cursor-pointer ${
+                      isChalk ? 'bg-slate-700 text-amber-200 hover:bg-slate-600' : 'bg-amber-100 text-amber-900 hover:bg-amber-200'
+                    }`}
+                  >
+                    ▶
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 data-testid="rummy-sort-suit"
-                onClick={() => setSortMode('suit')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                  sortMode === 'suit'
+                onClick={() => {
+                  setCustomOrder(null);
+                  setSortMode('suit');
+                }}
+                className={`min-h-8 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                  sortMode === 'suit' && !customOrder
                     ? 'bg-indigo-600 text-white'
                     : isChalk
                       ? 'bg-slate-700 text-slate-300'
@@ -617,9 +664,12 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
               <button
                 type="button"
                 data-testid="rummy-sort-rank"
-                onClick={() => setSortMode('rank')}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
-                  sortMode === 'rank'
+                onClick={() => {
+                  setCustomOrder(null);
+                  setSortMode('rank');
+                }}
+                className={`min-h-8 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                  sortMode === 'rank' && !customOrder
                     ? 'bg-indigo-600 text-white'
                     : isChalk
                       ? 'bg-slate-700 text-slate-300'
@@ -737,19 +787,37 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
           ) : (
             <div
               data-testid="rummy-hand"
-              className="flex items-end gap-1 sm:gap-1.5 overflow-x-auto pb-2 pt-4 px-1"
+              dir="ltr"
+              className="flex flex-wrap items-end justify-center gap-y-2.5 pb-2 pt-4 px-2"
             >
-              {sortedHand.map((card) => (
-                <PlayingCard
-                  key={card.id}
-                  card={card}
-                  selected={selectedIds.includes(card.id)}
-                  staged={stagedIdSet.has(card.id)}
-                  disabled={!isMyTurn || aiThinking}
-                  testId={`rummy-card-${card.id}`}
-                  onClick={() => toggleSelect(card.id)}
-                />
-              ))}
+              {sortedHand.map((card, idx) => {
+                const isSel = selectedIds.includes(card.id);
+                const overlapCls =
+                  idx === 0
+                    ? ''
+                    : sortedHand.length >= 12
+                      ? '-ms-5 sm:-ms-4.5'
+                      : sortedHand.length >= 8
+                        ? '-ms-3.5 sm:-ms-3'
+                        : 'ms-1';
+                return (
+                  <div
+                    key={card.id}
+                    className={`${overlapCls} relative transition-transform hover:z-30 ${
+                      isSel ? 'z-20' : 'z-0'
+                    }`}
+                  >
+                    <PlayingCard
+                      card={card}
+                      selected={isSel}
+                      staged={stagedIdSet.has(card.id)}
+                      disabled={!isMyTurn || aiThinking}
+                      testId={`rummy-card-${card.id}`}
+                      onClick={() => toggleSelect(card.id)}
+                    />
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

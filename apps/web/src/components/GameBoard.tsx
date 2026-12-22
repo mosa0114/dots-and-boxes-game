@@ -382,6 +382,20 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           {/* Rough.js hand-drawn ink layer */}
           <g ref={roughLayerRef} className="pointer-events-none" />
 
+          {/* Clear midpoint pulse beacon on the last drawn line */}
+          {state.lastMove && (() => {
+            const lm = state.lastMove;
+            const mx = pad + (lm.orientation === 'h' ? lm.col + 0.5 : lm.col) * spacing;
+            const my = pad + (lm.orientation === 'v' ? lm.row + 0.5 : lm.row) * spacing;
+            const ink = getThemedInk(playerMap.get(lm.playerId)?.color ?? '#1D4ED8', theme);
+            return (
+              <g className="pointer-events-none" aria-hidden="true">
+                <circle cx={mx} cy={my} r={9} fill={ink} opacity={0.28} className="animate-ping" style={{ transformOrigin: `${mx}px ${my}px` }} />
+                <circle cx={mx} cy={my} r={4.5} fill={ink} stroke="#FFFFFF" strokeWidth={1.8} />
+              </g>
+            );
+          })()}
+
           {/* Handwritten player initials inside closed boxes */}
           <g className="pointer-events-none">
             {state.boxes.map((rowArr, r) =>

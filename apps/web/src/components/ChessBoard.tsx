@@ -224,6 +224,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const isChalk = theme === 'chalkboard';
 
   const [selectedSq, setSelectedSq] = useState<string | null>(null);
+  const [dragFromSq, setDragFromSq] = useState<string | null>(null);
   const [manualFlip, setManualFlip] = useState(false);
   const [pendingPromotion, setPendingPromotion] = useState<{ from: string; to: string } | null>(
     null,
@@ -700,6 +701,18 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     data-piece={cell ? `${cell.color}${cell.type}` : ''}
                     aria-label={`${sq}${cell ? ` ${cell.color}${cell.type}` : ''}`}
                     onClick={() => handleSquareClick(sq, cell)}
+                    onDragOver={(e) => {
+                      if (dragFromSq && legalByTarget.has(sq)) {
+                        e.preventDefault();
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (dragFromSq && legalByTarget.has(sq)) {
+                        handleSquareClick(sq, cell);
+                      }
+                      setDragFromSq(null);
+                    }}
                     className={`relative aspect-square w-full h-full flex items-center justify-center p-0.5 transition-transform focus:outline-none ${
                       isOwnMovable || legalMove ? 'cursor-pointer' : 'cursor-default'
                     }`}
@@ -742,7 +755,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     {visualCol === 0 && (
                       <span
                         aria-hidden="true"
-                        className={`pointer-events-none absolute top-0.5 left-1 text-[9px] sm:text-[10px] font-bold leading-none ${
+                        className={`pointer-events-none absolute top-[1px] left-[2px] text-[8px] sm:text-[10px] font-bold leading-none opacity-80 ${
                           isLight ? squarePalette.coordLight : squarePalette.coordDark
                         }`}
                       >
@@ -752,7 +765,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     {visualRow === 7 && (
                       <span
                         aria-hidden="true"
-                        className={`pointer-events-none absolute bottom-0.5 right-1 text-[9px] sm:text-[10px] font-bold leading-none ${
+                        className={`pointer-events-none absolute bottom-[1px] right-[2px] text-[8px] sm:text-[10px] font-bold leading-none opacity-80 ${
                           isLight ? squarePalette.coordLight : squarePalette.coordDark
                         }`}
                       >
@@ -761,9 +774,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     )}
                     {cell && (
                       <div
-                        className={`relative z-20 h-[86%] w-[86%] transition-transform ${
+                        draggable={isOwnMovable}
+                        onDragStart={() => {
+                          if (!isOwnMovable) return;
+                          setDragFromSq(sq);
+                          setSelectedSq(sq);
+                        }}
+                        onDragEnd={() => setDragFromSq(null)}
+                        className={`relative z-20 h-[84%] w-[84%] transition-transform ${
                           isSelected ? 'scale-110 -translate-y-0.5' : ''
-                        }`}
+                        } ${isOwnMovable ? 'cursor-grab active:cursor-grabbing' : ''}`}
                       >
                         <ChessPieceSvg type={cell.type} color={cell.color} />
                       </div>

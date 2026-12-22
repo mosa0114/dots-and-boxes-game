@@ -2159,6 +2159,7 @@ export const App: React.FC = () => {
       theme={theme}
       muted={muted}
       activeGame={activeGame}
+      isHubView={showHub && !onlineRoom && !inActiveMatch}
       disableGameSwitch={disableGameSwitch}
       disableTwoPlayerGames={disableTwoPlayerGames}
       badgesCount={guestProfile.stats.badges.length}
@@ -2347,7 +2348,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setConfirmTapMode((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold opacity-80 hover:opacity-100"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-current/15 px-2.5 py-1.5 text-xs font-semibold opacity-85 hover:opacity-100"
             >
               {confirmTapMode ? (
                 <CheckSquare className="h-4 w-4 text-blue-600" />
@@ -2527,6 +2528,7 @@ export const App: React.FC = () => {
           <ScoreBar
             state={onlineChessScoreView}
             gameType="chess"
+            compactMode
             theme={theme}
             lang={lang}
             isOnline
@@ -2694,7 +2696,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setConfirmTapMode((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold opacity-80 hover:opacity-100"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-current/15 px-2.5 py-1.5 text-xs font-semibold opacity-85 hover:opacity-100"
             >
               {confirmTapMode ? (
                 <CheckSquare className="h-4 w-4 text-blue-600" />
@@ -2785,6 +2787,7 @@ export const App: React.FC = () => {
           <ScoreBar
             state={localChessScoreView}
             gameType="chess"
+            compactMode
             theme={theme}
             lang={lang}
             myPlayerId={localChessState.players.some((p) => p.isAI) ? 'human' : undefined}
@@ -2875,6 +2878,7 @@ export const App: React.FC = () => {
           <ScoreBar
             state={genericToScoreView(onlineRoom.snakesState, onlineRoom.seriesStats)}
             gameType="snakes"
+            compactMode
             theme={theme}
             lang={lang}
             isOnline
@@ -2966,6 +2970,7 @@ export const App: React.FC = () => {
           <ScoreBar
             state={genericToScoreView(onlineRoom.unoState, onlineRoom.seriesStats)}
             gameType="uno"
+            compactMode
             theme={theme}
             lang={lang}
             isOnline
@@ -3053,6 +3058,7 @@ export const App: React.FC = () => {
           <ScoreBar
             state={genericToScoreView(onlineRoom.rummy51State, onlineRoom.seriesStats)}
             gameType="rummy51"
+            compactMode
             theme={theme}
             lang={lang}
             isOnline
@@ -3124,6 +3130,7 @@ export const App: React.FC = () => {
           <ScoreBar
             state={genericToScoreView(localSnakesState, localSeriesStats)}
             gameType="snakes"
+            compactMode
             theme={theme}
             lang={lang}
             myPlayerId={localSnakesState.players.some((p) => p.isAI) ? 'human' : undefined}
@@ -3184,6 +3191,7 @@ export const App: React.FC = () => {
           <ScoreBar
             state={genericToScoreView(localUnoState, localSeriesStats)}
             gameType="uno"
+            compactMode
             theme={theme}
             lang={lang}
             myPlayerId={localUnoState.players.some((p) => p.isAI) ? 'human' : undefined}
@@ -3254,6 +3262,7 @@ export const App: React.FC = () => {
           <ScoreBar
             state={genericToScoreView(localRummy51State, localSeriesStats)}
             gameType="rummy51"
+            compactMode
             theme={theme}
             lang={lang}
             myPlayerId={localRummy51State.players.some((p) => p.isAI) ? 'human' : undefined}
