@@ -88,6 +88,227 @@ function squareCenter(sq: number): { x: number; y: number } {
   return { x: col * 100 + 50, y: row * 100 + 50 };
 }
 
+const ALL_SNAKES_SQUARES = Array.from({ length: 100 }, (_, i) => {
+  const num = i + 1;
+  const { row, col } = getSnakesSquareCoords(num);
+  return { num, row, col };
+});
+
+const ALL_LADDERS = SNAKES_AND_LADDERS_MAP.filter((x) => x.type === 'ladder');
+const ALL_SNAKES = SNAKES_AND_LADDERS_MAP.filter((x) => x.type === 'snake');
+
+/** Memoized static 10x10 SVG board (tiles + ladders + snakes + corner numbers): never re-reconciles during 130ms token hops! */
+const StaticSnakesTilesAndArt = React.memo<{ theme: BoardTheme }>(({ theme }) => {
+  const isChalk = theme === 'chalkboard';
+  const cellPalette = isChalk
+    ? ['#1e293b', '#263349', '#24303f', '#1c2a3a']
+    : theme === 'graph'
+      ? ['#f0fdff', '#f8fafc', '#e6f6fe', '#ffffff']
+      : ['#fffef9', '#fef7e4', '#eef8ff', '#fdf2f8'];
+
+  return (
+    <>
+      {/* LAYER 1: 100 Tile Backgrounds */}
+      {ALL_SNAKES_SQUARES.map(({ num, row, col }) => {
+        const fill =
+          num === 100
+            ? isChalk
+              ? '#065f46'
+              : '#bbf7d0'
+            : num === 1
+              ? isChalk
+                ? '#1e3a8a'
+                : '#dbeafe'
+              : cellPalette[(row * 3 + col) % cellPalette.length];
+        return (
+          <g key={`tile-${num}`}>
+            <rect
+              x={col * 100}
+              y={row * 100}
+              width={100}
+              height={100}
+              fill={fill}
+              stroke={isChalk ? '#334155' : '#d6dee8'}
+              strokeWidth={2}
+            />
+            {num === 100 && (
+              <text x={col * 100 + 54} y={row * 100 + 74} textAnchor="middle" fontSize={36}>
+                🏆
+              </text>
+            )}
+            {num === 1 && (
+              <text x={col * 100 + 54} y={row * 100 + 74} textAnchor="middle" fontSize={28}>
+                🚩
+              </text>
+            )}
+          </g>
+        );
+      })}
+
+      {/* LAYER 2A: Sleek SVG Ladders */}
+      {ALL_LADDERS.map((lad, idx) => {
+        const p1 = squareCenter(lad.from);
+        const p2 = squareCenter(lad.to);
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const dist = Math.hypot(dx, dy);
+        const nx = (-dy / dist) * 12;
+        const ny = (dx / dist) * 12;
+        const rungCount = Math.max(4, Math.floor(dist / 40));
+        const rungs = Array.from({ length: rungCount }, (_, r) => {
+          const t = (r + 1) / (rungCount + 1);
+          const cx = p1.x + dx * t;
+          const cy = p1.y + dy * t;
+          return { x1: cx - nx, y1: cy - ny, x2: cx + nx, y2: cy + ny };
+        });
+        const woodMain = isChalk ? '#fbbf24' : '#b45309';
+        const woodLight = isChalk ? '#fde68a' : '#f59e0b';
+        return (
+          <g key={`lad-${idx}`} opacity={0.86}>
+            {rungs.map((rg, rIdx) => (
+              <line
+                key={rIdx}
+                x1={rg.x1}
+                y1={rg.y1}
+                x2={rg.x2}
+                y2={rg.y2}
+                stroke={woodLight}
+                strokeWidth={6}
+                strokeLinecap="round"
+              />
+            ))}
+            <line
+              x1={p1.x - nx}
+              y1={p1.y - ny}
+              x2={p2.x - nx}
+              y2={p2.y - ny}
+              stroke={woodMain}
+              strokeWidth={7.5}
+              strokeLinecap="round"
+            />
+            <line
+              x1={p1.x + nx}
+              y1={p1.y + ny}
+              x2={p2.x + nx}
+              y2={p2.y + ny}
+              stroke={woodMain}
+              strokeWidth={7.5}
+              strokeLinecap="round"
+            />
+            <circle cx={p1.x} cy={p1.y} r={9} fill="#10b981" stroke="#ffffff" strokeWidth={2} />
+            <text
+              x={p1.x}
+              y={p1.y + 3.5}
+              textAnchor="middle"
+              fontSize={10}
+              fontWeight={900}
+              fill="#ffffff"
+            >
+              ▲
+            </text>
+          </g>
+        );
+      })}
+
+      {/* LAYER 2B: Smooth Curvy Bezier SVG Snakes */}
+      {ALL_SNAKES.map((sn, idx) => {
+        const head = squareCenter(sn.from);
+        const tail = squareCenter(sn.to);
+        const dx = tail.x - head.x;
+        const dy = tail.y - head.y;
+        const dist = Math.hypot(dx, dy);
+        const perpX = -dy / dist;
+        const perpY = dx / dist;
+        const bend =
+          sn.from === 99
+            ? -46
+            : Math.min(82, dist * 0.24) * (idx % 2 === 0 ? 1 : -1);
+        const c1x = head.x + dx * 0.33 + perpX * bend;
+        const c1y = head.y + dy * 0.33 + perpY * bend;
+        const c2x = head.x + dx * 0.68 - perpX * bend;
+        const c2y = head.y + dy * 0.68 - perpY * bend;
+        const d = `M ${head.x} ${head.y} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${tail.x} ${tail.y}`;
+        const pal = SNAKE_PALETTES[idx % SNAKE_PALETTES.length];
+        const headAngle = (Math.atan2(c1y - head.y, c1x - head.x) * 180) / Math.PI;
+        return (
+          <g key={`sn-${idx}`} opacity={0.88}>
+            <path d={d} fill="none" stroke={pal.stroke} strokeWidth={15.5} strokeLinecap="round" />
+            <path d={d} fill="none" stroke={pal.body} strokeWidth={11} strokeLinecap="round" />
+            <path
+              d={d}
+              fill="none"
+              stroke={pal.belly}
+              strokeWidth={4.5}
+              strokeDasharray="9 13"
+              strokeLinecap="round"
+            />
+            <g transform={`translate(${head.x}, ${head.y}) rotate(${headAngle + 180})`}>
+              <ellipse
+                cx={0}
+                cy={0}
+                rx={15}
+                ry={11.5}
+                fill={pal.body}
+                stroke={pal.stroke}
+                strokeWidth={2.5}
+              />
+              <path
+                d="M 14 0 L 23 0 M 23 0 L 28 -3.5 M 23 0 L 28 3.5"
+                stroke="#ef4444"
+                strokeWidth={2.2}
+                strokeLinecap="round"
+              />
+              <circle cx={5} cy={-4.5} r={3.4} fill="#ffffff" />
+              <circle cx={5} cy={4.5} r={3.4} fill="#ffffff" />
+              <circle cx={6.2} cy={-4.5} r={1.8} fill="#0f172a" />
+              <circle cx={6.2} cy={4.5} r={1.8} fill="#0f172a" />
+            </g>
+          </g>
+        );
+      })}
+
+      {/* LAYER 3: Crisp High-Contrast Square Number Badges ON TOP of Ladders & Snakes */}
+      {ALL_SNAKES_SQUARES.map(({ num, row, col }) => {
+        const x = col * 100 + 6;
+        const y = row * 100 + 6;
+        const pillW = num >= 100 ? 46 : num >= 10 ? 34 : 24;
+        return (
+          <g key={`num-${num}`}>
+            <rect
+              x={x}
+              y={y}
+              width={pillW}
+              height={23}
+              rx={6}
+              fill={
+                num === 100
+                  ? '#15803d'
+                  : num === 1
+                    ? '#1d4ed8'
+                    : isChalk
+                      ? 'rgba(15, 23, 42, 0.82)'
+                      : 'rgba(255, 255, 255, 0.88)'
+              }
+            />
+            <text
+              x={x + pillW / 2}
+              y={y + 16.5}
+              textAnchor="middle"
+              fontSize={16}
+              fontWeight={800}
+              fill={
+                num === 100 || num === 1 ? '#ffffff' : isChalk ? '#e2e8f0' : '#334155'
+              }
+            >
+              {num}
+            </text>
+          </g>
+        );
+      })}
+    </>
+  );
+});
+
 export const SnakesBoard: React.FC<SnakesBoardProps> = ({
   state,
   canRoll,
@@ -233,26 +454,6 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
     timersRef.current.push(revealTid);
   }, [state]);
 
-  const squares = useMemo(() => {
-    const arr: Array<{ num: number; row: number; col: number }> = [];
-    for (let sq = 1; sq <= 100; sq++) {
-      const { row, col } = getSnakesSquareCoords(sq);
-      arr.push({ num: sq, row, col });
-    }
-    return arr;
-  }, []);
-
-  const ladders = useMemo(
-    () => SNAKES_AND_LADDERS_MAP.filter((x) => x.type === 'ladder'),
-    [],
-  );
-  const snakes = useMemo(
-    () => SNAKES_AND_LADDERS_MAP.filter((x) => x.type === 'snake'),
-    [],
-  );
-
-  const activeTrailSet = useMemo(() => new Set(activeTrail), [activeTrail]);
-
   // Group players sharing the same square to apply neat offsets
   const squareOccupants = useMemo(() => {
     const map = new Map<number, string[]>();
@@ -313,12 +514,6 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
       ? `${dicePrefix} • تقدّم إلى المربع ${settledEvent.to}`
       : `${dicePrefix} • moved to square ${settledEvent.to}`;
   }, [settledEvent, settledPlayer, lang]);
-
-  const cellPalette = isChalk
-    ? ['#1e293b', '#263349', '#24303f', '#1c2a3a']
-    : theme === 'graph'
-      ? ['#f0fdff', '#f8fafc', '#e6f6fe', '#ffffff']
-      : ['#fffef9', '#fef7e4', '#eef8ff', '#fdf2f8'];
 
   const rollDisabled =
     !canRoll ||
@@ -458,262 +653,29 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
           className="w-full h-auto block select-none rounded-xl"
           data-testid="snakes-board-svg"
         >
-          {/* LAYER 1: 100 Tile Backgrounds + Last-Move Path Glow */}
-          {squares.map(({ num, row, col }) => {
-            const onTrail = activeTrailSet.has(num);
-            const fill =
-              num === 100
-                ? isChalk
-                  ? '#065f46'
-                  : '#bbf7d0'
-                : num === 1
-                  ? isChalk
-                    ? '#1e3a8a'
-                    : '#dbeafe'
-                  : cellPalette[(row * 3 + col) % cellPalette.length];
+          {/* Memoized Static Board Layer (~400 SVG nodes: rendered ONCE per theme, 0ms cost during hops!) */}
+          <StaticSnakesTilesAndArt theme={theme} />
+
+          {/* Lightweight Dynamic Trail Highlight Overlay (only 1-6 squares!) */}
+          {activeTrail.map((sq) => {
+            const { row, col } = getSnakesSquareCoords(sq);
             return (
-              <g key={`tile-${num}`}>
-                <rect
-                  x={col * 100}
-                  y={row * 100}
-                  width={100}
-                  height={100}
-                  fill={fill}
-                  stroke={isChalk ? '#334155' : '#d6dee8'}
-                  strokeWidth={2}
-                />
-                {onTrail && (
-                  <rect
-                    x={col * 100 + 3}
-                    y={row * 100 + 3}
-                    width={94}
-                    height={94}
-                    rx={8}
-                    fill={isChalk ? 'rgba(251, 191, 36, 0.22)' : 'rgba(245, 158, 11, 0.22)'}
-                    stroke="#f59e0b"
-                    strokeWidth={3}
-                  />
-                )}
-                {num === 100 && (
-                  <text x={col * 100 + 54} y={row * 100 + 74} textAnchor="middle" fontSize={36}>
-                    🏆
-                  </text>
-                )}
-                {num === 1 && (
-                  <text x={col * 100 + 54} y={row * 100 + 74} textAnchor="middle" fontSize={28}>
-                    🚩
-                  </text>
-                )}
-              </g>
+              <rect
+                key={`trail-${sq}`}
+                x={col * 100 + 3}
+                y={row * 100 + 3}
+                width={94}
+                height={94}
+                rx={8}
+                fill={isChalk ? 'rgba(251, 191, 36, 0.2)' : 'rgba(245, 158, 11, 0.2)'}
+                stroke="#f59e0b"
+                strokeWidth={3}
+                className="pointer-events-none"
+              />
             );
           })}
 
-          {/* LAYER 2A: Sleek SVG Ladders */}
-          {ladders.map((lad, idx) => {
-            const p1 = squareCenter(lad.from);
-            const p2 = squareCenter(lad.to);
-            const dx = p2.x - p1.x;
-            const dy = p2.y - p1.y;
-            const dist = Math.hypot(dx, dy);
-            const nx = (-dy / dist) * 12;
-            const ny = (dx / dist) * 12;
-            const rungCount = Math.max(4, Math.floor(dist / 40));
-            const rungs = Array.from({ length: rungCount }, (_, r) => {
-              const t = (r + 1) / (rungCount + 1);
-              const cx = p1.x + dx * t;
-              const cy = p1.y + dy * t;
-              return { x1: cx - nx, y1: cy - ny, x2: cx + nx, y2: cy + ny };
-            });
-            const woodMain = isChalk ? '#fbbf24' : '#b45309';
-            const woodLight = isChalk ? '#fde68a' : '#f59e0b';
-            return (
-              <g key={`lad-${idx}`} opacity={0.86}>
-                <line
-                  x1={p1.x - nx + 3}
-                  y1={p1.y - ny + 3}
-                  x2={p2.x - nx + 3}
-                  y2={p2.y - ny + 3}
-                  stroke="rgba(0,0,0,0.16)"
-                  strokeWidth={7.5}
-                  strokeLinecap="round"
-                />
-                <line
-                  x1={p1.x + nx + 3}
-                  y1={p1.y + ny + 3}
-                  x2={p2.x + nx + 3}
-                  y2={p2.y + ny + 3}
-                  stroke="rgba(0,0,0,0.16)"
-                  strokeWidth={7.5}
-                  strokeLinecap="round"
-                />
-                {rungs.map((rg, rIdx) => (
-                  <line
-                    key={rIdx}
-                    x1={rg.x1}
-                    y1={rg.y1}
-                    x2={rg.x2}
-                    y2={rg.y2}
-                    stroke={woodLight}
-                    strokeWidth={6}
-                    strokeLinecap="round"
-                  />
-                ))}
-                <line
-                  x1={p1.x - nx}
-                  y1={p1.y - ny}
-                  x2={p2.x - nx}
-                  y2={p2.y - ny}
-                  stroke={woodMain}
-                  strokeWidth={7.5}
-                  strokeLinecap="round"
-                />
-                <line
-                  x1={p1.x + nx}
-                  y1={p1.y + ny}
-                  x2={p2.x + nx}
-                  y2={p2.y + ny}
-                  stroke={woodMain}
-                  strokeWidth={7.5}
-                  strokeLinecap="round"
-                />
-                {/* Subtle upward start indicator at ladder base */}
-                <circle cx={p1.x} cy={p1.y} r={9} fill="#10b981" stroke="#ffffff" strokeWidth={2} />
-                <text
-                  x={p1.x}
-                  y={p1.y + 3.5}
-                  textAnchor="middle"
-                  fontSize={10}
-                  fontWeight={900}
-                  fill="#ffffff"
-                >
-                  ▲
-                </text>
-              </g>
-            );
-          })}
-
-          {/* LAYER 2B: Smooth Curvy Bezier SVG Snakes */}
-          {snakes.map((sn, idx) => {
-            const head = squareCenter(sn.from);
-            const tail = squareCenter(sn.to);
-            const dx = tail.x - head.x;
-            const dy = tail.y - head.y;
-            const dist = Math.hypot(dx, dy);
-            const perpX = -dy / dist;
-            const perpY = dx / dist;
-            const bend =
-              sn.from === 99
-                ? -46
-                : Math.min(82, dist * 0.24) * (idx % 2 === 0 ? 1 : -1);
-            const c1x = head.x + dx * 0.33 + perpX * bend;
-            const c1y = head.y + dy * 0.33 + perpY * bend;
-            const c2x = head.x + dx * 0.68 - perpX * bend;
-            const c2y = head.y + dy * 0.68 - perpY * bend;
-            const d = `M ${head.x} ${head.y} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${tail.x} ${tail.y}`;
-            const pal = SNAKE_PALETTES[idx % SNAKE_PALETTES.length];
-            const headAngle = (Math.atan2(c1y - head.y, c1x - head.x) * 180) / Math.PI;
-            return (
-              <g key={`sn-${idx}`} opacity={0.86}>
-                <path
-                  d={d}
-                  fill="none"
-                  stroke="rgba(0,0,0,0.16)"
-                  strokeWidth={18}
-                  strokeLinecap="round"
-                  transform="translate(3,4)"
-                />
-                <path
-                  d={d}
-                  fill="none"
-                  stroke={pal.stroke}
-                  strokeWidth={16}
-                  strokeLinecap="round"
-                />
-                <path
-                  d={d}
-                  fill="none"
-                  stroke={pal.body}
-                  strokeWidth={11}
-                  strokeLinecap="round"
-                />
-                <path
-                  d={d}
-                  fill="none"
-                  stroke={pal.belly}
-                  strokeWidth={4.5}
-                  strokeDasharray="9 13"
-                  strokeLinecap="round"
-                />
-                {/* Snake head */}
-                <g transform={`translate(${head.x}, ${head.y}) rotate(${headAngle + 180})`}>
-                  <ellipse
-                    cx={0}
-                    cy={0}
-                    rx={15}
-                    ry={11.5}
-                    fill={pal.body}
-                    stroke={pal.stroke}
-                    strokeWidth={2.5}
-                  />
-                  <path
-                    d="M 14 0 L 23 0 M 23 0 L 28 -3.5 M 23 0 L 28 3.5"
-                    stroke="#ef4444"
-                    strokeWidth={2.2}
-                    strokeLinecap="round"
-                  />
-                  <circle cx={5} cy={-4.5} r={3.4} fill="#ffffff" />
-                  <circle cx={5} cy={4.5} r={3.4} fill="#ffffff" />
-                  <circle cx={6.2} cy={-4.5} r={1.8} fill="#0f172a" />
-                  <circle cx={6.2} cy={4.5} r={1.8} fill="#0f172a" />
-                </g>
-              </g>
-            );
-          })}
-
-          {/* LAYER 3: Crisp High-Contrast Square Number Badges ON TOP of Ladders & Snakes */}
-          {squares.map(({ num, row, col }) => {
-            const x = col * 100 + 6;
-            const y = row * 100 + 6;
-            const pillW = num >= 100 ? 46 : num >= 10 ? 34 : 24;
-            return (
-              <g key={`num-${num}`}>
-                <rect
-                  x={x}
-                  y={y}
-                  width={pillW}
-                  height={23}
-                  rx={6}
-                  fill={
-                    num === 100
-                      ? '#15803d'
-                      : num === 1
-                        ? '#1d4ed8'
-                        : isChalk
-                          ? 'rgba(15, 23, 42, 0.78)'
-                          : 'rgba(255, 255, 255, 0.85)'
-                  }
-                />
-                <text
-                  x={x + pillW / 2}
-                  y={y + 16.5}
-                  textAnchor="middle"
-                  fontSize={16}
-                  fontWeight={800}
-                  fill={
-                    num === 100 || num === 1
-                      ? '#ffffff'
-                      : isChalk
-                        ? '#e2e8f0'
-                        : '#334155'
-                  }
-                >
-                  {num}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* LAYER 4: Animated Player Tokens */}
+          {/* LAYER 4: Animated Player Tokens (only 2-4 nodes updated during movement!) */}
           {state.players.map((p) => {
             const sq = displayPositions[p.id] ?? 0;
             if (sq <= 0) return null;

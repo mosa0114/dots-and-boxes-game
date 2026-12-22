@@ -85,16 +85,20 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
     const tick = () => {
       const now = Date.now() + serverClockOffsetMs;
       const elapsed = Math.max(0, now - dotsClockUpdatedAt);
-      const next = { ...dotsClockMsByPlayer };
-      next[currentPlayer.id] = Math.max(0, (next[currentPlayer.id] ?? 0) - elapsed);
-      setLiveDotsClock(next);
-      if (next[currentPlayer.id] <= 0 && !dotsExpiredRef.current) {
+      const nextVal = Math.max(0, (dotsClockMsByPlayer[currentPlayer.id] ?? 0) - elapsed);
+      setLiveDotsClock((prev) => {
+        if (prev && Math.ceil((prev[currentPlayer.id] ?? 0) / 1000) === Math.ceil(nextVal / 1000)) {
+          return prev;
+        }
+        return { ...dotsClockMsByPlayer, [currentPlayer.id]: nextVal };
+      });
+      if (nextVal <= 0 && !dotsExpiredRef.current) {
         dotsExpiredRef.current = true;
         onDotsClockExpired?.();
       }
     };
     tick();
-    const id = window.setInterval(tick, 200);
+    const id = window.setInterval(tick, 350);
     return () => window.clearInterval(id);
   }, [
     dotsClockMsByPlayer,
@@ -113,10 +117,10 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
     const update = () => {
       const now = Date.now() + serverClockOffsetMs;
       const secs = Math.max(0, Math.ceil((turnDeadline - now) / 1000));
-      setRemainingSec(secs);
+      setRemainingSec((prev) => (prev === secs ? prev : secs));
     };
     update();
-    const timer = setInterval(update, 200);
+    const timer = setInterval(update, 300);
     return () => clearInterval(timer);
   }, [turnDeadline, serverClockOffsetMs, state.status]);
 

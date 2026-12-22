@@ -194,10 +194,10 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
       data-focus-mode={focusMode ? 'true' : 'false'}
       className={`min-h-dvh w-full safe-viewport-pad ${
         focusMode ? 'sm:px-2 sm:py-2' : 'sm:px-4 sm:py-5'
-      } flex flex-col items-center justify-start transition-all duration-300 ${deskClass}`}
+      } flex flex-col items-center justify-start transition-colors duration-200 ${deskClass}`}
     >
       <div
-        className={`relative w-full transition-all duration-200 ${
+        className={`relative w-full ${
           focusMode ? 'max-w-[1040px] pt-0' : 'max-w-[860px] pt-2.5 sm:pt-3'
         }`}
       >
@@ -217,7 +217,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
         )}
 
         <main
-          className={`relative rounded-2xl transition-all duration-150 ${
+          className={`relative rounded-2xl ${
             focusMode || inActiveMatch
               ? 'px-3 pb-4 pt-3 sm:px-6 sm:pb-5 sm:pt-4'
               : 'px-3 pb-5 pt-6 sm:px-7 sm:pb-7 sm:pt-8'

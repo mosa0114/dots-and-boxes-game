@@ -228,7 +228,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
         layer.appendChild(dot);
       }
     }
-  }, [state, theme, boxRows, boxCols, spacing, pad, playerMap, dotStroke, neutralStroke, maxDim]);
+  }, [state.moveCount, state.status, theme, boxRows, boxCols, spacing, pad, playerMap, dotStroke, neutralStroke, maxDim]);
 
   const dispatchMove = (move: Move) => {
     if (!canInteract || state.status !== 'playing' || moveLockRef.current) return;
@@ -393,7 +393,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
           {/* Rough.js hand-drawn ink layer */}
           <g ref={roughLayerRef} className="pointer-events-none" />
 
-          {/* Clear midpoint pulse beacon on the last drawn line */}
+          {/* Clear midpoint halo beacon on the last drawn line (GPU-friendly static halo — zero 60fps SVG re-rasterization!) */}
           {state.lastMove && (() => {
             const lm = state.lastMove;
             const mx = pad + (lm.orientation === 'h' ? lm.col + 0.5 : lm.col) * spacing;
@@ -401,7 +401,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
             const ink = getThemedInk(playerMap.get(lm.playerId)?.color ?? '#1D4ED8', theme);
             return (
               <g className="pointer-events-none" aria-hidden="true">
-                <circle cx={mx} cy={my} r={9} fill={ink} opacity={0.28} className="animate-ping" style={{ transformOrigin: `${mx}px ${my}px` }} />
+                <circle cx={mx} cy={my} r={9} fill={ink} opacity={0.24} />
                 <circle cx={mx} cy={my} r={4.5} fill={ink} stroke="#FFFFFF" strokeWidth={1.8} />
               </g>
             );

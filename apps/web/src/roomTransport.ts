@@ -1,11 +1,11 @@
+import type { Socket } from 'socket.io-client';
 import type { ChessMoveInput, GameType, Move, XOMove } from '@dots/engine';
-import {
-  getSocket,
-  type PublicRoomState,
-  type ReactionEvent,
-  type RoomSettings,
-  type Rummy51PlayerAction,
-  type UnoPlayerAction,
+import type {
+  PublicRoomState,
+  ReactionEvent,
+  RoomSettings,
+  Rummy51PlayerAction,
+  UnoPlayerAction,
 } from './socket';
 import {
   FirebaseRoomController,
@@ -120,73 +120,106 @@ export function createRoomTransport(
     };
   }
 
-  // Socket.IO transport (Node.js local/self-hosted room server)
-  const socket = getSocket();
+  // Socket.IO transport (Node.js local/self-hosted room server; tree-shaken out of Firebase builds!)
+  if (import.meta.env.VITE_TRANSPORT === 'firebase') {
+    throw new Error('Socket transport disabled in Firebase build');
+  }
 
+  let disposed = false;
+  let socketRef: Socket | null = null;
   const onConnect = () => handlers.onConnectionChange(true);
   const onDisconnect = () => handlers.onConnectionChange(false);
-
   const onVoiceSignal = (payload: VoiceSignalPayload) => handlers.onVoiceSignal?.(payload);
 
-  socket.on('connect', onConnect);
-  socket.on('disconnect', onDisconnect);
-  socket.on('room:state', handlers.onRoomState);
-  socket.on('room:toast', handlers.onToast);
-  socket.on('room:reaction', handlers.onReaction);
-  socket.on('room:voice-signal', onVoiceSignal);
+  const socketReady = import('./socketClient').then(({ getSocket }) => {
+    if (disposed) return null;
+    const s = getSocket();
+    socketRef = s;
+    s.on('connect', onConnect);
+    s.on('disconnect', onDisconnect);
+    s.on('room:state', handlers.onRoomState);
+    s.on('room:toast', handlers.onToast);
+    s.on('room:reaction', handlers.onReaction);
+    s.on('room:voice-signal', onVoiceSignal);
+    if (s.connected) onConnect();
+    return s;
+  });
 
-  if (socket.connected) onConnect();
+  const emit = (event: string, payload?: unknown) => {
+    if (socketRef) {
+      if (payload === undefined) socketRef.emit(event);
+      else socketRef.emit(event, payload);
+    } else {
+      socketReady.then((s) => {
+        if (!s) return;
+        if (payload === undefined) s.emit(event);
+        else s.emit(event, payload);
+      });
+    }
+  };
 
   return {
     mode: 'socket',
     peekRoomGameType: async () => null,
-    createRoom: (player, settings) =>
-      new Promise<JoinAck>((resolve) => {
-        socket.emit('room:create', { player, settings }, (res: JoinAck) =>
+    createRoom: async (player, settings) => {
+      const s = socketRef ?? (await socketReady);
+      if (!s) return { ok: false, error: 'CONNECTION_FAILED' };
+      return new Promise<JoinAck>((resolve) => {
+        s.emit('room:create', { player, settings }, (res: JoinAck) =>
           resolve(res ?? { ok: false, error: 'CONNECTION_FAILED' }),
         );
-      }),
-    joinRoom: (code, player, token) =>
-      new Promise<JoinAck>((resolve) => {
-        socket.emit('room:join', { code, player, token }, (res: JoinAck) =>
+      });
+    },
+    joinRoom: async (code, player, token) => {
+      const s = socketRef ?? (await socketReady);
+      if (!s) return { ok: false, error: 'CONNECTION_FAILED' };
+      return new Promise<JoinAck>((resolve) => {
+        s.emit('room:join', { code, player, token }, (res: JoinAck) =>
           resolve(res ?? { ok: false, error: 'CONNECTION_FAILED' }),
         );
-      }),
-    joinAsSpectator: (code, player, token) =>
-      new Promise<JoinAck>((resolve) => {
-        socket.emit('room:join-spectator', { code, player, token }, (res: JoinAck) =>
+      });
+    },
+    joinAsSpectator: async (code, player, token) => {
+      const s = socketRef ?? (await socketReady);
+      if (!s) return { ok: false, error: 'CONNECTION_FAILED' };
+      return new Promise<JoinAck>((resolve) => {
+        s.emit('room:join-spectator', { code, player, token }, (res: JoinAck) =>
           resolve(res ?? { ok: false, error: 'CONNECTION_FAILED' }),
         );
-      }),
-    toggleSpectatorQueue: () => socket.emit('room:spectator-queue'),
-    updateProfile: (patch) => socket.emit('room:update-profile', patch),
-    updateSettings: (patch) => socket.emit('room:update-settings', patch),
-    startGame: () => socket.emit('room:start'),
-    makeMove: (move) => socket.emit('room:move', move),
-    makeXOMove: (move) => socket.emit('room:xo-move', move),
-    makeChessMove: (move) => socket.emit('room:chess-move', move),
-    resignChess: () => socket.emit('room:chess-resign'),
-    offerChessDraw: () => socket.emit('room:chess-draw-offer'),
-    respondChessDraw: (accept) => socket.emit('room:chess-draw-respond', { accept }),
-    rollSnakesDice: () => socket.emit('room:snakes-roll'),
-    unoAction: (action) => socket.emit('room:uno-action', action),
-    rummy51Action: (action) => socket.emit('room:rummy51-action', action),
-    claimClockTimeout: () => socket.emit('room:clock-timeout'),
-    resetSeriesAndStart: () => socket.emit('room:reset-series'),
-    sendReaction: (emoji) => socket.emit('room:reaction', { emoji }),
-    sendChat: (text) => socket.emit('room:chat', { text }),
+      });
+    },
+    toggleSpectatorQueue: () => emit('room:spectator-queue'),
+    updateProfile: (patch) => emit('room:update-profile', patch),
+    updateSettings: (patch) => emit('room:update-settings', patch),
+    startGame: () => emit('room:start'),
+    makeMove: (move) => emit('room:move', move),
+    makeXOMove: (move) => emit('room:xo-move', move),
+    makeChessMove: (move) => emit('room:chess-move', move),
+    resignChess: () => emit('room:chess-resign'),
+    offerChessDraw: () => emit('room:chess-draw-offer'),
+    respondChessDraw: (accept) => emit('room:chess-draw-respond', { accept }),
+    rollSnakesDice: () => emit('room:snakes-roll'),
+    unoAction: (action) => emit('room:uno-action', action),
+    rummy51Action: (action) => emit('room:rummy51-action', action),
+    claimClockTimeout: () => emit('room:clock-timeout'),
+    resetSeriesAndStart: () => emit('room:reset-series'),
+    sendReaction: (emoji) => emit('room:reaction', { emoji }),
+    sendChat: (text) => emit('room:chat', { text }),
     setVoiceActive: () => {},
-    sendVoiceSignal: (to, signal) => socket.emit('room:voice-signal', { to, signal }),
-    requestRematch: () => socket.emit('room:rematch'),
-    returnToLobby: () => socket.emit('room:back-to-lobby'),
-    leaveRoom: () => socket.emit('room:leave'),
+    sendVoiceSignal: (to, signal) => emit('room:voice-signal', { to, signal }),
+    requestRematch: () => emit('room:rematch'),
+    returnToLobby: () => emit('room:back-to-lobby'),
+    leaveRoom: () => emit('room:leave'),
     dispose: () => {
-      socket.off('connect', onConnect);
-      socket.off('disconnect', onDisconnect);
-      socket.off('room:state', handlers.onRoomState);
-      socket.off('room:toast', handlers.onToast);
-      socket.off('room:reaction', handlers.onReaction);
-      socket.off('room:voice-signal', onVoiceSignal);
+      disposed = true;
+      if (socketRef) {
+        socketRef.off('connect', onConnect);
+        socketRef.off('disconnect', onDisconnect);
+        socketRef.off('room:state', handlers.onRoomState);
+        socketRef.off('room:toast', handlers.onToast);
+        socketRef.off('room:reaction', handlers.onReaction);
+        socketRef.off('room:voice-signal', onVoiceSignal);
+      }
     },
   };
 }

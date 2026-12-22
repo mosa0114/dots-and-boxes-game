@@ -86,7 +86,7 @@ function cardSymbol(val: UnoCard['value']): string {
   return val;
 }
 
-const UnoCardVisual: React.FC<{
+const UnoCardVisual = React.memo<{
   card: UnoCard;
   size?: 'sm' | 'md' | 'lg';
   playable?: boolean;
@@ -94,7 +94,7 @@ const UnoCardVisual: React.FC<{
   onClick?: () => void;
   disabled?: boolean;
   testId?: string;
-}> = ({ card, size = 'md', playable = false, selected = false, onClick, disabled, testId }) => {
+}>(({ card, size = 'md', playable = false, selected = false, onClick, disabled, testId }) => {
   const st = COLOR_STYLES[card.color];
   const sym = cardSymbol(card.value);
   const dims =
@@ -113,13 +113,13 @@ const UnoCardVisual: React.FC<{
       data-playable={playable ? 'true' : 'false'}
       disabled={disabled || !onClick}
       onClick={onClick}
-      className={`relative shrink-0 ${dims} bg-gradient-to-br ${st.bg} border-2 border-white shadow-md select-none flex items-center justify-center overflow-hidden transition-all duration-150 ${
+      className={`relative shrink-0 ${dims} bg-gradient-to-br ${st.bg} border-2 border-white shadow-sm select-none flex items-center justify-center overflow-hidden transition-transform duration-150 ${
         playable
-          ? 'ring-2 ring-amber-300 -translate-y-2 hover:-translate-y-4 hover:shadow-xl cursor-pointer'
+          ? 'ring-2 ring-amber-300 -translate-y-2 hover:-translate-y-3.5 cursor-pointer'
           : onClick
-            ? 'opacity-50 saturate-75 cursor-not-allowed'
+            ? 'opacity-50 cursor-not-allowed'
             : ''
-      } ${selected ? 'ring-4 ring-white -translate-y-4 scale-105' : ''}`}
+      } ${selected ? 'ring-4 ring-white -translate-y-3.5 scale-105' : ''}`}
     >
       {/* Classic UNO slanted white oval */}
       <span className="absolute inset-1.5 rounded-[50%] border-2 border-white/80 bg-white/15 -rotate-18 pointer-events-none" />
@@ -127,24 +127,24 @@ const UnoCardVisual: React.FC<{
       {card.color === 'wild' && (
         <span className="absolute inset-2.5 rounded-full opacity-40 bg-[conic-gradient(#ef4444_0deg_90deg,#3b82f6_90deg_180deg,#eab308_180deg_270deg,#22c55e_270deg_360deg)] pointer-events-none" />
       )}
-      <span dir="ltr" className="absolute top-1 left-1.5 text-[10px] font-black text-white drop-shadow">
+      <span dir="ltr" className="absolute top-1 left-1.5 text-[10px] font-black text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.55)]">
         {sym}
       </span>
       <span
         dir="ltr"
-        className={`relative z-10 ${textSz} font-black text-white drop-shadow-[0_2px_3px_rgba(0,0,0,0.55)]`}
+        className={`relative z-10 ${textSz} font-black text-white [text-shadow:0_2px_3px_rgba(0,0,0,0.55)]`}
       >
         {sym}
       </span>
-      <span dir="ltr" className="absolute bottom-1 right-1.5 text-[10px] font-black text-white drop-shadow">
+      <span dir="ltr" className="absolute bottom-1 right-1.5 text-[10px] font-black text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.55)]">
         {sym}
       </span>
     </button>
   );
-};
+});
 
 /** Authentic Mattel/Plato-style fanned mini UNO card backs with visual card-count badge (always visible on Mobile & Desktop!) */
-const OpponentUnoSeat: React.FC<{
+const OpponentUnoSeat = React.memo<{
   opp: PlayerInfo;
   count: number;
   isTurn: boolean;
@@ -152,7 +152,7 @@ const OpponentUnoSeat: React.FC<{
   isVulnerable: boolean;
   compact?: boolean;
   lang: Lang;
-}> = ({ opp, count, isTurn, isUnoSafe, isVulnerable, compact = false, lang }) => {
+}>(({ opp, count, isTurn, isUnoSafe, isVulnerable, compact = false, lang }) => {
   const visibleCards = Math.max(0, Math.min(count, compact ? 5 : 7));
   const mid = (visibleCards - 1) / 2;
 
@@ -229,13 +229,13 @@ const OpponentUnoSeat: React.FC<{
         </span>
       )}
       {isVulnerable && (
-        <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-black animate-pulse">
+        <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-black">
           {lang === 'ar' ? 'نسي أونو!' : 'Forgot UNO!'}
         </span>
       )}
     </div>
   );
-};
+});
 
 export const UnoBoard: React.FC<UnoBoardProps> = ({
   state,
@@ -526,10 +526,10 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
     >
       {/* UNIFIED COMPETITOR TABLETOP (Mattel UNO / Plato UNO Compass Layout) */}
       <div
-        className="arena-uno-felt relative rounded-3xl px-3 py-4 sm:p-5 border-2 flex flex-col items-center gap-3.5 overflow-hidden transition-all duration-300"
+        className="arena-uno-felt relative rounded-3xl px-3 py-4 sm:p-5 border-2 flex flex-col items-center gap-3.5 overflow-hidden transition-colors duration-200"
         style={{
           borderColor: activeColorMeta.dot,
-          boxShadow: `inset 0 0 70px ${activeColorMeta.glow}, 0 14px 32px rgba(15, 23, 42, 0.3)`,
+          boxShadow: `inset 0 0 36px ${activeColorMeta.glow}`,
         }}
       >
         {/* TOP COMPACT META BAR: Active Color Dot + Direction + Optional Stacking Chip */}
@@ -751,7 +751,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
         {pendingWildCard && (
           <div
             data-testid="uno-color-picker"
-            className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-4"
+            className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/85 p-4"
           >
             <div className="rounded-3xl p-5 border-2 border-amber-400 bg-slate-900 text-white shadow-2xl flex flex-col items-center gap-3.5">
               <div className="text-sm font-black text-amber-200">

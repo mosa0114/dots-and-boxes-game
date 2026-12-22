@@ -469,14 +469,19 @@ export const App: React.FC = () => {
     t.rulesHint,
   ]);
 
-  // Initialize AI Web Worker
+  // Lazy on-demand AI Web Worker (only spawns when a user actually plays vs AI — saves mobile RAM & boot CPU!)
+  const getAIWorker = useCallback(() => {
+    if (!aiWorkerRef.current) {
+      aiWorkerRef.current = new Worker(new URL('./workers/ai.worker.ts', import.meta.url), {
+        type: 'module',
+      });
+    }
+    return aiWorkerRef.current;
+  }, []);
+
   useEffect(() => {
-    const worker = new Worker(new URL('./workers/ai.worker.ts', import.meta.url), {
-      type: 'module',
-    });
-    aiWorkerRef.current = worker;
     return () => {
-      worker.terminate();
+      aiWorkerRef.current?.terminate();
       aiWorkerRef.current = null;
     };
   }, []);
@@ -1197,7 +1202,7 @@ export const App: React.FC = () => {
     }
 
     setIsAIThinking(true);
-    const worker = aiWorkerRef.current;
+    const worker = getAIWorker();
     const reqId = ++aiReqIdRef.current;
     const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
 
@@ -1234,7 +1239,7 @@ export const App: React.FC = () => {
     }
 
     setIsAIThinking(true);
-    const worker = aiWorkerRef.current;
+    const worker = getAIWorker();
     const reqId = ++aiReqIdRef.current;
     const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
 
@@ -1271,7 +1276,7 @@ export const App: React.FC = () => {
     }
 
     setIsAIThinking(true);
-    const worker = aiWorkerRef.current;
+    const worker = getAIWorker();
     const reqId = ++aiReqIdRef.current;
     const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
 
@@ -1351,7 +1356,7 @@ export const App: React.FC = () => {
       return;
     }
     setIsAIThinking(true);
-    const worker = aiWorkerRef.current;
+    const worker = getAIWorker();
     const reqId = ++aiReqIdRef.current;
     const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
     let cancelled = false;
@@ -1412,7 +1417,7 @@ export const App: React.FC = () => {
       return;
     }
     setIsAIThinking(true);
-    const worker = aiWorkerRef.current;
+    const worker = getAIWorker();
     const reqId = ++aiReqIdRef.current;
     const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
     let cancelled = false;

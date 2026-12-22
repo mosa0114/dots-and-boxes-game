@@ -69,11 +69,11 @@ function formatClockMs(ms: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
-const ChessPieceSvg: React.FC<{
+const ChessPieceSvg = React.memo<{
   type: 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
   color: 'w' | 'b';
   className?: string;
-}> = ({ type, color, className = 'w-full h-full' }) => {
+}>(({ type, color, className = 'w-full h-full' }) => {
   const isWhite = color === 'w';
   const fill = isWhite ? '#FFFFFF' : '#1E293B';
   const stroke = isWhite ? '#1E293B' : '#0F172A';
@@ -82,7 +82,7 @@ const ChessPieceSvg: React.FC<{
   return (
     <svg
       viewBox="0 0 45 45"
-      className={`${className} select-none pointer-events-none drop-shadow-[0_1.5px_1.5px_rgba(0,0,0,0.32)]`}
+      className={`${className} select-none pointer-events-none`}
       aria-hidden="true"
     >
       {type === 'p' && (
@@ -198,7 +198,62 @@ const ChessPieceSvg: React.FC<{
       )}
     </svg>
   );
-};
+});
+
+/** Isolated ticking chess clock badge so ticking NEVER re-renders the 64-square board or 32 SVG pieces! */
+const ChessClockPill = React.memo<{
+  color: 'w' | 'b';
+  baseMs: number;
+  clockUpdatedAt: number | null;
+  isActiveClock: boolean;
+  isPlaying: boolean;
+  isChalk: boolean;
+  serverClockOffsetMs: number;
+  onClockExpired?: () => void;
+}>(({ color, baseMs, clockUpdatedAt, isActiveClock, isPlaying, isChalk, serverClockOffsetMs, onClockExpired }) => {
+  const [displayMs, setDisplayMs] = useState(baseMs);
+  const expiredRef = useRef(false);
+
+  useEffect(() => {
+    expiredRef.current = false;
+    setDisplayMs(baseMs);
+    if (!isPlaying || !isActiveClock || !clockUpdatedAt) return;
+    const tick = () => {
+      const now = Date.now() + serverClockOffsetMs;
+      const next = Math.max(0, baseMs - Math.max(0, now - clockUpdatedAt));
+      setDisplayMs((prev) => (Math.floor(prev / 100) === Math.floor(next / 100) && next > 0 ? prev : next));
+      if (next <= 0 && !expiredRef.current) {
+        expiredRef.current = true;
+        onClockExpired?.();
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 200);
+    return () => window.clearInterval(id);
+  }, [baseMs, clockUpdatedAt, isActiveClock, isPlaying, serverClockOffsetMs, onClockExpired]);
+
+  const isLowTime = displayMs <= 15_000;
+  return (
+    <span
+      dir="ltr"
+      data-testid={`chess-clock-${color}`}
+      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums ${
+        isLowTime && isActiveClock
+          ? 'bg-rose-600 text-white'
+          : isActiveClock
+            ? isChalk
+              ? 'bg-amber-300 text-slate-950'
+              : 'bg-slate-900 text-white'
+            : isChalk
+              ? 'bg-white/10 text-white/75'
+              : 'bg-slate-200 text-slate-700'
+      }`}
+    >
+      <Clock className="h-3 w-3" />
+      {formatClockMs(displayMs)}
+    </span>
+  );
+});
 
 export const ChessBoard: React.FC<ChessBoardProps> = ({
   state,
@@ -248,44 +303,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const displayFen = replayMode ? (fenHistory[replayIdx] ?? state.fen) : state.fen;
   const displayLastMove = replayMode ? (lastMoveHistory[replayIdx] ?? null) : state.lastMove;
   const effectiveInteract = canInteract && !replayMode && state.status === 'playing';
-
-  // Live ticking Chess Clock
-  const [liveClockMs, setLiveClockMs] = useState<[number, number] | null>(state.clockMs);
-  const expiredFiredRef = useRef(false);
-
-  useEffect(() => {
-    expiredFiredRef.current = false;
-    if (!state.clockMs) {
-      setLiveClockMs(null);
-      return;
-    }
-    if (state.status !== 'playing' || !state.clockUpdatedAt) {
-      setLiveClockMs(state.clockMs);
-      return;
-    }
-    const tick = () => {
-      const now = Date.now() + serverClockOffsetMs;
-      const elapsed = Math.max(0, now - (state.clockUpdatedAt ?? now));
-      const idx = state.currentPlayerIndex;
-      const next: [number, number] = [state.clockMs![0], state.clockMs![1]];
-      next[idx] = Math.max(0, next[idx] - elapsed);
-      setLiveClockMs(next);
-      if (next[idx] <= 0 && !expiredFiredRef.current) {
-        expiredFiredRef.current = true;
-        onClockExpired?.();
-      }
-    };
-    tick();
-    const timer = window.setInterval(tick, 120);
-    return () => window.clearInterval(timer);
-  }, [
-    state.clockMs,
-    state.clockUpdatedAt,
-    state.currentPlayerIndex,
-    state.status,
-    serverClockOffsetMs,
-    onClockExpired,
-  ]);
 
   const flipped = defaultFlipped ? !manualFlip : manualFlip;
   const activeTurnColor: 'w' | 'b' = state.currentPlayerIndex === 0 ? 'w' : 'b';
@@ -433,9 +450,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     const captures = color === 'w' ? materialStats.whiteCaptures : materialStats.blackCaptures;
     const capturedPieceColor: 'w' | 'b' = color === 'w' ? 'b' : 'w';
     const lead = color === 'w' ? materialStats.whiteLead : materialStats.blackLead;
-    const clockVal = liveClockMs ? liveClockMs[idx] : null;
+    const clockVal = state.clockMs ? state.clockMs[idx] : null;
     const isActiveClock = state.status === 'playing' && state.currentPlayerIndex === idx;
-    const isLowTime = clockVal !== null && clockVal <= 15_000;
 
     return (
       <div
@@ -477,24 +493,16 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           </div>
 
           {clockVal !== null && (
-            <span
-              dir="ltr"
-              data-testid={`chess-clock-${color}`}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums ${
-                isLowTime && isActiveClock
-                  ? 'bg-rose-600 text-white animate-pulse'
-                  : isActiveClock
-                    ? isChalk
-                      ? 'bg-amber-300 text-slate-950'
-                      : 'bg-slate-900 text-white'
-                    : isChalk
-                      ? 'bg-white/10 text-white/75'
-                      : 'bg-slate-200 text-slate-700'
-              }`}
-            >
-              <Clock className="h-3 w-3" />
-              {formatClockMs(clockVal)}
-            </span>
+            <ChessClockPill
+              color={color}
+              baseMs={clockVal}
+              clockUpdatedAt={state.clockUpdatedAt}
+              isActiveClock={isActiveClock}
+              isPlaying={state.status === 'playing'}
+              isChalk={isChalk}
+              serverClockOffsetMs={serverClockOffsetMs}
+              onClockExpired={onClockExpired}
+            />
           )}
         </div>
       </div>

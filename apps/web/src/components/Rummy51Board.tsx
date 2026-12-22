@@ -46,7 +46,7 @@ function rankLabel(rank: number): string {
   return String(rank);
 }
 
-const PlayingCard: React.FC<{
+const PlayingCard = React.memo<{
   card: RummyCard;
   size?: 'xs' | 'sm' | 'md';
   selected?: boolean;
@@ -54,7 +54,7 @@ const PlayingCard: React.FC<{
   onClick?: () => void;
   disabled?: boolean;
   testId?: string;
-}> = ({ card, size = 'md', selected = false, staged = false, onClick, disabled, testId }) => {
+}>(({ card, size = 'md', selected = false, staged = false, onClick, disabled, testId }) => {
   const isRed = card.suit === 'hearts' || card.suit === 'diamonds';
   const isJoker = card.suit === 'joker';
   const dims =
@@ -77,9 +77,9 @@ const PlayingCard: React.FC<{
       data-selected={selected ? 'true' : 'false'}
       disabled={disabled || !onClick}
       onClick={onClick}
-      className={`relative shrink-0 ${dims} bg-white border-2 select-none flex flex-col items-center justify-between p-1 shadow-sm transition-all duration-150 ${
+      className={`relative shrink-0 ${dims} bg-white border-2 select-none flex flex-col items-center justify-between p-1 shadow-xs transition-transform duration-150 ${
         selected
-          ? 'border-amber-500 ring-3 ring-amber-300 -translate-y-3 shadow-lg z-10'
+          ? 'border-amber-500 ring-2 ring-amber-300 -translate-y-3 z-10'
           : staged
             ? 'border-emerald-500 bg-emerald-50 -translate-y-1.5 opacity-85'
             : 'border-slate-300 hover:border-slate-400'
@@ -99,7 +99,7 @@ const PlayingCard: React.FC<{
       )}
     </button>
   );
-};
+});
 
 export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
   state,

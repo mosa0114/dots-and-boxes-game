@@ -259,7 +259,7 @@ export const RulesModal: React.FC<RulesModalProps> = ({
   return (
     <div
       data-testid="rules-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4"
       onClick={onClose}
     >
       <div

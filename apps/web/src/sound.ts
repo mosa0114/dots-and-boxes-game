@@ -3,6 +3,8 @@ import { triggerNativeImpact } from './nativeBridge';
 
 let audioCtx: AudioContext | null = null;
 let muted = false;
+let cachedPenBuffer: AudioBuffer | null = null;
+let cachedCardBuffer: AudioBuffer | null = null;
 
 function getCtx(): AudioContext | null {
   if (muted || typeof window === 'undefined') return null;
@@ -51,23 +53,26 @@ export function triggerHaptic(kind: HapticKind) {
   }
 }
 
-/** Crisp short pen-on-paper scratch sound */
+/** Crisp short pen-on-paper scratch sound (uses cached AudioBuffer — zero per-tap allocation!) */
 export function playPenStroke() {
   triggerHaptic('tap');
   const ctx = getCtx();
   if (!ctx) return;
 
-  const duration = 0.065;
-  const bufferSize = Math.floor(ctx.sampleRate * duration);
-  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < bufferSize; i++) {
-    const env = Math.sin((i / bufferSize) * Math.PI);
-    data[i] = (Math.random() * 2 - 1) * env * 0.22;
+  if (!cachedPenBuffer) {
+    const duration = 0.065;
+    const bufferSize = Math.floor(ctx.sampleRate * duration);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const env = Math.sin((i / bufferSize) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env * 0.22;
+    }
+    cachedPenBuffer = buffer;
   }
 
   const noise = ctx.createBufferSource();
-  noise.buffer = buffer;
+  noise.buffer = cachedPenBuffer;
 
   const filter = ctx.createBiquadFilter();
   filter.type = 'bandpass';
@@ -213,21 +218,24 @@ export function playSnakeSlide() {
   osc.stop(now + 0.4);
 }
 
-/** Crisp card snap / flick sound for UNO and Rummy 51 */
+/** Crisp card snap / flick sound for UNO and Rummy 51 (cached AudioBuffer!) */
 export function playCardFlip() {
   triggerHaptic('tap');
   const ctx = getCtx();
   if (!ctx) return;
-  const duration = 0.055;
-  const bufferSize = Math.floor(ctx.sampleRate * duration);
-  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < bufferSize; i++) {
-    const env = Math.pow(1 - i / bufferSize, 1.8);
-    data[i] = (Math.random() * 2 - 1) * env * 0.28;
+  if (!cachedCardBuffer) {
+    const duration = 0.055;
+    const bufferSize = Math.floor(ctx.sampleRate * duration);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const env = Math.pow(1 - i / bufferSize, 1.8);
+      data[i] = (Math.random() * 2 - 1) * env * 0.28;
+    }
+    cachedCardBuffer = buffer;
   }
   const src = ctx.createBufferSource();
-  src.buffer = buffer;
+  src.buffer = cachedCardBuffer;
   const filter = ctx.createBiquadFilter();
   filter.type = 'highpass';
   filter.frequency.value = 1100;

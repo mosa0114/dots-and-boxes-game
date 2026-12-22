@@ -205,7 +205,7 @@ export const XOBoard: React.FC<XOBoardProps> = ({
         }),
       );
     }
-  }, [state, theme, size, cellSize, pad, totalDim, gridStroke, playerMap, nextVanishing]);
+  }, [state.moveCount, state.status, theme, size, cellSize, pad, totalDim, gridStroke, playerMap, nextVanishing]);
 
   const currentMark = currentPlayer?.initial === 'O' ? 'O' : 'X';
 
