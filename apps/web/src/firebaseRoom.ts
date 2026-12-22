@@ -1039,7 +1039,7 @@ export class FirebaseRoomController {
         snakesExactFinish: settingsInput.snakesExactFinish ?? true,
         snakesTripleSixPenalty: settingsInput.snakesTripleSixPenalty ?? true,
         snakesExtraTurnOnSix: settingsInput.snakesExtraTurnOnSix ?? true,
-        unoAllowStacking: settingsInput.unoAllowStacking ?? false,
+        unoAllowStacking: settingsInput.unoAllowStacking ?? true,
         seriesTargetWins:
           settingsInput.seriesTargetWins && settingsInput.seriesTargetWins >= 2
             ? Math.min(5, Math.floor(settingsInput.seriesTargetWins))

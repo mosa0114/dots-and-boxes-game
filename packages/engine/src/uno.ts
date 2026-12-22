@@ -51,6 +51,8 @@ export interface UnoLastAction {
   chosenColor?: UnoColor;
   targetPlayerId?: string;
   drawAmount?: number;
+  /** When stacking +2/+4 on top of an existing penalty, stores the new accumulated draw total */
+  stackedTotal?: number;
 }
 
 export interface UnoState {
@@ -194,7 +196,7 @@ export function createUnoState(config: UnoConfig, rng: () => number = Math.rando
     drawnPlayableCardId: null,
     unoCalledBy,
     vulnerableUnoPlayerId: null,
-    allowStacking: Boolean(config.allowStacking),
+    allowStacking: config.allowStacking ?? true,
     moveCount: 0,
     lastAction: null,
     status: 'playing',
@@ -339,6 +341,9 @@ export function playUnoCard(
     }
   }
 
+  const wasStacking =
+    state.pendingDrawCount > 0 && (card.value === 'draw2' || card.value === 'wild4');
+
   const nextIdx = nextIndex(state.currentPlayerIndex, nextDirection, state.players.length, steps);
 
   return {
@@ -357,7 +362,13 @@ export function playUnoCard(
       unoCalledBy: nextUnoCalled,
       vulnerableUnoPlayerId,
       moveCount: state.moveCount + 1,
-      lastAction: { playerId, type: 'play', card, chosenColor },
+      lastAction: {
+        playerId,
+        type: 'play',
+        card,
+        chosenColor,
+        stackedTotal: wasStacking ? nextPendingCount : undefined,
+      },
     },
   };
 }
@@ -644,9 +655,18 @@ export function chooseUnoAIMove(
   // Handle pending Wild +4 challenge
   if (state.pendingWild4Challenge && state.pendingWild4Challenge.targetId === ai.id) {
     if (state.allowStacking) {
-      const stackable = (state.hands[ai.id] ?? []).find((c) => canPlayUnoCard(state, ai.id, c));
+      const aiHand = state.hands[ai.id] ?? [];
+      const stackable = aiHand.find((c) => canPlayUnoCard(state, ai.id, c));
       if (stackable) {
-        return { kind: 'play', cardId: stackable.id, chosenColor: pickBestUnoColor(state.hands[ai.id] ?? [], rng) };
+        return {
+          kind: 'play',
+          cardId: stackable.id,
+          chosenColor: pickBestUnoColor(
+            aiHand.filter((c) => c.id !== stackable.id),
+            rng,
+          ),
+          shouldCallUno: aiHand.length === 2,
+        };
       }
     }
     const offenderCards = (state.hands[state.pendingWild4Challenge.offenderId] ?? []).length;

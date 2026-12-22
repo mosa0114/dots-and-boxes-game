@@ -135,7 +135,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   const [snakesExactFinish, setSnakesExactFinish] = useState(true);
   const [snakesTripleSixPenalty, setSnakesTripleSixPenalty] = useState(true);
   const [snakesExtraTurnOnSix, setSnakesExtraTurnOnSix] = useState(true);
-  const [unoAllowStacking, setUnoAllowStacking] = useState(false);
+  const [unoAllowStacking, setUnoAllowStacking] = useState(true);
 
   // AI settings
   const [aiDifficulty, setAiDifficulty] = useState<AIDifficulty>('medium');

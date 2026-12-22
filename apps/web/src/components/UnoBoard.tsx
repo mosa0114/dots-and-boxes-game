@@ -211,6 +211,13 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
 
   const canPassDrawn = isMyTurn && Boolean(state.drawnPlayableCardId);
 
+  const stackableHandCards = useMemo(() => {
+    if (!isMyTurn || !effectiveViewerId || state.pendingDrawCount <= 0 || !state.allowStacking) {
+      return [];
+    }
+    return myHand.filter((c) => canPlayUnoCard(state, effectiveViewerId, c));
+  }, [isMyTurn, effectiveViewerId, state, myHand]);
+
   const activeColorMeta = COLOR_STYLES[state.activeColor];
 
   const lastActionText = useMemo(() => {
@@ -256,6 +263,11 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
           ? COLOR_STYLES[la.chosenColor].labelAr
           : COLOR_STYLES[la.chosenColor].labelEn
         : '';
+      if (la.stackedTotal) {
+        return lang === 'ar'
+          ? `🔥 ${actor} كدّس [${sym}]${colLabel ? ` (${colLabel})` : ''} — العقوبة أصبحت +${la.stackedTotal}!`
+          : `🔥 ${actor} stacked [${sym}]${colLabel ? ` (${colLabel})` : ''} — penalty is now +${la.stackedTotal}!`;
+      }
       return lang === 'ar'
         ? `🎴 ${actor} لعب [${sym}]${colLabel ? ` واختار اللون ${colLabel}` : ''}`
         : `🎴 ${actor} played [${sym}]${colLabel ? ` → ${colLabel}` : ''}`;
@@ -402,8 +414,20 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
                 : '↺ Counter-clockwise'}
           </span>
 
+          {state.allowStacking && (
+            <span
+              data-testid="uno-stacking-badge"
+              className="px-2.5 py-1 rounded-full text-[11px] font-black bg-amber-400/20 text-amber-200 border border-amber-300/40"
+            >
+              🔥 {lang === 'ar' ? 'تكديس +2/+4 مفعّل' : '+2/+4 Stacking ON'}
+            </span>
+          )}
+
           {state.pendingDrawCount > 0 && (
-            <span className="px-3 py-1 rounded-full text-xs font-black bg-rose-600 text-white shadow">
+            <span
+              data-testid="uno-pending-draw-pill"
+              className="px-3 py-1 rounded-full text-xs font-black bg-rose-600 text-white shadow animate-pulse"
+            >
               ⚡ {lang === 'ar' ? `عقوبة سحب +${state.pendingDrawCount}` : `Draw Penalty +${state.pendingDrawCount}`}
             </span>
           )}
@@ -461,6 +485,36 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
           </div>
         )}
 
+        {/* Active Draw Penalty / Stacking Prompt (when not in Wild+4 Challenge) */}
+        {isMyTurn && state.pendingDrawCount > 0 && !myWild4Challenge && (
+          <div
+            data-testid="uno-stack-banner"
+            className={`w-full max-w-md rounded-2xl px-3.5 py-2.5 border-2 text-center text-xs font-extrabold ${
+              stackableHandCards.length > 0
+                ? 'bg-emerald-950/85 border-emerald-400 text-emerald-100'
+                : 'bg-rose-950/80 border-rose-400 text-rose-100'
+            }`}
+          >
+            {stackableHandCards.length > 0 ? (
+              state.pendingDrawType === 'wild4' ? (
+                lang === 'ar' ? (
+                  `🔥 لديك (+4) للردّ! اضغط عليها لتصبح العقوبة +${state.pendingDrawCount + 4} وتمرّرها، أو اسحب +${state.pendingDrawCount}`
+                ) : (
+                  `🔥 You can counter! Play (+4) to stack to +${state.pendingDrawCount + 4}, or draw +${state.pendingDrawCount}`
+                )
+              ) : lang === 'ar' ? (
+                `🔥 لديك ورقة تكديس! اضغط على (+2) أو (+4) المضيئة لتمرير العقوبة، أو اسحب +${state.pendingDrawCount}`
+              ) : (
+                `🔥 You can stack! Play a glowing (+2) or (+4) to chain the penalty, or draw +${state.pendingDrawCount}`
+              )
+            ) : lang === 'ar' ? (
+              `⚡ عقوبة سحب +${state.pendingDrawCount} — اضغط على كومة السحب لسحب الأوراق`
+            ) : (
+              `⚡ Draw +${state.pendingDrawCount} penalty — tap the Draw pile to draw`
+            )}
+          </div>
+        )}
+
         {/* Wild +4 Official Challenge Banner */}
         {myWild4Challenge && (
           <div
@@ -476,6 +530,13 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
                 ? '⚡ تم لعب (+4) ضدك! هل تعتقد أن الخصم كان يملك اللون السابق؟'
                 : '⚡ Wild +4 played against you! Challenge if they had the previous color?'}
             </div>
+            {stackableHandCards.length > 0 && (
+              <div className="text-[11px] font-black px-2.5 py-1 rounded-lg bg-emerald-600 text-white">
+                {lang === 'ar'
+                  ? `🔥 أو اضغط على (+4) المضيئة في يدك لتكديسها إلى +${state.pendingDrawCount + 4}!`
+                  : `🔥 Or play your glowing (+4) to stack it to +${state.pendingDrawCount + 4}!`}
+              </div>
+            )}
             <div className="flex items-center gap-2">
               <button
                 type="button"

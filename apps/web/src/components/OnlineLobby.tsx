@@ -545,7 +545,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
               <span>{t.unoStackingLabel}</span>
               <input
                 type="checkbox"
-                checked={room.settings.unoAllowStacking ?? false}
+                checked={room.settings.unoAllowStacking ?? true}
                 onChange={(e) => onUpdateSettings({ unoAllowStacking: e.target.checked })}
                 className="h-4 w-4 accent-blue-600"
               />

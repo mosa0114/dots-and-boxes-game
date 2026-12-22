@@ -162,6 +162,7 @@ const GAME_GUIDES: Record<GameType, GameGuide> = {
     titleEn: 'Official Mattel UNO Laws (108 Cards)',
     bulletsAr: [
       'تتكون الشدة من 108 أوراق رسمية ويبدأ كل لاعب بـ 7 أوراق.',
+      'تكديس أوراق السحب (مفعّل افتراضياً): يمكنك رمي (+2) فوق (+2) بأي لون لتصبح (+4، +6...)، أو رمي (+4) فوق (+2) أو (+4) لتصبح (+6، +8، +12...) وتمريرها للتالي! (ولا يمكن رمي +2 فوق +4).',
       'قاعدة اللاعبين (2P): ورقة العكس (⇄) تعمل كورقة منع (⊘) وتعيد الدور إليك فوراً.',
       'قانون UNO!: يجب الضغط على زر UNO! قبل البقاء بورقة واحدة، وإلا يحق للخصم الضغط على «اكشفه! (+2)» لمعاقبتك بورقتين.',
       'قانون تحدّي Wild +4: يُسمح بلعب +4 قانونياً فقط إذا لم تملك اللون النشط؛ إذا تحدّاك الخصم وكنت غشاشاً تسحب أنت 4 أوراق، وإن كنت بريئاً يسحب المتحدّي 6 أوراق!',
@@ -169,6 +170,7 @@ const GAME_GUIDES: Record<GameType, GameGuide> = {
     ],
     bulletsEn: [
       'Official 108-card deck; each player starts with 7 cards.',
+      'Draw Stacking (enabled by default): Stack +2 on any +2 (+4, +6...), or +4 on +2/+4 (+6, +8, +12...) to pass the penalty! (+2 cannot counter +4).',
       'Official 2-player rule: Reverse (⇄) acts like Skip (⊘), keeping your turn.',
       'UNO! Law: Press UNO! before dropping to 1 card, or opponents can Catch you for +2 penalty cards.',
       'Wild +4 Challenge: Only legal when holding no cards of the active color. Guilty = offender draws 4; innocent = challenger draws 6.',
@@ -184,8 +186,8 @@ const GAME_GUIDES: Record<GameType, GameGuide> = {
       ['Skip / Reverse / Draw +2', '20 pts'],
       ['Wild / Wild +4', '50 pts'],
     ],
-    tipAr: 'عند تفعيل خيار «تكديس +2 / +4» يمكنك تمرير عقوبة السحب المتراكمة للاعب التالي!',
-    tipEn: 'With Stacking enabled, you can chain +2 / +4 penalties onto the next player!',
+    tipAr: 'خيار تكديس (+2 على +2 و+4 على +4) مفعّل تلقائياً — ويمكنك إيقافه من إعدادات الغرفة إذا أردت القواعد الصارمة بدون تكديس!',
+    tipEn: 'Stacking (+2 on +2, +4 on +2/+4) is ON by default — toggle it off in setup for strict no-stacking play!',
   },
   rummy51: {
     id: 'rummy51',
