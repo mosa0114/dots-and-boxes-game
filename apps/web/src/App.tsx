@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckSquare, Square, Users, Lightbulb, Eye } from 'lucide-react';
 import {
   applyChessMove,
@@ -95,36 +95,15 @@ import { ScoreBar, type ScoreBarGameView } from './components/ScoreBar';
 import { GameOverModal, type GameOverStateView } from './components/GameOverModal';
 import { RoomCommsBar } from './components/RoomCommsBar';
 import { ConfirmExitModal } from './components/ConfirmExitModal';
-import type { RulesModalTab } from './components/RulesModal';
-
-// Code-split each game's heavy board + lobby + profile into independent on-demand chunks!
-const OnlineLobby = lazy(() =>
-  import('./components/OnlineLobby').then((m) => ({ default: m.OnlineLobby })),
-);
-const GameBoard = lazy(() =>
-  import('./components/GameBoard').then((m) => ({ default: m.GameBoard })),
-);
-const XOBoard = lazy(() =>
-  import('./components/XOBoard').then((m) => ({ default: m.XOBoard })),
-);
-const ChessBoard = lazy(() =>
-  import('./components/ChessBoard').then((m) => ({ default: m.ChessBoard })),
-);
-const SnakesBoard = lazy(() =>
-  import('./components/SnakesBoard').then((m) => ({ default: m.SnakesBoard })),
-);
-const UnoBoard = lazy(() =>
-  import('./components/UnoBoard').then((m) => ({ default: m.UnoBoard })),
-);
-const Rummy51Board = lazy(() =>
-  import('./components/Rummy51Board').then((m) => ({ default: m.Rummy51Board })),
-);
-const ProfileModal = lazy(() =>
-  import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal })),
-);
-const RulesModal = lazy(() =>
-  import('./components/RulesModal').then((m) => ({ default: m.RulesModal })),
-);
+import { OnlineLobby } from './components/OnlineLobby';
+import { GameBoard } from './components/GameBoard';
+import { XOBoard } from './components/XOBoard';
+import { ChessBoard } from './components/ChessBoard';
+import { SnakesBoard } from './components/SnakesBoard';
+import { UnoBoard } from './components/UnoBoard';
+import { Rummy51Board } from './components/Rummy51Board';
+import { ProfileModal } from './components/ProfileModal';
+import { RulesModal, type RulesModalTab } from './components/RulesModal';
 
 const QUICK_EMOJIS = ['👏', '🔥', '😅', '🎯', '🧠'];
 
@@ -2213,13 +2192,6 @@ export const App: React.FC = () => {
       onToggleMute={toggleMute}
     >
       {/* VIEW 0 / VIEW 1: Arcade Hub OR Game Setup Menu */}
-      <Suspense
-        fallback={
-          <div className="py-12 text-center text-sm font-bold opacity-70">
-            {lang === 'ar' ? 'جارٍ تحميل طاولة اللعب...' : 'Loading game table...'}
-          </div>
-        }
-      >
       {!onlineRoom &&
         !localState &&
         !localXOState &&
@@ -3370,7 +3342,6 @@ export const App: React.FC = () => {
           }}
         />
       )}
-      </Suspense>
     </NotebookShell>
   );
 };
