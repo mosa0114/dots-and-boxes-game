@@ -223,4 +223,44 @@ describe('RoomManager', () => {
     expect(rm.updateSettings(dotsRoom.code, host.id, { gameType: 'chess' }).ok).toBe(false);
     expect(rm.updateSettings(dotsRoom.code, host.id, { gameType: 'xo' }).ok).toBe(false);
   });
+
+  it('supports Spectator join on full room, winner-stays rotation on rematch, and Best-of-3 tournament winner', () => {
+    const rm = new RoomManager();
+    const { room, player: p1 } = rm.createRoom(
+      'sp1',
+      { name: 'موسى', initial: '♔' },
+      { gameType: 'chess', seriesTargetWins: 2 },
+    );
+    const j2 = rm.joinRoom(room.code, 'sp2', { name: 'علي', initial: '♚' });
+    if (!j2.ok) throw new Error('p2 join failed');
+    const p2 = j2.player;
+
+    // 3rd user cannot join as player (ROOM_FULL), so joins as Spectator!
+    expect(rm.joinRoom(room.code, 'sp3', { name: 'سارة' }).ok).toBe(false);
+    const spJoin = rm.joinAsSpectator(room.code, 'sp3', { name: 'سارة' });
+    expect(spJoin.ok).toBe(true);
+    if (!spJoin.ok) return;
+    const spec = spJoin.spectator;
+
+    // Spectator can chat and queue for next round
+    expect(rm.addChatMessage(room.code, spec.id, 'بالتوفيق!').ok).toBe(true);
+    expect(rm.toggleSpectatorQueue(room.code, spec.id).ok).toBe(true);
+
+    // Match 1: p2 resigns -> p1 wins (1/2)
+    rm.startGame(room.code, p1.id);
+    rm.resignChess(room.code, p2.id);
+    expect(rm.serializeRoom(room).tournamentWinnerId).toBeNull();
+
+    // Rematch -> Winner (p1) stays, loser (p2) rotates to spectator, queued spectator (sara) enters!
+    rm.requestRematch(room.code, p1.id);
+    const rem = rm.requestRematch(room.code, p2.id);
+    expect(rem.ok && rem.started).toBe(true);
+    expect(room.players.some((p) => p.id === p1.id)).toBe(true);
+    expect(room.players.some((p) => p.id === spec.id)).toBe(true);
+    expect(room.spectators.some((s) => s.id === p2.id)).toBe(true);
+
+    // Match 2: spec resigns -> p1 reaches 2 wins -> lifts Best-of-3 trophy!
+    rm.resignChess(room.code, spec.id);
+    expect(rm.serializeRoom(room).tournamentWinnerId).toBe(p1.id);
+  });
 });

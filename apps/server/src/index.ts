@@ -152,6 +152,47 @@ io.on('connection', (socket) => {
     },
   );
 
+  socket.on(
+    'room:join-spectator',
+    (
+      payload: { code: string; player?: PlayerJoinInput; token?: string },
+      ack?: (res: unknown) => void,
+    ) => {
+      if (!payload?.code) {
+        ack?.({ ok: false, error: 'MISSING_CODE' });
+        return;
+      }
+      const res = roomManager.joinAsSpectator(
+        payload.code,
+        socket.id,
+        payload.player ?? {},
+        payload.token,
+      );
+      if (!res.ok) {
+        ack?.(res);
+        return;
+      }
+      socket.join(res.room.code);
+      const state = roomManager.serializeRoom(res.room);
+      ack?.({
+        ok: true,
+        code: res.room.code,
+        playerId: res.spectator.id,
+        token: res.spectator.token,
+        isSpectator: true,
+        room: state,
+      });
+      broadcastRoom(res.room.code);
+    },
+  );
+
+  socket.on('room:spectator-queue', () => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding) return;
+    const res = roomManager.toggleSpectatorQueue(binding.code, binding.playerId);
+    if (res.ok) broadcastRoom(binding.code);
+  });
+
   socket.on('room:update-profile', (payload: PlayerJoinInput) => {
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding) return;
@@ -249,6 +290,43 @@ io.on('connection', (socket) => {
     if (res.ok) {
       clearBlitzTimer(binding.code);
       broadcastRoom(binding.code);
+    }
+  });
+
+  socket.on('room:chess-draw-offer', () => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding) return;
+    const res = roomManager.offerChessDraw(binding.code, binding.playerId);
+    if (res.ok) broadcastRoom(binding.code);
+  });
+
+  socket.on('room:chess-draw-respond', (payload: { accept: boolean }) => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding) return;
+    const res = roomManager.respondChessDraw(binding.code, binding.playerId, Boolean(payload?.accept));
+    if (res.ok) {
+      if (res.room.status === 'finished') clearBlitzTimer(binding.code);
+      broadcastRoom(binding.code);
+    }
+  });
+
+  socket.on('room:clock-timeout', () => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding) return;
+    const res = roomManager.claimClockTimeout(binding.code);
+    if (res.ok) {
+      clearBlitzTimer(binding.code);
+      broadcastRoom(binding.code);
+    }
+  });
+
+  socket.on('room:reset-series', () => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding) return;
+    const res = roomManager.resetSeriesAndStart(binding.code, binding.playerId);
+    if (res.ok) {
+      broadcastRoom(binding.code);
+      scheduleBlitzTimer(binding.code);
     }
   });
 

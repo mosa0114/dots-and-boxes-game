@@ -137,8 +137,19 @@ export function createGameState(
   }
 
   const scores: Record<string, number> = {};
+  const maxStreakByPlayer: Record<string, number> = {};
+  const totalClockSec =
+    config.totalClockSeconds && config.totalClockSeconds >= 30
+      ? Math.floor(config.totalClockSeconds)
+      : null;
+  const clockMsByPlayer: Record<string, number> | null = totalClockSec ? {} : null;
+
   for (const p of config.players) {
     scores[p.id] = 0;
+    maxStreakByPlayer[p.id] = 0;
+    if (clockMsByPlayer && totalClockSec) {
+      clockMsByPlayer[p.id] = totalClockSec * 1000;
+    }
   }
 
   return {
@@ -146,12 +157,17 @@ export function createGameState(
     boxCols,
     variant: config.variant,
     blitzSeconds: config.blitzSeconds,
+    totalClockSeconds: totalClockSec,
+    clockMsByPlayer,
+    clockUpdatedAt: clockMsByPlayer ? Date.now() : null,
     players: config.players.map((p) => ({ ...p })),
     hLines,
     vLines,
     boxes,
     currentPlayerIndex: 0,
     moveCount: 0,
+    currentStreak: 0,
+    maxStreakByPlayer,
     lastMove: null,
     scores,
     status: 'playing',
@@ -163,6 +179,7 @@ export function applyMove(
   state: GameState,
   move: Move,
   expectedPlayerId?: string,
+  nowMs: number = Date.now(),
 ): MoveResult {
   if (state.status !== 'playing') {
     return { ok: false, error: 'GAME_FINISHED' };
@@ -235,6 +252,19 @@ export function applyMove(
     }
   }
 
+  const nextStreak =
+    closedBoxes.length > 0 ? (state.currentStreak ?? 0) + closedBoxes.length : 0;
+  const nextMaxStreakByPlayer = { ...(state.maxStreakByPlayer ?? {}) };
+  if (nextStreak > (nextMaxStreakByPlayer[currentPlayer.id] ?? 0)) {
+    nextMaxStreakByPlayer[currentPlayer.id] = nextStreak;
+  }
+
+  let nextClockMs = state.clockMsByPlayer ? { ...state.clockMsByPlayer } : null;
+  if (nextClockMs && state.clockUpdatedAt) {
+    const elapsed = Math.max(0, nowMs - state.clockUpdatedAt);
+    nextClockMs[currentPlayer.id] = Math.max(0, (nextClockMs[currentPlayer.id] ?? 0) - elapsed);
+  }
+
   const nextState: GameState = {
     ...state,
     hLines: nextHLines,
@@ -242,6 +272,10 @@ export function applyMove(
     boxes: nextBoxes,
     currentPlayerIndex: nextPlayerIndex,
     moveCount: nextMoveCount,
+    currentStreak: extraTurn ? nextStreak : 0,
+    maxStreakByPlayer: nextMaxStreakByPlayer,
+    clockMsByPlayer: nextClockMs,
+    clockUpdatedAt: nextClockMs ? (finished ? null : nowMs) : null,
     lastMove: {
       ...move,
       playerId: currentPlayer.id,
@@ -258,5 +292,39 @@ export function applyMove(
     state: nextState,
     closedBoxes,
     extraTurn,
+  };
+}
+
+export function timeoutDotsGame(state: GameState, timedOutPlayerId: string): MoveResult {
+  if (state.status !== 'playing') {
+    return { ok: false, error: 'GAME_FINISHED' };
+  }
+  const others = state.players.filter((p) => p.id !== timedOutPlayerId);
+  if (others.length === 0) return { ok: false, error: 'PLAYER_NOT_FOUND' };
+
+  let maxScore = -1;
+  let winnerIds: string[] = [];
+  for (const p of others) {
+    const s = state.scores[p.id] ?? 0;
+    if (s > maxScore) {
+      maxScore = s;
+      winnerIds = [p.id];
+    } else if (s === maxScore) {
+      winnerIds.push(p.id);
+    }
+  }
+
+  const nextClock = state.clockMsByPlayer ? { ...state.clockMsByPlayer, [timedOutPlayerId]: 0 } : null;
+  return {
+    ok: true,
+    closedBoxes: [],
+    extraTurn: false,
+    state: {
+      ...state,
+      clockMsByPlayer: nextClock,
+      clockUpdatedAt: null,
+      status: 'finished',
+      winnerIds,
+    },
   };
 }

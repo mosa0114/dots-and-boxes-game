@@ -1,7 +1,7 @@
 import type { AIDifficulty, PlayerInfo } from './types.js';
 
 export type GameType = 'dots' | 'xo' | 'chess';
-export type XOMode = 'classic-3' | 'infinity-3' | 'grid-5';
+export type XOMode = 'classic-3' | 'infinity-3' | 'grid-5' | 'ultimate-9';
 
 export interface XOConfig {
   mode: XOMode;
@@ -28,6 +28,10 @@ export interface XOState {
   players: [PlayerInfo, PlayerInfo];
   /** Board cells: playerId or null */
   board: (string | null)[][];
+  /** Ultimate 9x9: 3x3 macro board tracking winnerId, 'draw', or null per sub-board */
+  macroBoard?: (string | 'draw' | null)[][];
+  /** Ultimate 9x9: forced sub-board (0..2, 0..2), or null if player may play in any open sub-board */
+  activeSubBoard?: { row: number; col: number } | null;
   /** Per-player FIFO queue of placed pieces (used for infinity-3 vanishing rule) */
   pieceQueues: Record<string, { row: number; col: number }[]>;
   currentPlayerIndex: number;
@@ -75,10 +79,19 @@ export const XO_MODE_PRESETS = [
     descAr: 'وصل 4 رموز متتالية على لوحة 5×5',
     descEn: 'Connect 4 in a row on 5×5',
   },
+  {
+    id: 'ultimate-9' as const,
+    size: 9,
+    winLength: 3,
+    labelAr: 'الخارقة 9×9 (Ultimate)',
+    labelEn: 'Ultimate 9×9',
+    descAr: '9 لوحات مترابطة — خانتك تحدد لوحة خصمك!',
+    descEn: '9 linked boards — your cell targets opponent’s board!',
+  },
 ] as const;
 
 export function createXOState(config: XOConfig): XOState {
-  const size = config.mode === 'grid-5' ? 5 : 3;
+  const size = config.mode === 'ultimate-9' ? 9 : config.mode === 'grid-5' ? 5 : 3;
   const winLength = config.mode === 'grid-5' ? 4 : 3;
   const maxPiecesPerPlayer = config.mode === 'infinity-3' ? 3 : null;
 
@@ -91,6 +104,8 @@ export function createXOState(config: XOConfig): XOState {
     [config.players[1].id]: [],
   };
 
+  const isUltimate = config.mode === 'ultimate-9';
+
   return {
     mode: config.mode,
     size,
@@ -99,6 +114,12 @@ export function createXOState(config: XOConfig): XOState {
     blitzSeconds: config.blitzSeconds,
     players: [{ ...config.players[0] }, { ...config.players[1] }],
     board,
+    ...(isUltimate
+      ? {
+          macroBoard: Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => null)),
+          activeSubBoard: null,
+        }
+      : {}),
     pieceQueues,
     currentPlayerIndex: 0,
     moveCount: 0,
@@ -109,8 +130,38 @@ export function createXOState(config: XOConfig): XOState {
   };
 }
 
+function getSubBoardSlice(board: (string | null)[][], br: number, bc: number): (string | null)[][] {
+  const r0 = br * 3;
+  const c0 = bc * 3;
+  return [
+    [board[r0][c0], board[r0][c0 + 1], board[r0][c0 + 2]],
+    [board[r0 + 1][c0], board[r0 + 1][c0 + 1], board[r0 + 1][c0 + 2]],
+    [board[r0 + 2][c0], board[r0 + 2][c0 + 1], board[r0 + 2][c0 + 2]],
+  ];
+}
+
+function evaluateMacroWinLine(macroBoard: (string | 'draw' | null)[][]): XOWinLine | null {
+  const clean = macroBoard.map((row) => row.map((v) => (v === 'draw' ? null : v)));
+  return findXOWinLine(clean, 3, 3);
+}
+
 export function getAvailableXOMoves(state: XOState): XOMove[] {
   const moves: XOMove[] = [];
+  if (state.mode === 'ultimate-9' && state.macroBoard) {
+    const target = state.activeSubBoard;
+    for (let r = 0; r < 9; r++) {
+      for (let c = 0; c < 9; c++) {
+        if (state.board[r][c] !== null) continue;
+        const br = Math.floor(r / 3);
+        const bc = Math.floor(c / 3);
+        if (state.macroBoard[br][bc] !== null) continue;
+        if (target && (target.row !== br || target.col !== bc)) continue;
+        moves.push({ row: r, col: c });
+      }
+    }
+    return moves;
+  }
+
   for (let r = 0; r < state.size; r++) {
     for (let c = 0; c < state.size; c++) {
       if (state.board[r][c] === null) {
@@ -203,6 +254,90 @@ export function applyXOMove(
     return { ok: false, error: 'CELL_TAKEN' };
   }
 
+  // Ultimate 9x9 rules branch
+  if (state.mode === 'ultimate-9' && state.macroBoard) {
+    const br = Math.floor(move.row / 3);
+    const bc = Math.floor(move.col / 3);
+    if (state.macroBoard[br][bc] !== null) {
+      return { ok: false, error: 'SUBBOARD_CLOSED' };
+    }
+    if (
+      state.activeSubBoard &&
+      (state.activeSubBoard.row !== br || state.activeSubBoard.col !== bc)
+    ) {
+      return { ok: false, error: 'WRONG_SUBBOARD' };
+    }
+
+    const nextBoard = state.board.map((row) => [...row]);
+    const nextMacro = state.macroBoard.map((row) => [...row]);
+    nextBoard[move.row][move.col] = currentPlayer.id;
+
+    // Check if current sub-board was just won or filled
+    const subSlice = getSubBoardSlice(nextBoard, br, bc);
+    const subWin = findXOWinLine(subSlice, 3, 3);
+    if (subWin) {
+      nextMacro[br][bc] = subWin.winnerId;
+    } else if (subSlice.every((row) => row.every((c) => c !== null))) {
+      nextMacro[br][bc] = 'draw';
+    }
+
+    // Check macro 3x3 win
+    const macroWin = evaluateMacroWinLine(nextMacro);
+    let status: 'playing' | 'finished' = 'playing';
+    let winnerIds: string[] = [];
+
+    if (macroWin) {
+      status = 'finished';
+      winnerIds = [macroWin.winnerId];
+    } else if (nextMacro.every((row) => row.every((c) => c !== null))) {
+      status = 'finished';
+      // Tiebreak by most sub-boards captured, else draw
+      let p0 = 0;
+      let p1 = 0;
+      for (const row of nextMacro) {
+        for (const c of row) {
+          if (c === state.players[0].id) p0++;
+          else if (c === state.players[1].id) p1++;
+        }
+      }
+      if (p0 > p1) winnerIds = [state.players[0].id];
+      else if (p1 > p0) winnerIds = [state.players[1].id];
+      else winnerIds = [state.players[0].id, state.players[1].id];
+    }
+
+    // Next forced sub-board is the local (row % 3, col % 3) cell unless that sub-board is closed
+    const nextBr = move.row % 3;
+    const nextBc = move.col % 3;
+    const nextActiveSubBoard =
+      status === 'finished'
+        ? null
+        : nextMacro[nextBr][nextBc] === null
+          ? { row: nextBr, col: nextBc }
+          : null;
+
+    return {
+      ok: true,
+      state: {
+        ...state,
+        board: nextBoard,
+        macroBoard: nextMacro,
+        activeSubBoard: nextActiveSubBoard,
+        currentPlayerIndex:
+          status === 'finished' ? state.currentPlayerIndex : 1 - state.currentPlayerIndex,
+        moveCount: state.moveCount + 1,
+        lastMove: {
+          row: move.row,
+          col: move.col,
+          playerId: currentPlayer.id,
+          vanished: null,
+        },
+        status,
+        winnerIds,
+        winLine: macroWin,
+      },
+    };
+  }
+
   const nextBoard = state.board.map((row) => [...row]);
   const nextQueues: Record<string, { row: number; col: number }[]> = {
     [state.players[0].id]: [...(state.pieceQueues[state.players[0].id] ?? [])],
@@ -263,6 +398,47 @@ function scoreXOHeuristic(state: XOState, aiId: string): number {
   if (state.status === 'finished') {
     if (state.winnerIds.length > 1) return 0;
     return state.winnerIds[0] === aiId ? 1000 : -1000;
+  }
+
+  if (state.mode === 'ultimate-9' && state.macroBoard) {
+    let score = 0;
+    const mb = state.macroBoard;
+    // Macro board wins & center macro value
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const w = mb[r][c];
+        const weight = r === 1 && c === 1 ? 140 : (r === 0 || r === 2) && (c === 0 || c === 2) ? 105 : 85;
+        if (w === aiId) score += weight;
+        else if (w === oppId) score -= weight;
+      }
+    }
+    // Macro 2-in-a-row threats
+    const lines = [
+      [[0, 0], [0, 1], [0, 2]],
+      [[1, 0], [1, 1], [1, 2]],
+      [[2, 0], [2, 1], [2, 2]],
+      [[0, 0], [1, 0], [2, 0]],
+      [[0, 1], [1, 1], [2, 1]],
+      [[0, 2], [1, 2], [2, 2]],
+      [[0, 0], [1, 1], [2, 2]],
+      [[0, 2], [1, 1], [2, 0]],
+    ];
+    for (const line of lines) {
+      let a = 0;
+      let o = 0;
+      for (const [r, c] of line) {
+        if (mb[r][c] === aiId) a++;
+        else if (mb[r][c] === oppId) o++;
+      }
+      if (a === 2 && o === 0) score += 180;
+      else if (o === 2 && a === 0) score -= 200;
+    }
+    // Penalize giving free-choice to opponent
+    if (state.activeSubBoard === null) {
+      const currentIsAI = state.players[state.currentPlayerIndex].id === aiId;
+      score += currentIsAI ? 35 : -35;
+    }
+    return score;
   }
 
   // Heuristic for 5x5 / depth-cutoff: count open lines & center control
@@ -408,7 +584,14 @@ export function chooseXOAIMove(
   if (winningMove) return winningMove;
   if (blockMove) return blockMove;
 
-  const maxDepth = state.mode === 'classic-3' ? 9 : state.mode === 'infinity-3' ? 6 : 3;
-  const { move } = xoAlphaBeta(state, maxDepth, -Infinity, Infinity, aiId, Date.now() + 200);
+  const maxDepth =
+    state.mode === 'classic-3'
+      ? 9
+      : state.mode === 'infinity-3'
+        ? 6
+        : state.mode === 'ultimate-9'
+          ? 2
+          : 3;
+  const { move } = xoAlphaBeta(state, maxDepth, -Infinity, Infinity, aiId, Date.now() + 220);
   return move ?? moves[0];
 }

@@ -304,3 +304,37 @@ export function chooseAIMove(
   }
   return pickRandom(bestMoves, rng);
 }
+
+/**
+ * Beginner-friendly hint helper:
+ * 1. Closes a box (prefers double-box) if one is immediately available.
+ * 2. Otherwise suggests a safe move that does NOT give away a 3-sided box.
+ * 3. If forced to sacrifice, picks the edge that gives away the shortest chain.
+ */
+export function suggestSafeHintMove(state: GameState): Move | null {
+  if (state.status !== 'playing') return null;
+  const moves = getAvailableMoves(state);
+  if (moves.length === 0) return null;
+
+  const closingMoves = moves.filter((m) => moveClosesCount(state, m) > 0);
+  if (closingMoves.length > 0) {
+    const dbl = closingMoves.find((m) => moveClosesCount(state, m) === 2);
+    return dbl ?? closingMoves[0];
+  }
+
+  const safeMoves = moves.filter((m) => isSafeMove(state, m));
+  if (safeMoves.length > 0) {
+    return safeMoves[0];
+  }
+
+  let bestSacrifice = moves[0];
+  let minChain = Infinity;
+  for (const m of moves) {
+    const len = estimateChainGivenAway(state, m);
+    if (len < minChain) {
+      minChain = len;
+      bestSacrifice = m;
+    }
+  }
+  return bestSacrifice;
+}

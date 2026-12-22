@@ -9,8 +9,10 @@ import {
   LogOut,
   Crown,
   Smartphone,
+  Eye,
+  Sparkles,
 } from 'lucide-react';
-import { PEN_COLORS, PRESET_GRIDS, XO_MODE_PRESETS } from '@dots/engine';
+import { CHESS_CLOCK_PRESETS, PEN_COLORS, PRESET_GRIDS, XO_MODE_PRESETS } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 import type { PublicRoomState, RoomSettings } from '../socket';
 import type { TransportMode } from '../roomTransport';
@@ -18,11 +20,14 @@ import type { TransportMode } from '../roomTransport';
 interface OnlineLobbyProps {
   room: PublicRoomState;
   myPlayerId: string;
+  isSpectator?: boolean;
+  gameSwitchNotice?: string | null;
   lang: Lang;
   theme: BoardTheme;
   transportMode?: TransportMode;
   onUpdateProfile: (patch: { name?: string; initial?: string; color?: string }) => void;
   onUpdateSettings: (patch: Partial<RoomSettings>) => void;
+  onToggleSpectatorQueue?: () => void;
   onStartGame: () => void;
   onLeaveRoom: () => void;
 }
@@ -30,17 +35,21 @@ interface OnlineLobbyProps {
 export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   room,
   myPlayerId,
+  isSpectator = false,
+  gameSwitchNotice = null,
   lang,
   theme,
   transportMode = 'socket',
   onUpdateProfile,
   onUpdateSettings,
+  onToggleSpectatorQueue,
   onStartGame,
   onLeaveRoom,
 }) => {
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
   const me = room.players.find((p) => p.id === myPlayerId);
+  const mySpec = room.spectators?.find((s) => s.id === myPlayerId);
   const isHost = Boolean(me?.isHost);
 
   const [copied, setCopied] = useState(false);
@@ -132,6 +141,21 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Guest Game Switch Notice Banner */}
+      {gameSwitchNotice && (
+        <div
+          data-testid="lobby-game-switch-banner"
+          className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm font-bold ${
+            isChalk
+              ? 'border-amber-300/60 bg-amber-300/15 text-amber-100'
+              : 'border-blue-300 bg-blue-50 text-blue-900'
+          }`}
+        >
+          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+          <span>{gameSwitchNotice}</span>
+        </div>
+      )}
+
       {/* Room Code & Invite Card */}
       <section className={`rounded-xl border p-4 space-y-3 ${cardCls}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -388,6 +412,34 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
         </div>
       </section>
 
+      {/* Spectators List (if any) */}
+      {room.spectators && room.spectators.length > 0 && (
+        <section className={`rounded-xl border p-3.5 space-y-2 ${cardCls}`}>
+          <div className="flex items-center justify-between text-xs font-bold opacity-80">
+            <span className="inline-flex items-center gap-1.5">
+              <Eye className="h-3.5 w-3.5" />
+              {room.spectators.length} {t.spectatorsCountLabel}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {room.spectators.map((s) => (
+              <span
+                key={s.id}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${
+                  isChalk ? 'border-white/15 bg-black/25' : 'border-slate-200 bg-white'
+                }`}
+              >
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: s.color }} />
+                <span>{s.name}</span>
+                {s.wantsToPlayNext && (
+                  <span className="text-[10px] text-emerald-500 font-extrabold">★</span>
+                )}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Host Settings Quick Tweak */}
       {isHost && (
         <section className={`rounded-xl border p-3.5 space-y-2.5 ${cardCls}`}>
@@ -395,15 +447,21 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             <div className="space-y-2 text-xs">
               <p className="font-semibold opacity-80">{t.chessLobbyHint}</p>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold opacity-80">{t.blitzTimer}</span>
+                <span className="font-bold opacity-80">{t.chessClockLabel}</span>
                 <div className="flex flex-wrap gap-1.5">
-                  {([null, 15, 30, 60] as (number | null)[]).map((sec) => {
-                    const active = room.settings.blitzSeconds === sec;
+                  {CHESS_CLOCK_PRESETS.map((preset) => {
+                    const cc = room.settings.chessClock ?? null;
+                    const active =
+                      (cc === null && preset.clock === null) ||
+                      (cc !== null &&
+                        preset.clock !== null &&
+                        cc.initialSec === preset.clock.initialSec &&
+                        cc.incrementSec === preset.clock.incrementSec);
                     return (
                       <button
-                        key={String(sec)}
+                        key={preset.id}
                         type="button"
-                        onClick={() => onUpdateSettings({ blitzSeconds: sec })}
+                        onClick={() => onUpdateSettings({ chessClock: preset.clock })}
                         className={`rounded-md border px-2.5 py-1 font-semibold transition ${
                           active
                             ? 'border-blue-600 bg-blue-600 text-white'
@@ -412,7 +470,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                               : 'border-slate-300 bg-white'
                         }`}
                       >
-                        {sec === null ? t.blitzOff : `${sec}s`}
+                        {lang === 'ar' ? preset.labelAr : preset.labelEn}
                       </button>
                     );
                   })}
@@ -471,12 +529,58 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
               </div>
             </div>
           )}
+
+          {/* Mini-Tournament Quick Tweak */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 border-current/10 text-xs">
+            <span className="font-bold opacity-80">{t.tournamentLabel}</span>
+            <div className="flex flex-wrap gap-1.5">
+              {([null, 2, 3] as (number | null)[]).map((target) => {
+                const active = (room.settings.seriesTargetWins ?? null) === target;
+                return (
+                  <button
+                    key={String(target)}
+                    type="button"
+                    onClick={() => onUpdateSettings({ seriesTargetWins: target })}
+                    className={`rounded-md border px-2.5 py-1 font-semibold transition ${
+                      active
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : isChalk
+                          ? 'border-white/20 bg-white/10'
+                          : 'border-slate-300 bg-white'
+                    }`}
+                  >
+                    {target === null
+                      ? t.tournamentOpen
+                      : target === 2
+                        ? t.tournamentBo3
+                        : t.tournamentBo5}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </section>
       )}
 
       {/* Lobby Controls */}
       <div className="flex gap-2">
-        {isHost ? (
+        {isSpectator ? (
+          onToggleSpectatorQueue && (
+            <button
+              type="button"
+              data-testid="spectator-queue-btn"
+              onClick={onToggleSpectatorQueue}
+              className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold text-white transition ${
+                mySpec?.wantsToPlayNext
+                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                  : 'bg-blue-600 hover:bg-blue-700'
+              }`}
+            >
+              <Eye className="h-4 w-4" />
+              {mySpec?.wantsToPlayNext ? t.spectatorQueueActive : t.spectatorQueueJoin}
+            </button>
+          )
+        ) : isHost ? (
           <button
             type="button"
             disabled={room.players.length < 2}

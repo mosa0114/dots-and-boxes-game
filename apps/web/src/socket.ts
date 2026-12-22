@@ -1,5 +1,13 @@
 import { io, type Socket } from 'socket.io-client';
-import type { ChessState, GameState, GameType, GameVariant, XOMode, XOState } from '@dots/engine';
+import type {
+  ChessClockConfig,
+  ChessState,
+  GameState,
+  GameType,
+  GameVariant,
+  XOMode,
+  XOState,
+} from '@dots/engine';
 
 export interface PublicRoomPlayer {
   id: string;
@@ -11,6 +19,14 @@ export interface PublicRoomPlayer {
   rematchReady: boolean;
 }
 
+export interface PublicSpectator {
+  id: string;
+  name: string;
+  color: string;
+  connected: boolean;
+  wantsToPlayNext: boolean;
+}
+
 export interface RoomSettings {
   gameType?: GameType;
   xoMode?: XOMode;
@@ -18,6 +34,9 @@ export interface RoomSettings {
   boxCols: number;
   variant: GameVariant;
   blitzSeconds: number | null;
+  totalClockSeconds?: number | null;
+  chessClock?: ChessClockConfig | null;
+  seriesTargetWins?: number | null;
   maxPlayers: number;
 }
 
@@ -43,6 +62,7 @@ export interface PublicRoomState {
   status: 'lobby' | 'playing' | 'finished';
   settings: RoomSettings;
   players: PublicRoomPlayer[];
+  spectators: PublicSpectator[];
   gameState: GameState | null;
   xoState: XOState | null;
   chessState: ChessState | null;
@@ -50,6 +70,7 @@ export interface PublicRoomState {
   serverNow: number;
   roundNumber: number;
   seriesStats: Record<string, SeriesPlayerStats>;
+  tournamentWinnerId: string | null;
   messages: ChatMessage[];
 }
 

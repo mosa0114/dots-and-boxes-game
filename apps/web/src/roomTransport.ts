@@ -40,6 +40,8 @@ export interface RoomTransport {
   peekRoomGameType: (code: string) => Promise<GameType | null>;
   createRoom: (player: PlayerInput, settings: RoomSettings) => Promise<JoinAck>;
   joinRoom: (code: string, player: PlayerInput, token?: string) => Promise<JoinAck>;
+  joinAsSpectator: (code: string, player: PlayerInput, token?: string) => Promise<JoinAck>;
+  toggleSpectatorQueue: () => void;
   updateProfile: (patch: PlayerInput) => void;
   updateSettings: (patch: Partial<RoomSettings>) => void;
   startGame: () => void;
@@ -47,6 +49,10 @@ export interface RoomTransport {
   makeXOMove: (move: XOMove, expectedMoveCount?: number) => void;
   makeChessMove: (move: ChessMoveInput, expectedMoveCount?: number) => void;
   resignChess: () => void;
+  offerChessDraw: () => void;
+  respondChessDraw: (accept: boolean) => void;
+  claimClockTimeout: () => void;
+  resetSeriesAndStart: () => void;
   sendReaction: (emoji: string) => void;
   sendChat: (text: string) => void;
   setVoiceActive: (active: boolean) => void;
@@ -77,6 +83,8 @@ export function createRoomTransport(
       peekRoomGameType: (code) => fb.peekRoomGameType(code),
       createRoom: (player, settings) => fb.createRoom(player, settings),
       joinRoom: (code, player, token) => fb.joinRoom(code, player, token),
+      joinAsSpectator: (code, player, token) => fb.joinAsSpectator(code, player, token),
+      toggleSpectatorQueue: () => fb.toggleSpectatorQueue(),
       updateProfile: (patch) => fb.updateProfile(patch),
       updateSettings: (patch) => fb.updateSettings(patch),
       startGame: () => fb.startGame(),
@@ -84,6 +92,10 @@ export function createRoomTransport(
       makeXOMove: (move, expectedMoveCount) => fb.makeXOMove(move, expectedMoveCount),
       makeChessMove: (move, expectedMoveCount) => fb.makeChessMove(move, expectedMoveCount),
       resignChess: () => fb.resignChess(),
+      offerChessDraw: () => fb.offerChessDraw(),
+      respondChessDraw: (accept) => fb.respondChessDraw(accept),
+      claimClockTimeout: () => fb.claimClockTimeout(),
+      resetSeriesAndStart: () => fb.resetSeriesAndStart(),
       sendReaction: (emoji) => fb.sendReaction(emoji),
       sendChat: (text) => fb.sendChat(text),
       setVoiceActive: (active) => fb.setVoiceActive(active),
@@ -127,6 +139,13 @@ export function createRoomTransport(
           resolve(res ?? { ok: false, error: 'CONNECTION_FAILED' }),
         );
       }),
+    joinAsSpectator: (code, player, token) =>
+      new Promise<JoinAck>((resolve) => {
+        socket.emit('room:join-spectator', { code, player, token }, (res: JoinAck) =>
+          resolve(res ?? { ok: false, error: 'CONNECTION_FAILED' }),
+        );
+      }),
+    toggleSpectatorQueue: () => socket.emit('room:spectator-queue'),
     updateProfile: (patch) => socket.emit('room:update-profile', patch),
     updateSettings: (patch) => socket.emit('room:update-settings', patch),
     startGame: () => socket.emit('room:start'),
@@ -134,6 +153,10 @@ export function createRoomTransport(
     makeXOMove: (move) => socket.emit('room:xo-move', move),
     makeChessMove: (move) => socket.emit('room:chess-move', move),
     resignChess: () => socket.emit('room:chess-resign'),
+    offerChessDraw: () => socket.emit('room:chess-draw-offer'),
+    respondChessDraw: (accept) => socket.emit('room:chess-draw-respond', { accept }),
+    claimClockTimeout: () => socket.emit('room:clock-timeout'),
+    resetSeriesAndStart: () => socket.emit('room:reset-series'),
     sendReaction: (emoji) => socket.emit('room:reaction', { emoji }),
     sendChat: (text) => socket.emit('room:chat', { text }),
     setVoiceActive: () => {},

@@ -24,8 +24,31 @@ export function isSoundMuted(): boolean {
   return muted;
 }
 
+export type HapticKind = 'tap' | 'box' | 'combo' | 'check' | 'win';
+
+export function triggerHaptic(kind: HapticKind) {
+  if (muted || typeof navigator === 'undefined' || !('vibrate' in navigator)) return;
+  if ('userActivation' in navigator && !navigator.userActivation?.hasBeenActive) return;
+  const pattern =
+    kind === 'tap'
+      ? 12
+      : kind === 'box'
+        ? [18, 28, 22]
+        : kind === 'combo'
+          ? [22, 30, 32, 30, 40]
+          : kind === 'check'
+            ? [28, 40, 38]
+            : [30, 50, 30, 50, 65];
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    // ignore unsupported browsers
+  }
+}
+
 /** Crisp short pen-on-paper scratch sound */
 export function playPenStroke() {
+  triggerHaptic('tap');
   const ctx = getCtx();
   if (!ctx) return;
 
@@ -51,43 +74,57 @@ export function playPenStroke() {
   noise.start();
 }
 
-/** Pleasant upward chime when claiming 1 or 2 boxes */
-export function playBoxClosed(count = 1) {
+/** Pleasant upward chime when claiming 1 or 2 boxes, ascending pitch with combo streak */
+export function playBoxClosed(count = 1, streak = 1) {
+  triggerHaptic(streak >= 3 ? 'combo' : 'box');
   const ctx = getCtx();
   if (!ctx) return;
 
   const now = ctx.currentTime;
-  const notes = count >= 2 ? [523.25, 659.25, 783.99, 1046.5] : [523.25, 659.25];
+  const pitchBoost = Math.pow(1.06, Math.min(8, Math.max(0, streak - 1)));
+  const baseNotes = count >= 2 ? [523.25, 659.25, 783.99, 1046.5] : [523.25, 659.25];
+  const notes = baseNotes.map((f) => f * pitchBoost);
 
   notes.forEach((freq, idx) => {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freq, now + idx * 0.065);
-    gain.gain.setValueAtTime(0.001, now + idx * 0.065);
-    gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.065 + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.065 + 0.22);
+    osc.frequency.setValueAtTime(freq, now + idx * 0.06);
+    gain.gain.setValueAtTime(0.001, now + idx * 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.06 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + 0.22);
     osc.connect(gain);
     gain.connect(ctx.destination);
-    osc.start(now + idx * 0.065);
-    osc.stop(now + idx * 0.065 + 0.24);
+    osc.start(now + idx * 0.06);
+    osc.stop(now + idx * 0.06 + 0.24);
   });
+}
 
-  if (
-    typeof navigator !== 'undefined' &&
-    'vibrate' in navigator &&
-    (!('userActivation' in navigator) || navigator.userActivation?.hasBeenActive)
-  ) {
-    try {
-      navigator.vibrate(count >= 2 ? [25, 35, 45] : 25);
-    } catch {
-      // ignore
-    }
-  }
+/** Soft chime when host switches the lobby game or a check alert triggers */
+export function playNotifyChime(isAlert = false) {
+  triggerHaptic(isAlert ? 'check' : 'tap');
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const freqs = isAlert ? [440, 587.33] : [587.33, 783.99];
+  freqs.forEach((f, i) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f, now + i * 0.07);
+    gain.gain.setValueAtTime(0.001, now + i * 0.07);
+    gain.gain.exponentialRampToValueAtTime(0.1, now + i * 0.07 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + i * 0.07);
+    osc.stop(now + i * 0.07 + 0.24);
+  });
 }
 
 /** Celebratory chord on game completion */
 export function playWinFanfare() {
+  triggerHaptic('win');
   const ctx = getCtx();
   if (!ctx) return;
 

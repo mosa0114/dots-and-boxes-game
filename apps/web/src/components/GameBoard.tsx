@@ -10,6 +10,7 @@ interface GameBoardProps {
   lang: Lang;
   canInteract: boolean;
   confirmTapMode: boolean;
+  hintMove?: Move | null;
   onMove: (move: Move) => void;
 }
 
@@ -50,6 +51,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   lang,
   canInteract,
   confirmTapMode,
+  hintMove = null,
   onMove,
 }) => {
   const t = TRANSLATIONS[lang];
@@ -247,6 +249,23 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
   return (
     <div className="flex flex-col items-center w-full">
+      {/* Live Combo Streak Banner */}
+      {state.status === 'playing' && (state.currentStreak ?? 0) >= 2 && (
+        <div
+          data-testid="dots-combo-badge"
+          className={`mb-2 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs sm:text-sm font-extrabold animate-bounce ${
+            theme === 'chalkboard'
+              ? 'border-amber-300 bg-amber-300/20 text-amber-200'
+              : 'border-amber-400 bg-amber-100 text-amber-900'
+          }`}
+        >
+          <span>🔥</span>
+          <span>
+            {t.comboToast} ×{state.currentStreak}
+          </span>
+        </div>
+      )}
+
       <div
         className={`relative w-full max-w-[540px] flex items-center justify-center rounded-2xl border-2 p-1 transition-colors duration-200 ${
           theme === 'chalkboard' ? 'bg-black/15' : 'bg-white/35'
@@ -298,6 +317,45 @@ export const GameBoard: React.FC<GameBoardProps> = ({
               ),
             )}
           </g>
+
+          {/* Beginner Hint golden glowing edge */}
+          {canInteract && hintMove && (
+            <g className="pointer-events-none" data-testid="dots-hint-line">
+              <line
+                x1={pad + hintMove.col * spacing}
+                y1={pad + hintMove.row * spacing}
+                x2={
+                  pad +
+                  (hintMove.orientation === 'h' ? hintMove.col + 1 : hintMove.col) * spacing
+                }
+                y2={
+                  pad +
+                  (hintMove.orientation === 'v' ? hintMove.row + 1 : hintMove.row) * spacing
+                }
+                stroke="#F59E0B"
+                strokeWidth={14}
+                strokeLinecap="round"
+                opacity={0.35}
+                className="animate-pulse"
+              />
+              <line
+                x1={pad + hintMove.col * spacing}
+                y1={pad + hintMove.row * spacing}
+                x2={
+                  pad +
+                  (hintMove.orientation === 'h' ? hintMove.col + 1 : hintMove.col) * spacing
+                }
+                y2={
+                  pad +
+                  (hintMove.orientation === 'v' ? hintMove.row + 1 : hintMove.row) * spacing
+                }
+                stroke="#F59E0B"
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeDasharray="7 5"
+              />
+            </g>
+          )}
 
           {/* Preview line on hover or pending tap */}
           {canInteract && previewMove && (

@@ -3,6 +3,18 @@ import type { AIDifficulty, PlayerInfo } from './types.js';
 
 export type ChessPromotion = 'q' | 'r' | 'b' | 'n';
 
+export interface ChessClockConfig {
+  initialSec: number;
+  incrementSec: number;
+}
+
+export const CHESS_CLOCK_PRESETS = [
+  { id: 'off', labelAr: 'بدون ساعة', labelEn: 'No Clock', clock: null },
+  { id: '3+2', labelAr: '3+2 بليتز', labelEn: '3+2 Blitz', clock: { initialSec: 180, incrementSec: 2 } },
+  { id: '5+0', labelAr: '5+0 سريع', labelEn: '5+0 Blitz', clock: { initialSec: 300, incrementSec: 0 } },
+  { id: '10+0', labelAr: '10+0 رابيد', labelEn: '10+0 Rapid', clock: { initialSec: 600, incrementSec: 0 } },
+] as const;
+
 export interface ChessMoveInput {
   from: string;
   to: string;
@@ -11,6 +23,7 @@ export interface ChessMoveInput {
 
 export interface ChessConfig {
   blitzSeconds: number | null;
+  clock?: ChessClockConfig | null;
   players: [PlayerInfo, PlayerInfo]; // [White, Black]
   initialFen?: string;
 }
@@ -21,26 +34,35 @@ export type ChessEndReason =
   | 'threefold'
   | 'insufficient'
   | 'draw'
+  | 'agreed-draw'
   | 'resign'
   | 'timeout';
+
+export interface ChessLastMove {
+  from: string;
+  to: string;
+  san: string;
+  captured?: PieceSymbol;
+  playerId: string;
+}
 
 export interface ChessState {
   fen: string;
   blitzSeconds: number | null;
+  clockConfig: ChessClockConfig | null;
+  clockMs: [number, number] | null; // [White remaining ms, Black remaining ms]
+  clockUpdatedAt: number | null;
   players: [PlayerInfo, PlayerInfo];
   currentPlayerIndex: 0 | 1;
   moveCount: number;
   history: string[];
-  lastMove: {
-    from: string;
-    to: string;
-    san: string;
-    captured?: PieceSymbol;
-    playerId: string;
-  } | null;
+  fenHistory: string[];
+  lastMoveHistory: (ChessLastMove | null)[];
+  lastMove: ChessLastMove | null;
   capturedByWhite: PieceSymbol[];
   capturedByBlack: PieceSymbol[];
   inCheck: boolean;
+  drawOfferBy: string | null;
   status: 'playing' | 'finished';
   endReason: ChessEndReason | null;
   winnerIds: string[];
@@ -58,13 +80,21 @@ export interface LegalChessMove {
   isPromotion: boolean;
 }
 
-export function createChessState(config: ChessConfig): ChessState {
+export function createChessState(config: ChessConfig, nowMs: number = Date.now()): ChessState {
   const game = config.initialFen ? new Chess(config.initialFen) : new Chess();
   const turnIndex: 0 | 1 = game.turn() === 'w' ? 0 : 1;
+  const initialFen = game.fen();
+  const clockConfig = config.clock && config.clock.initialSec > 0 ? config.clock : null;
+  const clockMs: [number, number] | null = clockConfig
+    ? [clockConfig.initialSec * 1000, clockConfig.initialSec * 1000]
+    : null;
 
   return {
-    fen: game.fen(),
+    fen: initialFen,
     blitzSeconds: config.blitzSeconds,
+    clockConfig,
+    clockMs,
+    clockUpdatedAt: clockMs ? nowMs : null,
     players: [
       { ...config.players[0], initial: '♔' },
       { ...config.players[1], initial: '♚' },
@@ -72,10 +102,13 @@ export function createChessState(config: ChessConfig): ChessState {
     currentPlayerIndex: turnIndex,
     moveCount: 0,
     history: [],
+    fenHistory: [initialFen],
+    lastMoveHistory: [null],
     lastMove: null,
     capturedByWhite: [],
     capturedByBlack: [],
     inCheck: game.inCheck(),
+    drawOfferBy: null,
     status: 'playing',
     endReason: null,
     winnerIds: [],
@@ -113,6 +146,7 @@ export function applyChessMove(
   state: ChessState,
   move: ChessMoveInput,
   expectedPlayerId?: string,
+  nowMs: number = Date.now(),
 ): ChessMoveResult {
   if (state.status !== 'playing') {
     return { ok: false, error: 'GAME_FINISHED' };
@@ -173,30 +207,187 @@ export function applyChessMove(
   }
 
   const nextIndex: 0 | 1 = status === 'finished' ? state.currentPlayerIndex : game.turn() === 'w' ? 0 : 1;
+  const newFen = game.fen();
+  const moveRecord: ChessLastMove = {
+    from: played.from,
+    to: played.to,
+    san: played.san,
+    ...(played.captured ? { captured: played.captured } : {}),
+    playerId: currentPlayer.id,
+  };
+
+  let nextClockMs: [number, number] | null = state.clockMs
+    ? [state.clockMs[0], state.clockMs[1]]
+    : null;
+  if (nextClockMs && state.clockConfig) {
+    const idx = state.currentPlayerIndex;
+    const elapsed = state.clockUpdatedAt ? Math.max(0, nowMs - state.clockUpdatedAt) : 0;
+    const afterDeduct = Math.max(0, nextClockMs[idx] - elapsed);
+    if (afterDeduct <= 0 && status === 'playing') {
+      // Flag fell before move completed!
+      nextClockMs[idx] = 0;
+      const winner = state.players[1 - idx];
+      return {
+        ok: true,
+        state: {
+          ...state,
+          clockMs: nextClockMs,
+          clockUpdatedAt: null,
+          drawOfferBy: null,
+          status: 'finished',
+          endReason: 'timeout',
+          winnerIds: [winner.id],
+        },
+      };
+    }
+    nextClockMs[idx] = afterDeduct + state.clockConfig.incrementSec * 1000;
+  }
 
   return {
     ok: true,
     state: {
       ...state,
-      fen: game.fen(),
+      fen: newFen,
+      clockMs: nextClockMs,
+      clockUpdatedAt: nextClockMs ? (status === 'finished' ? null : nowMs) : null,
       currentPlayerIndex: nextIndex,
       moveCount: state.moveCount + 1,
       history: [...state.history, played.san],
-      lastMove: {
-        from: played.from,
-        to: played.to,
-        san: played.san,
-        ...(played.captured ? { captured: played.captured } : {}),
-        playerId: currentPlayer.id,
-      },
+      fenHistory: [...(state.fenHistory ?? [state.fen]), newFen],
+      lastMoveHistory: [...(state.lastMoveHistory ?? [null]), moveRecord],
+      lastMove: moveRecord,
       capturedByWhite,
       capturedByBlack,
       inCheck: game.inCheck(),
+      drawOfferBy: null,
       status,
       endReason,
       winnerIds,
     },
   };
+}
+
+export function offerChessDraw(state: ChessState, playerId: string): ChessMoveResult {
+  if (state.status !== 'playing') return { ok: false, error: 'GAME_FINISHED' };
+  if (!state.players.some((p) => p.id === playerId)) {
+    return { ok: false, error: 'PLAYER_NOT_FOUND' };
+  }
+  return {
+    ok: true,
+    state: {
+      ...state,
+      drawOfferBy: playerId,
+    },
+  };
+}
+
+export function respondChessDraw(
+  state: ChessState,
+  respondingPlayerId: string,
+  accept: boolean,
+): ChessMoveResult {
+  if (state.status !== 'playing') return { ok: false, error: 'GAME_FINISHED' };
+  if (!state.drawOfferBy || state.drawOfferBy === respondingPlayerId) {
+    return { ok: false, error: 'NO_DRAW_OFFER' };
+  }
+  if (!accept) {
+    return { ok: true, state: { ...state, drawOfferBy: null } };
+  }
+  return {
+    ok: true,
+    state: {
+      ...state,
+      drawOfferBy: null,
+      clockUpdatedAt: null,
+      status: 'finished',
+      endReason: 'agreed-draw',
+      winnerIds: [state.players[0].id, state.players[1].id],
+    },
+  };
+}
+
+export function timeoutChessGame(state: ChessState, timedOutPlayerId: string): ChessMoveResult {
+  if (state.status !== 'playing') return { ok: false, error: 'GAME_FINISHED' };
+  const idx = state.players.findIndex((p) => p.id === timedOutPlayerId);
+  if (idx === -1) return { ok: false, error: 'PLAYER_NOT_FOUND' };
+  const winner = state.players[1 - idx];
+  const nextClockMs: [number, number] | null = state.clockMs
+    ? [idx === 0 ? 0 : state.clockMs[0], idx === 1 ? 0 : state.clockMs[1]]
+    : null;
+  return {
+    ok: true,
+    state: {
+      ...state,
+      clockMs: nextClockMs,
+      clockUpdatedAt: null,
+      drawOfferBy: null,
+      status: 'finished',
+      endReason: 'timeout',
+      winnerIds: [winner.id],
+    },
+  };
+}
+
+export function undoChessMove(
+  state: ChessState,
+  steps: number = 1,
+  nowMs: number = Date.now(),
+): ChessMoveResult {
+  const fens = state.fenHistory ?? [state.fen];
+  if (fens.length <= 1) return { ok: false, error: 'NOTHING_TO_UNDO' };
+  const actualSteps = Math.min(Math.max(1, steps), fens.length - 1);
+  const nextLen = fens.length - actualSteps;
+  const targetFen = fens[nextLen - 1];
+  const game = new Chess(targetFen);
+
+  const nextLastMoveHistory = (state.lastMoveHistory ?? [null]).slice(0, nextLen);
+  const nextHistory = state.history.slice(0, Math.max(0, nextLen - 1));
+
+  // Recompute captured pieces accurately from remaining move history
+  const capturedByWhite: PieceSymbol[] = [];
+  const capturedByBlack: PieceSymbol[] = [];
+  for (let i = 1; i < nextLastMoveHistory.length; i++) {
+    const lm = nextLastMoveHistory[i];
+    if (lm?.captured) {
+      if (lm.playerId === state.players[0].id) capturedByWhite.push(lm.captured);
+      else capturedByBlack.push(lm.captured);
+    }
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      fen: targetFen,
+      currentPlayerIndex: game.turn() === 'w' ? 0 : 1,
+      moveCount: nextHistory.length,
+      history: nextHistory,
+      fenHistory: fens.slice(0, nextLen),
+      lastMoveHistory: nextLastMoveHistory,
+      lastMove: nextLastMoveHistory[nextLastMoveHistory.length - 1] ?? null,
+      capturedByWhite,
+      capturedByBlack,
+      inCheck: game.inCheck(),
+      drawOfferBy: null,
+      status: 'playing',
+      endReason: null,
+      winnerIds: [],
+      clockUpdatedAt: state.clockMs ? nowMs : null,
+    },
+  };
+}
+
+/** Evaluates any FEN from White's perspective (+centipawns favors White, - favors Black) */
+export function evaluateChessFen(fen: string): { centipawns: number; isMate: boolean; mateFor?: 'w' | 'b' } {
+  const game = new Chess(fen);
+  if (game.isCheckmate()) {
+    const winner = game.turn() === 'w' ? 'b' : 'w';
+    return { centipawns: winner === 'w' ? 10000 : -10000, isMate: true, mateFor: winner };
+  }
+  if (game.isDraw() || game.isStalemate() || game.isInsufficientMaterial()) {
+    return { centipawns: 0, isMate: false };
+  }
+  return { centipawns: evaluatePosition(game), isMate: false };
 }
 
 export function resignChessGame(state: ChessState, resigningPlayerId: string): ChessMoveResult {

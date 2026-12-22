@@ -1,7 +1,21 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Flag, RotateCw, AlertTriangle } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Flag,
+  RotateCw,
+  AlertTriangle,
+  Handshake,
+  Undo2,
+  BarChart3,
+  Clock,
+  ChevronsLeft,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsRight,
+  Trophy,
+} from 'lucide-react';
 import {
   CHESS_PIECE_POINTS,
+  evaluateChessFen,
   getChessBoardMatrix,
   getLegalChessMoves,
   type ChessMoveInput,
@@ -17,8 +31,19 @@ interface ChessBoardProps {
   lang: Lang;
   canInteract: boolean;
   defaultFlipped?: boolean;
+  myPlayerId?: string;
+  showEvalBarOption?: boolean;
+  canUndo?: boolean;
+  canOfferDraw?: boolean;
+  replayMode?: boolean;
+  serverClockOffsetMs?: number;
   onMove: (move: ChessMoveInput) => void;
   onResign?: () => void;
+  onOfferDraw?: () => void;
+  onRespondDraw?: (accept: boolean) => void;
+  onUndo?: () => void;
+  onClockExpired?: () => void;
+  onExitReplay?: () => void;
 }
 
 const PROMO_CHOICES: ChessPromotion[] = ['q', 'r', 'b', 'n'];
@@ -31,6 +56,18 @@ const PIECE_SORT_ORDER: Record<string, number> = {
   p: 1,
   k: 0,
 };
+
+function formatClockMs(ms: number): string {
+  const clamped = Math.max(0, ms);
+  const totalSec = Math.floor(clamped / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  if (clamped < 10_000) {
+    const tenths = Math.floor((clamped % 1000) / 100);
+    return `${mins}:${String(secs).padStart(2, '0')}.${tenths}`;
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
 
 const ChessPieceSvg: React.FC<{
   type: 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
@@ -71,9 +108,7 @@ const ChessPieceSvg: React.FC<{
           <path d="M31 17v12.5H14V17" />
           <path d="M31 29.5l1.5 2.5h-20l1.5-2.5" />
           {!isWhite && (
-            <>
-              <path d="M14 16.5h17M14 29.5h17M12 32h21" fill="none" stroke={accent} strokeWidth="1.15" />
-            </>
+            <path d="M14 16.5h17M14 29.5h17M12 32h21" fill="none" stroke={accent} strokeWidth="1.15" />
           )}
         </g>
       )}
@@ -171,8 +206,19 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   lang,
   canInteract,
   defaultFlipped = false,
+  myPlayerId,
+  showEvalBarOption = false,
+  canUndo = false,
+  canOfferDraw = false,
+  replayMode = false,
+  serverClockOffsetMs = 0,
   onMove,
   onResign,
+  onOfferDraw,
+  onRespondDraw,
+  onUndo,
+  onClockExpired,
+  onExitReplay,
 }) => {
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
@@ -183,29 +229,97 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     null,
   );
   const [confirmResign, setConfirmResign] = useState(false);
+  const [showEvalBar, setShowEvalBar] = useState(showEvalBarOption);
+
+  // Replay index into state.fenHistory
+  const fenHistory = state.fenHistory && state.fenHistory.length > 0 ? state.fenHistory : [state.fen];
+  const lastMoveHistory =
+    state.lastMoveHistory && state.lastMoveHistory.length === fenHistory.length
+      ? state.lastMoveHistory
+      : fenHistory.map((_, idx) => (idx === fenHistory.length - 1 ? state.lastMove : null));
+
+  const [replayIdx, setReplayIdx] = useState<number>(fenHistory.length - 1);
+  useEffect(() => {
+    setReplayIdx(fenHistory.length - 1);
+  }, [fenHistory.length, replayMode]);
+
+  const isViewingPast = replayMode && replayIdx < fenHistory.length - 1;
+  const displayFen = replayMode ? (fenHistory[replayIdx] ?? state.fen) : state.fen;
+  const displayLastMove = replayMode ? (lastMoveHistory[replayIdx] ?? null) : state.lastMove;
+  const effectiveInteract = canInteract && !replayMode && state.status === 'playing';
+
+  // Live ticking Chess Clock
+  const [liveClockMs, setLiveClockMs] = useState<[number, number] | null>(state.clockMs);
+  const expiredFiredRef = useRef(false);
+
+  useEffect(() => {
+    expiredFiredRef.current = false;
+    if (!state.clockMs) {
+      setLiveClockMs(null);
+      return;
+    }
+    if (state.status !== 'playing' || !state.clockUpdatedAt) {
+      setLiveClockMs(state.clockMs);
+      return;
+    }
+    const tick = () => {
+      const now = Date.now() + serverClockOffsetMs;
+      const elapsed = Math.max(0, now - (state.clockUpdatedAt ?? now));
+      const idx = state.currentPlayerIndex;
+      const next: [number, number] = [state.clockMs![0], state.clockMs![1]];
+      next[idx] = Math.max(0, next[idx] - elapsed);
+      setLiveClockMs(next);
+      if (next[idx] <= 0 && !expiredFiredRef.current) {
+        expiredFiredRef.current = true;
+        onClockExpired?.();
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 120);
+    return () => window.clearInterval(timer);
+  }, [
+    state.clockMs,
+    state.clockUpdatedAt,
+    state.currentPlayerIndex,
+    state.status,
+    serverClockOffsetMs,
+    onClockExpired,
+  ]);
 
   const flipped = defaultFlipped ? !manualFlip : manualFlip;
   const activeTurnColor: 'w' | 'b' = state.currentPlayerIndex === 0 ? 'w' : 'b';
 
-  // Reset selection whenever position changes
   useEffect(() => {
     setSelectedSq(null);
     setPendingPromotion(null);
   }, [state.fen]);
 
-  // Auto-reset resign confirmation after 3.5s
   useEffect(() => {
     if (!confirmResign) return;
     const timer = window.setTimeout(() => setConfirmResign(false), 3500);
     return () => window.clearTimeout(timer);
   }, [confirmResign]);
 
-  const boardMatrix = useMemo(() => getChessBoardMatrix(state.fen), [state.fen]);
+  const boardMatrix = useMemo(() => getChessBoardMatrix(displayFen), [displayFen]);
+
+  const evalResult = useMemo(() => {
+    if (!showEvalBar) return null;
+    return evaluateChessFen(displayFen);
+  }, [showEvalBar, displayFen]);
+
+  // White fill percentage (5% to 95%)
+  const whiteEvalPct = useMemo(() => {
+    if (!evalResult) return 50;
+    if (evalResult.isMate) return evalResult.mateFor === 'w' ? 98 : 2;
+    const pawns = evalResult.centipawns / 100;
+    const sigmoid = 1 / (1 + Math.exp(-0.55 * pawns));
+    return Math.max(5, Math.min(95, Math.round(sigmoid * 100)));
+  }, [evalResult]);
 
   const legalMovesFromSelected = useMemo<LegalChessMove[]>(() => {
-    if (!selectedSq || !canInteract || state.status !== 'playing') return [];
+    if (!selectedSq || !effectiveInteract) return [];
     return getLegalChessMoves(state.fen, selectedSq);
-  }, [selectedSq, canInteract, state.status, state.fen]);
+  }, [selectedSq, effectiveInteract, state.fen]);
 
   const legalByTarget = useMemo(() => {
     const map = new Map<string, LegalChessMove>();
@@ -215,9 +329,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     return map;
   }, [legalMovesFromSelected]);
 
-  // Find checked king square
   const checkedKingSq = useMemo(() => {
-    if (!state.inCheck) return null;
+    if (isViewingPast || !state.inCheck) return null;
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
         const cell = boardMatrix[r][c];
@@ -227,9 +340,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       }
     }
     return null;
-  }, [boardMatrix, state.inCheck, activeTurnColor]);
+  }, [boardMatrix, state.inCheck, activeTurnColor, isViewingPast]);
 
-  // Material advantage & sorted captured pieces
   const materialStats = useMemo(() => {
     const whitePts = state.capturedByWhite.reduce((sum, p) => sum + CHESS_PIECE_POINTS[p], 0);
     const blackPts = state.capturedByBlack.reduce((sum, p) => sum + CHESS_PIECE_POINTS[p], 0);
@@ -270,10 +382,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     };
   }, [theme]);
 
-  const handleSquareClick = (sq: string, piece: { type: 'p' | 'n' | 'b' | 'r' | 'q' | 'k'; color: 'w' | 'b' } | null) => {
-    if (!canInteract || state.status !== 'playing') return;
+  const handleSquareClick = (
+    sq: string,
+    piece: { type: 'p' | 'n' | 'b' | 'r' | 'q' | 'k'; color: 'w' | 'b' } | null,
+  ) => {
+    if (!effectiveInteract) return;
 
-    // 1. If a piece is already selected and user taps a legal target square -> move!
     if (selectedSq && legalByTarget.has(sq)) {
       const legal = legalByTarget.get(sq)!;
       if (legal.isPromotion) {
@@ -285,13 +399,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       return;
     }
 
-    // 2. Deselect if clicking the same square
     if (selectedSq === sq) {
       setSelectedSq(null);
       return;
     }
 
-    // 3. Select own piece whose turn it is
     if (piece && piece.color === activeTurnColor) {
       setSelectedSq(sq);
       return;
@@ -308,22 +420,25 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     onMove({ from, to, promotion: promo });
   };
 
-  // Build ordered 8x8 display coordinates based on orientation
   const rowIndices = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
   const colIndices = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
 
   const topColor: 'w' | 'b' = flipped ? 'w' : 'b';
   const bottomColor: 'w' | 'b' = flipped ? 'b' : 'w';
 
-  const renderCapturedStrip = (color: 'w' | 'b') => {
-    const player = color === 'w' ? state.players[0] : state.players[1];
+  const renderPlayerStrip = (color: 'w' | 'b') => {
+    const idx: 0 | 1 = color === 'w' ? 0 : 1;
+    const player = state.players[idx];
     const captures = color === 'w' ? materialStats.whiteCaptures : materialStats.blackCaptures;
     const capturedPieceColor: 'w' | 'b' = color === 'w' ? 'b' : 'w';
     const lead = color === 'w' ? materialStats.whiteLead : materialStats.blackLead;
+    const clockVal = liveClockMs ? liveClockMs[idx] : null;
+    const isActiveClock = state.status === 'playing' && state.currentPlayerIndex === idx;
+    const isLowTime = clockVal !== null && clockVal <= 15_000;
 
     return (
       <div
-        className={`flex min-h-[28px] items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-xs ${
+        className={`flex min-h-[34px] items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-xs ${
           isChalk
             ? 'border-white/15 bg-black/25 text-white/90'
             : 'border-slate-300/70 bg-white/75 text-slate-800'
@@ -339,21 +454,45 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             ({color === 'w' ? t.chessWhite : t.chessBlack})
           </span>
         </div>
-        <div className="flex items-center gap-0.5 flex-wrap justify-end">
-          {captures.map((p, i) => (
-            <span key={`${color}-${p}-${i}`} className="inline-block h-4 w-4">
-              <ChessPieceSvg type={p} color={capturedPieceColor} />
-            </span>
-          ))}
-          {lead > 0 && (
+
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-0.5 flex-wrap justify-end">
+            {captures.map((p, i) => (
+              <span key={`${color}-${p}-${i}`} className="inline-block h-4 w-4">
+                <ChessPieceSvg type={p} color={capturedPieceColor} />
+              </span>
+            ))}
+            {lead > 0 && (
+              <span
+                className={`ms-1 rounded px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                  isChalk
+                    ? 'bg-emerald-400/20 text-emerald-300'
+                    : 'bg-emerald-600/20 text-emerald-700'
+                }`}
+              >
+                +{lead}
+              </span>
+            )}
+          </div>
+
+          {clockVal !== null && (
             <span
-              className={`ms-1 rounded px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums ${
-                isChalk
-                  ? 'bg-emerald-400/20 text-emerald-300'
-                  : 'bg-emerald-600/20 text-emerald-700'
+              dir="ltr"
+              data-testid={`chess-clock-${color}`}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums ${
+                isLowTime && isActiveClock
+                  ? 'bg-rose-600 text-white animate-pulse'
+                  : isActiveClock
+                    ? isChalk
+                      ? 'bg-amber-300 text-slate-950'
+                      : 'bg-slate-900 text-white'
+                    : isChalk
+                      ? 'bg-white/10 text-white/75'
+                      : 'bg-slate-200 text-slate-700'
               }`}
             >
-              +{lead}
+              <Clock className="h-3 w-3" />
+              {formatClockMs(clockVal)}
             </span>
           )}
         </div>
@@ -361,7 +500,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     );
   };
 
-  // Format history into numbered move pairs ("1. e4 e5")
   const movePairs = useMemo(() => {
     const pairs: { num: number; white: string; black?: string }[] = [];
     for (let i = 0; i < state.history.length; i += 2) {
@@ -374,10 +512,117 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     return pairs;
   }, [state.history]);
 
+  const incomingDrawOffer = Boolean(
+    state.status === 'playing' &&
+      state.drawOfferBy &&
+      (!myPlayerId || state.drawOfferBy !== myPlayerId) &&
+      onRespondDraw,
+  );
+  const myPendingDrawOffer = Boolean(
+    state.status === 'playing' && state.drawOfferBy && myPlayerId && state.drawOfferBy === myPlayerId,
+  );
+
   return (
-    <div className="w-full max-w-[520px] mx-auto space-y-2.5 select-none">
+    <div className="w-full max-w-[560px] mx-auto space-y-2.5 select-none">
+      {/* Replay Banner */}
+      {replayMode && (
+        <div
+          data-testid="chess-replay-bar"
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold ${
+            isChalk
+              ? 'border-amber-300/40 bg-amber-300/15 text-amber-100'
+              : 'border-blue-300 bg-blue-50 text-blue-900'
+          }`}
+        >
+          <span>
+            {t.chessReplayBanner} ({replayIdx}/{fenHistory.length - 1})
+          </span>
+          <div className="flex items-center gap-1" dir="ltr">
+            <button
+              type="button"
+              data-testid="replay-first"
+              disabled={replayIdx <= 0}
+              onClick={() => setReplayIdx(0)}
+              className="rounded-md border border-current/20 p-1 disabled:opacity-35"
+            >
+              <ChevronsLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              data-testid="replay-prev"
+              disabled={replayIdx <= 0}
+              onClick={() => setReplayIdx((i) => Math.max(0, i - 1))}
+              className="rounded-md border border-current/20 p-1 disabled:opacity-35"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              data-testid="replay-next"
+              disabled={replayIdx >= fenHistory.length - 1}
+              onClick={() => setReplayIdx((i) => Math.min(fenHistory.length - 1, i + 1))}
+              className="rounded-md border border-current/20 p-1 disabled:opacity-35"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              data-testid="replay-last"
+              disabled={replayIdx >= fenHistory.length - 1}
+              onClick={() => setReplayIdx(fenHistory.length - 1)}
+              className="rounded-md border border-current/20 p-1 disabled:opacity-35"
+            >
+              <ChevronsRight className="h-4 w-4" />
+            </button>
+          </div>
+          {onExitReplay && (
+            <button
+              type="button"
+              data-testid="replay-exit-btn"
+              onClick={onExitReplay}
+              className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-white"
+            >
+              <Trophy className="h-3.5 w-3.5" />
+              {t.chessReplayBackToResult}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Incoming Draw Offer Alert */}
+      {incomingDrawOffer && (
+        <div
+          data-testid="chess-draw-offer-banner"
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold ${
+            isChalk
+              ? 'border-amber-300/60 bg-amber-300/20 text-amber-100'
+              : 'border-amber-400 bg-amber-50 text-amber-900'
+          }`}
+        >
+          <span>{t.chessDrawIncoming}</span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              data-testid="chess-draw-accept"
+              onClick={() => onRespondDraw?.(true)}
+              className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-extrabold text-white hover:bg-emerald-700"
+            >
+              {t.chessDrawAccept}
+            </button>
+            <button
+              type="button"
+              data-testid="chess-draw-decline"
+              onClick={() => onRespondDraw?.(false)}
+              className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-extrabold text-white hover:bg-rose-700"
+            >
+              {t.chessDrawDecline}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Check Alert Banner */}
-      {state.inCheck && state.status === 'playing' && (
+      {state.inCheck && state.status === 'playing' && !isViewingPast && (
         <div
           data-testid="chess-check-banner"
           className={`flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 py-1.5 text-xs sm:text-sm font-extrabold animate-pulse ${
@@ -389,218 +634,294 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         </div>
       )}
 
-      {/* Top Player Captured Strip */}
-      {renderCapturedStrip(topColor)}
+      {/* Top Player Strip (Name + Captures + Chess Clock) */}
+      {renderPlayerStrip(topColor)}
 
-      {/* 8x8 Chessboard (always LTR so a1 is bottom-left for White) */}
-      <div className="relative">
-        <div
-          dir="ltr"
-          data-testid="chess-board"
-          data-flipped={flipped ? 'true' : 'false'}
-          className={`grid grid-cols-8 grid-rows-8 aspect-square w-full overflow-hidden rounded-xl border-4 shadow-lg ${squarePalette.frame}`}
-        >
-          {rowIndices.map((r, visualRow) =>
-            colIndices.map((c, visualCol) => {
-              const file = String.fromCharCode(97 + c);
-              const rank = String(8 - r);
-              const sq = `${file}${rank}`;
-              const isLight = (r + c) % 2 === 0;
-              const cell = boardMatrix[r][c];
-              const isSelected = selectedSq === sq;
-              const isLastFrom = state.lastMove?.from === sq;
-              const isLastTo = state.lastMove?.to === sq;
-              const legalMove = legalByTarget.get(sq);
-              const isCheckedKing = checkedKingSq === sq;
+      {/* Board Row: Optional Eval Bar + 8x8 Chessboard */}
+      <div className="flex items-stretch gap-2" dir="ltr">
+        {showEvalBar && evalResult && (
+          <div
+            data-testid="chess-eval-bar"
+            title={t.chessEvalToggle}
+            className="relative flex w-5 sm:w-6 shrink-0 flex-col overflow-hidden rounded-lg border border-slate-500/50 bg-slate-900 shadow-inner"
+          >
+            <div
+              className="w-full bg-slate-800 transition-all duration-300"
+              style={{ height: `${flipped ? whiteEvalPct : 100 - whiteEvalPct}%` }}
+            />
+            <div
+              className="w-full bg-amber-50 transition-all duration-300 flex-1"
+            />
+            <span
+              className={`pointer-events-none absolute inset-x-0 text-center font-mono text-[8px] sm:text-[9px] font-extrabold ${
+                evalResult.centipawns >= 0
+                  ? flipped
+                    ? 'top-1 text-slate-900'
+                    : 'bottom-1 text-slate-900'
+                  : flipped
+                    ? 'bottom-1 text-white'
+                    : 'top-1 text-white'
+              }`}
+            >
+              {evalResult.isMate
+                ? 'M'
+                : `${evalResult.centipawns > 0 ? '+' : ''}${(evalResult.centipawns / 100).toFixed(1)}`}
+            </span>
+          </div>
+        )}
 
-              const isOwnMovable =
-                canInteract && state.status === 'playing' && cell?.color === activeTurnColor;
+        <div className="relative flex-1 min-w-0">
+          <div
+            dir="ltr"
+            data-testid="chess-board"
+            data-flipped={flipped ? 'true' : 'false'}
+            className={`grid grid-cols-8 grid-rows-8 aspect-square w-full overflow-hidden rounded-xl border-4 shadow-lg ${squarePalette.frame}`}
+          >
+            {rowIndices.map((r, visualRow) =>
+              colIndices.map((c, visualCol) => {
+                const file = String.fromCharCode(97 + c);
+                const rank = String(8 - r);
+                const sq = `${file}${rank}`;
+                const isLight = (r + c) % 2 === 0;
+                const cell = boardMatrix[r][c];
+                const isSelected = selectedSq === sq;
+                const isLastFrom = displayLastMove?.from === sq;
+                const isLastTo = displayLastMove?.to === sq;
+                const legalMove = legalByTarget.get(sq);
+                const isCheckedKing = checkedKingSq === sq;
 
-              return (
+                const isOwnMovable = effectiveInteract && cell?.color === activeTurnColor;
+
+                return (
+                  <button
+                    key={sq}
+                    type="button"
+                    data-testid={`chess-sq-${sq}`}
+                    data-piece={cell ? `${cell.color}${cell.type}` : ''}
+                    aria-label={`${sq}${cell ? ` ${cell.color}${cell.type}` : ''}`}
+                    onClick={() => handleSquareClick(sq, cell)}
+                    className={`relative aspect-square w-full h-full flex items-center justify-center p-0.5 transition-transform focus:outline-none ${
+                      isOwnMovable || legalMove ? 'cursor-pointer' : 'cursor-default'
+                    }`}
+                    style={{
+                      backgroundColor: isLight ? squarePalette.light : squarePalette.dark,
+                    }}
+                  >
+                    {(isLastFrom || isLastTo) && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-amber-300/40"
+                      />
+                    )}
+                    {isSelected && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-yellow-400/50 ring-2 ring-inset ring-yellow-500"
+                      />
+                    )}
+                    {isCheckedKing && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-rose-500/60 ring-2 ring-inset ring-rose-500 animate-pulse"
+                      />
+                    )}
+                    {legalMove && !cell && (
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none z-10 w-[28%] aspect-square rounded-full ${
+                          isChalk ? 'bg-amber-300/65' : 'bg-slate-900/30'
+                        }`}
+                      />
+                    )}
+                    {legalMove && cell && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-1 z-10 rounded-full border-[4px] border-rose-500/75"
+                      />
+                    )}
+                    {visualCol === 0 && (
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute top-0.5 left-1 text-[9px] sm:text-[10px] font-bold leading-none ${
+                          isLight ? squarePalette.coordLight : squarePalette.coordDark
+                        }`}
+                      >
+                        {rank}
+                      </span>
+                    )}
+                    {visualRow === 7 && (
+                      <span
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute bottom-0.5 right-1 text-[9px] sm:text-[10px] font-bold leading-none ${
+                          isLight ? squarePalette.coordLight : squarePalette.coordDark
+                        }`}
+                      >
+                        {file}
+                      </span>
+                    )}
+                    {cell && (
+                      <div
+                        className={`relative z-20 h-[86%] w-[86%] transition-transform ${
+                          isSelected ? 'scale-110 -translate-y-0.5' : ''
+                        }`}
+                      >
+                        <ChessPieceSvg type={cell.type} color={cell.color} />
+                      </div>
+                    )}
+                  </button>
+                );
+              }),
+            )}
+          </div>
+
+          {/* Pawn Promotion Picker Overlay */}
+          {pendingPromotion && (
+            <div
+              data-testid="chess-promotion-modal"
+              className="absolute inset-0 z-30 flex items-center justify-center rounded-xl bg-black/55 backdrop-blur-[1px] p-4"
+            >
+              <div
+                className={`rounded-2xl border p-4 shadow-xl text-center space-y-3 ${
+                  isChalk
+                    ? 'border-amber-200/30 bg-[#1c3129] text-white'
+                    : 'border-slate-300 bg-white text-slate-900'
+                }`}
+              >
+                <div className="text-sm font-extrabold">{t.chessPromotionTitle}</div>
+                <div className="grid grid-cols-4 gap-2">
+                  {PROMO_CHOICES.map((promo) => (
+                    <button
+                      key={promo}
+                      type="button"
+                      data-testid={`promote-${promo}`}
+                      onClick={() => handleChoosePromotion(promo)}
+                      className={`flex h-14 w-14 items-center justify-center rounded-xl border p-1.5 transition hover:scale-105 ${
+                        isChalk
+                          ? 'border-white/25 bg-white/10 hover:bg-amber-300/20'
+                          : 'border-slate-300 bg-amber-50/70 hover:bg-blue-50 hover:border-blue-500'
+                      }`}
+                    >
+                      <ChessPieceSvg type={promo} color={activeTurnColor} />
+                    </button>
+                  ))}
+                </div>
                 <button
-                  key={sq}
                   type="button"
-                  data-testid={`chess-sq-${sq}`}
-                  data-piece={cell ? `${cell.color}${cell.type}` : ''}
-                  aria-label={`${sq}${cell ? ` ${cell.color}${cell.type}` : ''}`}
-                  onClick={() => handleSquareClick(sq, cell)}
-                  className={`relative aspect-square w-full h-full flex items-center justify-center p-0.5 transition-transform focus:outline-none ${
-                    isOwnMovable || legalMove ? 'cursor-pointer' : 'cursor-default'
-                  }`}
-                  style={{
-                    backgroundColor: isLight ? squarePalette.light : squarePalette.dark,
-                  }}
+                  onClick={() => setPendingPromotion(null)}
+                  className="text-xs font-bold opacity-70 hover:opacity-100 underline"
                 >
-                  {/* Last move highlight */}
-                  {(isLastFrom || isLastTo) && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 bg-amber-300/40"
-                    />
-                  )}
-
-                  {/* Selected square highlight */}
-                  {isSelected && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 bg-yellow-400/50 ring-2 ring-inset ring-yellow-500"
-                    />
-                  )}
-
-                  {/* King in check pulse */}
-                  {isCheckedKing && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 bg-rose-500/60 ring-2 ring-inset ring-rose-500 animate-pulse"
-                    />
-                  )}
-
-                  {/* Legal move indicator */}
-                  {legalMove && !cell && (
-                    <span
-                      aria-hidden="true"
-                      className={`pointer-events-none z-10 w-[28%] aspect-square rounded-full ${
-                        isChalk ? 'bg-amber-300/65' : 'bg-slate-900/30'
-                      }`}
-                    />
-                  )}
-                  {legalMove && cell && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-1 z-10 rounded-full border-[4px] border-rose-500/75"
-                    />
-                  )}
-
-                  {/* Rank coordinate (left edge) */}
-                  {visualCol === 0 && (
-                    <span
-                      aria-hidden="true"
-                      className={`pointer-events-none absolute top-0.5 left-1 text-[9px] sm:text-[10px] font-bold leading-none ${
-                        isLight ? squarePalette.coordLight : squarePalette.coordDark
-                      }`}
-                    >
-                      {rank}
-                    </span>
-                  )}
-
-                  {/* File coordinate (bottom edge) */}
-                  {visualRow === 7 && (
-                    <span
-                      aria-hidden="true"
-                      className={`pointer-events-none absolute bottom-0.5 right-1 text-[9px] sm:text-[10px] font-bold leading-none ${
-                        isLight ? squarePalette.coordLight : squarePalette.coordDark
-                      }`}
-                    >
-                      {file}
-                    </span>
-                  )}
-
-                  {/* Piece SVG */}
-                  {cell && (
-                    <div
-                      className={`relative z-20 h-[86%] w-[86%] transition-transform ${
-                        isSelected ? 'scale-110 -translate-y-0.5' : ''
-                      }`}
-                    >
-                      <ChessPieceSvg type={cell.type} color={cell.color} />
-                    </div>
-                  )}
+                  {t.chessCancel}
                 </button>
-              );
-            }),
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Player Strip */}
+      {renderPlayerStrip(bottomColor)}
+
+      {/* Action Controls Row */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="chess-flip-btn"
+            onClick={() => setManualFlip((f) => !f)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+              isChalk
+                ? 'border-white/20 bg-white/10 hover:bg-white/20'
+                : 'border-slate-300 bg-white hover:bg-slate-50'
+            }`}
+          >
+            <RotateCw className="h-3.5 w-3.5" />
+            {t.chessFlipBoard}
+          </button>
+
+          {showEvalBarOption && (
+            <button
+              type="button"
+              data-testid="chess-eval-toggle"
+              onClick={() => setShowEvalBar((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                showEvalBar
+                  ? isChalk
+                    ? 'border-amber-300 bg-amber-300/20 text-amber-200'
+                    : 'border-blue-500 bg-blue-50 text-blue-700'
+                  : isChalk
+                    ? 'border-white/20 bg-white/10'
+                    : 'border-slate-300 bg-white'
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              {t.chessEvalToggle}
+            </button>
+          )}
+
+          {canUndo && onUndo && state.status === 'playing' && fenHistory.length > 1 && (
+            <button
+              type="button"
+              data-testid="chess-undo-btn"
+              onClick={onUndo}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                isChalk
+                  ? 'border-white/20 bg-white/10 hover:bg-white/20'
+                  : 'border-slate-300 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              {t.chessUndoBtn}
+            </button>
           )}
         </div>
 
-        {/* Pawn Promotion Picker Overlay */}
-        {pendingPromotion && (
-          <div
-            data-testid="chess-promotion-modal"
-            className="absolute inset-0 z-30 flex items-center justify-center rounded-xl bg-black/55 backdrop-blur-[1px] p-4"
-          >
-            <div
-              className={`rounded-2xl border p-4 shadow-xl text-center space-y-3 ${
+        <div className="flex flex-wrap items-center gap-1.5">
+          {canOfferDraw && onOfferDraw && state.status === 'playing' && !incomingDrawOffer && (
+            <button
+              type="button"
+              data-testid="chess-draw-offer-btn"
+              disabled={myPendingDrawOffer}
+              onClick={onOfferDraw}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition disabled:opacity-60 ${
                 isChalk
-                  ? 'border-amber-200/30 bg-[#1c3129] text-white'
-                  : 'border-slate-300 bg-white text-slate-900'
+                  ? 'border-amber-300/40 bg-amber-300/15 text-amber-200 hover:bg-amber-300/25'
+                  : 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
               }`}
             >
-              <div className="text-sm font-extrabold">{t.chessPromotionTitle}</div>
-              <div className="grid grid-cols-4 gap-2">
-                {PROMO_CHOICES.map((promo) => (
-                  <button
-                    key={promo}
-                    type="button"
-                    data-testid={`promote-${promo}`}
-                    onClick={() => handleChoosePromotion(promo)}
-                    className={`flex h-14 w-14 items-center justify-center rounded-xl border p-1.5 transition hover:scale-105 ${
-                      isChalk
-                        ? 'border-white/25 bg-white/10 hover:bg-amber-300/20'
-                        : 'border-slate-300 bg-amber-50/70 hover:bg-blue-50 hover:border-blue-500'
-                    }`}
-                  >
-                    <ChessPieceSvg type={promo} color={activeTurnColor} />
-                  </button>
-                ))}
-              </div>
+              <Handshake className="h-3.5 w-3.5" />
+              {myPendingDrawOffer ? t.chessDrawOffered : t.chessDrawOfferBtn}
+            </button>
+          )}
+
+          {onResign && state.status === 'playing' && (
+            confirmResign ? (
               <button
                 type="button"
-                onClick={() => setPendingPromotion(null)}
-                className="text-xs font-bold opacity-70 hover:opacity-100 underline"
+                data-testid="chess-resign-confirm"
+                onClick={() => {
+                  setConfirmResign(false);
+                  onResign();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-rose-700"
               >
-                {t.chessCancel}
+                <Flag className="h-3.5 w-3.5" />
+                {t.chessResignConfirm}
               </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Bottom Player Captured Strip */}
-      {renderCapturedStrip(bottomColor)}
-
-      {/* Compact Board Controls + Move History */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <button
-          type="button"
-          data-testid="chess-flip-btn"
-          onClick={() => setManualFlip((f) => !f)}
-          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
-            isChalk
-              ? 'border-white/20 bg-white/10 hover:bg-white/20'
-              : 'border-slate-300 bg-white hover:bg-slate-50'
-          }`}
-        >
-          <RotateCw className="h-3.5 w-3.5" />
-          {t.chessFlipBoard}
-        </button>
-
-        {onResign && state.status === 'playing' && (
-          confirmResign ? (
-            <button
-              type="button"
-              data-testid="chess-resign-confirm"
-              onClick={() => {
-                setConfirmResign(false);
-                onResign();
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-rose-700"
-            >
-              <Flag className="h-3.5 w-3.5" />
-              {t.chessResignConfirm}
-            </button>
-          ) : (
-            <button
-              type="button"
-              data-testid="chess-resign-btn"
-              onClick={() => setConfirmResign(true)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-500/10 px-2.5 py-1.5 text-xs font-bold transition hover:bg-rose-500/20 ${
-                isChalk ? 'text-rose-200' : 'text-rose-700'
-              }`}
-            >
-              <Flag className="h-3.5 w-3.5" />
-              {t.chessResign}
-            </button>
-          )
-        )}
+            ) : (
+              <button
+                type="button"
+                data-testid="chess-resign-btn"
+                onClick={() => setConfirmResign(true)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border border-rose-400/50 bg-rose-500/10 px-2.5 py-1.5 text-xs font-bold transition hover:bg-rose-500/20 ${
+                  isChalk ? 'text-rose-200' : 'text-rose-700'
+                }`}
+              >
+                <Flag className="h-3.5 w-3.5" />
+                {t.chessResign}
+              </button>
+            )
+          )}
+        </div>
       </div>
 
       {/* Compact SAN Move History */}

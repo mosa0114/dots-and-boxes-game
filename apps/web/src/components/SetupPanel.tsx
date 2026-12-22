@@ -1,10 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { Globe, Bot, Users, Play, LogIn, PlusCircle, Sparkles, UserCheck, Eraser } from 'lucide-react';
+import { Globe, Bot, Users, Play, LogIn, PlusCircle, Sparkles, UserCheck, Eraser, Eye } from 'lucide-react';
 import {
+  CHESS_CLOCK_PRESETS,
   PEN_COLORS,
   PRESET_GRIDS,
   XO_MODE_PRESETS,
   type AIDifficulty,
+  type ChessClockConfig,
   type ChessConfig,
   type GameConfig,
   type GameType,
@@ -31,6 +33,7 @@ interface SetupPanelProps {
   isBusy?: boolean;
   transportMode?: TransportMode;
   errorText?: string | null;
+  canOfferSpectate?: boolean;
   onUpdateGuest: (patch: Partial<Pick<GuestProfile, 'name' | 'initial' | 'color'>>) => void;
   onClearGuest: () => void;
   onCreateOnlineRoom: (
@@ -41,14 +44,19 @@ interface SetupPanelProps {
     code: string,
     player: { guestId: string; name: string; initial: string; color: string },
   ) => void;
+  onJoinAsSpectator?: (
+    code: string,
+    player: { guestId: string; name: string; color: string },
+  ) => void;
   onPeekRoomGameType?: (code: string) => Promise<GameType | null>;
-  onStartLocalOrAI: (config: GameConfig) => void;
-  onStartLocalOrAIXO: (config: XOConfig) => void;
-  onStartLocalOrAIChess: (config: ChessConfig) => void;
+  onStartLocalOrAI: (config: GameConfig, seriesTargetWins: number | null) => void;
+  onStartLocalOrAIXO: (config: XOConfig, seriesTargetWins: number | null) => void;
+  onStartLocalOrAIChess: (config: ChessConfig, seriesTargetWins: number | null) => void;
 }
 
 const BLITZ_OPTIONS: (number | null)[] = [null, 10, 15, 30];
-const CHESS_BLITZ_OPTIONS: (number | null)[] = [null, 15, 30, 60];
+const DOTS_TOTAL_CLOCK_OPTIONS: (number | null)[] = [null, 120, 180, 300];
+const TOURNAMENT_OPTIONS: (number | null)[] = [null, 2, 3];
 
 export const SetupPanel: React.FC<SetupPanelProps> = ({
   lang,
@@ -60,10 +68,12 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   isBusy = false,
   transportMode = 'socket',
   errorText,
+  canOfferSpectate = false,
   onUpdateGuest,
   onClearGuest,
   onCreateOnlineRoom,
   onJoinOnlineRoom,
+  onJoinAsSpectator,
   onPeekRoomGameType,
   onStartLocalOrAI,
   onStartLocalOrAIXO,
@@ -92,6 +102,9 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   const [boxCols, setBoxCols] = useState(4);
   const [variant, setVariant] = useState<GameVariant>('classic');
   const [blitzSeconds, setBlitzSeconds] = useState<number | null>(null);
+  const [dotsTotalClockSec, setDotsTotalClockSec] = useState<number | null>(null);
+  const [chessClock, setChessClock] = useState<ChessClockConfig | null>(null);
+  const [seriesTargetWins, setSeriesTargetWins] = useState<number | null>(null);
   const [maxPlayers, setMaxPlayers] = useState(2);
 
   // AI settings
@@ -163,7 +176,10 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         boxRows,
         boxCols,
         variant,
-        blitzSeconds,
+        blitzSeconds: isChess ? null : blitzSeconds,
+        totalClockSeconds: isDots ? dotsTotalClockSec : null,
+        chessClock: isChess ? chessClock : null,
+        seriesTargetWins,
         maxPlayers: isDots ? maxPlayers : 2,
       },
     );
@@ -224,39 +240,46 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
     const aiColor = PEN_COLORS.find((c) => c.hex !== myColor)?.hex ?? PEN_COLORS[1].hex;
 
     if (isChess) {
-      onStartLocalOrAIChess({
-        blitzSeconds,
-        players: [
-          { id: 'human', name: id.name, initial: '♔', color: myColor },
-          {
-            id: 'ai-bot',
-            name: lang === 'ar' ? 'الكمبيوتر' : 'AI Bot',
-            initial: '♚',
-            color: aiColor,
-            isAI: true,
-            aiDifficulty,
-          },
-        ],
-      });
+      onStartLocalOrAIChess(
+        {
+          blitzSeconds: null,
+          clock: chessClock,
+          players: [
+            { id: 'human', name: id.name, initial: '♔', color: myColor },
+            {
+              id: 'ai-bot',
+              name: lang === 'ar' ? 'الكمبيوتر' : 'AI Bot',
+              initial: '♚',
+              color: aiColor,
+              isAI: true,
+              aiDifficulty,
+            },
+          ],
+        },
+        seriesTargetWins,
+      );
       return;
     }
 
     if (isXO) {
-      onStartLocalOrAIXO({
-        mode: xoMode,
-        blitzSeconds,
-        players: [
-          { id: 'human', name: id.name, initial: 'X', color: myColor },
-          {
-            id: 'ai-bot',
-            name: lang === 'ar' ? 'الكمبيوتر' : 'AI Bot',
-            initial: 'O',
-            color: aiColor,
-            isAI: true,
-            aiDifficulty,
-          },
-        ],
-      });
+      onStartLocalOrAIXO(
+        {
+          mode: xoMode,
+          blitzSeconds,
+          players: [
+            { id: 'human', name: id.name, initial: 'X', color: myColor },
+            {
+              id: 'ai-bot',
+              name: lang === 'ar' ? 'الكمبيوتر' : 'AI Bot',
+              initial: 'O',
+              color: aiColor,
+              isAI: true,
+              aiDifficulty,
+            },
+          ],
+        },
+        seriesTargetWins,
+      );
       return;
     }
 
@@ -277,7 +300,17 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         aiDifficulty,
       },
     ];
-    onStartLocalOrAI({ boxRows, boxCols, variant, blitzSeconds, players });
+    onStartLocalOrAI(
+      {
+        boxRows,
+        boxCols,
+        variant,
+        blitzSeconds,
+        totalClockSeconds: dotsTotalClockSec,
+        players,
+      },
+      seriesTargetWins,
+    );
   };
 
   const handleStartLocal = () => {
@@ -293,13 +326,17 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         return;
       }
       setValidationError(null);
-      onStartLocalOrAIChess({
-        blitzSeconds,
-        players: [
-          { id: 'local-1', name: p1.name.trim(), initial: '♔', color: p1.color },
-          { id: 'local-2', name: p2.name.trim(), initial: '♚', color: p2.color },
-        ],
-      });
+      onStartLocalOrAIChess(
+        {
+          blitzSeconds: null,
+          clock: chessClock,
+          players: [
+            { id: 'local-1', name: p1.name.trim(), initial: '♔', color: p1.color },
+            { id: 'local-2', name: p2.name.trim(), initial: '♚', color: p2.color },
+          ],
+        },
+        seriesTargetWins,
+      );
       return;
     }
 
@@ -315,14 +352,17 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         return;
       }
       setValidationError(null);
-      onStartLocalOrAIXO({
-        mode: xoMode,
-        blitzSeconds,
-        players: [
-          { id: 'local-1', name: p1.name.trim(), initial: 'X', color: p1.color },
-          { id: 'local-2', name: p2.name.trim(), initial: 'O', color: p2.color },
-        ],
-      });
+      onStartLocalOrAIXO(
+        {
+          mode: xoMode,
+          blitzSeconds,
+          players: [
+            { id: 'local-1', name: p1.name.trim(), initial: 'X', color: p1.color },
+            { id: 'local-2', name: p2.name.trim(), initial: 'O', color: p2.color },
+          ],
+        },
+        seriesTargetWins,
+      );
       return;
     }
 
@@ -351,7 +391,17 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       initial: Array.from(p.initial.trim()).slice(0, 2).join(''),
       color: p.color,
     }));
-    onStartLocalOrAI({ boxRows, boxCols, variant, blitzSeconds, players });
+    onStartLocalOrAI(
+      {
+        boxRows,
+        boxCols,
+        variant,
+        blitzSeconds,
+        totalClockSeconds: dotsTotalClockSec,
+        players,
+      },
+      seriesTargetWins,
+    );
   };
 
   const updateLocalPlayer = (
@@ -418,13 +468,31 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       {shownError && (
         <div
           role="alert"
-          className={`rounded-xl border px-3.5 py-2.5 text-sm font-semibold ${
+          className={`rounded-xl border px-3.5 py-2.5 text-sm font-semibold space-y-2 ${
             isChalk
               ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
               : 'border-rose-300 bg-rose-50 text-rose-700'
           }`}
         >
-          {shownError}
+          <div>{shownError}</div>
+          {canOfferSpectate && onJoinAsSpectator && normalizeRoomCode(joinCode).length >= 4 && (
+            <button
+              type="button"
+              data-testid="join-spectator-btn"
+              onClick={() => {
+                const cleanName = myName.trim() || (lang === 'ar' ? 'مشاهد' : 'Spectator');
+                onJoinAsSpectator(normalizeRoomCode(joinCode), {
+                  guestId: guestProfile.guestId,
+                  name: cleanName,
+                  color: myColor,
+                });
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-blue-700"
+            >
+              <Eye className="h-4 w-4" />
+              {t.spectatorJoinBtn}
+            </button>
+          )}
         </div>
       )}
 
@@ -717,17 +785,46 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       {/* Board Settings */}
       <section className={`rounded-xl border p-4 space-y-4 ${cardCls}`}>
         {isChess ? (
-          <p className="text-xs font-semibold opacity-80">{t.chessLobbyHint}</p>
+          <div className="space-y-2.5">
+            <p className="text-xs font-semibold opacity-80">{t.chessLobbyHint}</p>
+            <div>
+              <label className="mb-1.5 block text-xs font-bold opacity-80">{t.chessClockLabel}</label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {CHESS_CLOCK_PRESETS.map((preset) => {
+                  const active =
+                    (chessClock === null && preset.clock === null) ||
+                    (chessClock !== null &&
+                      preset.clock !== null &&
+                      chessClock.initialSec === preset.clock.initialSec &&
+                      chessClock.incrementSec === preset.clock.incrementSec);
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`chess-clock-preset-${preset.id}`}
+                      onClick={() => setChessClock(preset.clock)}
+                      className={`rounded-lg border px-2 py-1.5 text-xs transition ${
+                        active ? chipActive : chipInactive
+                      }`}
+                    >
+                      {lang === 'ar' ? preset.labelAr : preset.labelEn}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         ) : isXO ? (
           <div>
             <label className="mb-1.5 block text-xs font-bold opacity-80">{t.xoModeLabel}</label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {XO_MODE_PRESETS.map((preset) => {
                 const active = xoMode === preset.id;
                 return (
                   <button
                     key={preset.id}
                     type="button"
+                    data-testid={`xo-mode-${preset.id}`}
                     onClick={() => setXoMode(preset.id)}
                     className={`flex flex-col items-start rounded-lg border px-3 py-2 text-start transition ${
                       active ? chipActive : chipInactive
@@ -770,49 +867,97 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           </div>
         )}
 
-        <div className={`grid grid-cols-1 ${isDots ? 'sm:grid-cols-2' : ''} gap-3`}>
-          {isDots && (
+        {!isChess && (
+          <div className={`grid grid-cols-1 ${isDots ? 'sm:grid-cols-2' : ''} gap-3`}>
+            {isDots && (
+              <div>
+                <label className="mb-1.5 block text-xs font-bold opacity-80">{t.variant}</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setVariant('classic')}
+                    className={`rounded-lg border px-2 py-1.5 text-xs transition ${
+                      variant === 'classic' ? chipActive : chipInactive
+                    }`}
+                  >
+                    {t.variantClassic}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVariant('random-start')}
+                    className={`rounded-lg border px-2 py-1.5 text-xs transition ${
+                      variant === 'random-start' ? chipActive : chipInactive
+                    }`}
+                  >
+                    {t.variantRandom}
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div>
-              <label className="mb-1.5 block text-xs font-bold opacity-80">{t.variant}</label>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setVariant('classic')}
-                  className={`rounded-lg border px-2 py-1.5 text-xs transition ${
-                    variant === 'classic' ? chipActive : chipInactive
-                  }`}
-                >
-                  {t.variantClassic}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVariant('random-start')}
-                  className={`rounded-lg border px-2 py-1.5 text-xs transition ${
-                    variant === 'random-start' ? chipActive : chipInactive
-                  }`}
-                >
-                  {t.variantRandom}
-                </button>
+              <label className="mb-1.5 block text-xs font-bold opacity-80">{t.blitzTimer}</label>
+              <div className="grid grid-cols-4 gap-1">
+                {BLITZ_OPTIONS.map((sec) => (
+                  <button
+                    key={String(sec)}
+                    type="button"
+                    onClick={() => setBlitzSeconds(sec)}
+                    className={`rounded-lg border px-1.5 py-1.5 text-xs transition ${
+                      blitzSeconds === sec ? chipActive : chipInactive
+                    }`}
+                  >
+                    {sec === null ? t.blitzOff : `${sec}s`}
+                  </button>
+                ))}
               </div>
             </div>
-          )}
+          </div>
+        )}
 
+        {isDots && (
           <div>
-            <label className="mb-1.5 block text-xs font-bold opacity-80">{t.blitzTimer}</label>
-            <div className="grid grid-cols-4 gap-1">
-              {(isChess ? CHESS_BLITZ_OPTIONS : BLITZ_OPTIONS).map((sec) => (
+            <label className="mb-1.5 block text-xs font-bold opacity-80">
+              {t.dotsTotalClockLabel}
+            </label>
+            <div className="grid grid-cols-4 gap-1.5">
+              {DOTS_TOTAL_CLOCK_OPTIONS.map((sec) => (
                 <button
                   key={String(sec)}
                   type="button"
-                  onClick={() => setBlitzSeconds(sec)}
+                  onClick={() => setDotsTotalClockSec(sec)}
                   className={`rounded-lg border px-1.5 py-1.5 text-xs transition ${
-                    blitzSeconds === sec ? chipActive : chipInactive
+                    dotsTotalClockSec === sec ? chipActive : chipInactive
                   }`}
                 >
-                  {sec === null ? t.blitzOff : `${sec}s`}
+                  {sec === null ? t.dotsTotalClockOff : `${sec / 60}m`}
                 </button>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* Mini-Tournament Selector (Best of 3 / Best of 5) */}
+        <div>
+          <label className="mb-1.5 block text-xs font-bold opacity-80">{t.tournamentLabel}</label>
+          <div className="grid grid-cols-3 gap-1.5">
+            {TOURNAMENT_OPTIONS.map((target) => (
+              <button
+                key={String(target)}
+                type="button"
+                data-testid={`tournament-target-${target ?? 'open'}`}
+                onClick={() => setSeriesTargetWins(target)}
+                className={`rounded-lg border px-2 py-1.5 text-xs transition ${
+                  seriesTargetWins === target ? chipActive : chipInactive
+                }`}
+              >
+                {target === null
+                  ? t.tournamentOpen
+                  : target === 2
+                    ? t.tournamentBo3
+                    : t.tournamentBo5}
+              </button>
+            ))}
           </div>
         </div>
 

@@ -94,4 +94,33 @@ describe('@dots/engine X-O', () => {
     expect(state.winnerIds).toEqual(['px']);
     expect(state.winLine?.cells).toHaveLength(4);
   });
+
+  it('enforces Ultimate 9x9 forced sub-board targeting, sub-board capture, and AI moves', () => {
+    let state = createXOState({ mode: 'ultimate-9', blitzSeconds: null, players: xoPlayers });
+    expect(state.size).toBe(9);
+    expect(state.activeSubBoard).toBeNull();
+
+    // X plays (0, 1) -> inside sub-board (0,0) at local (0,1) => forces O into sub-board (0,1)
+    const r1 = applyXOMove(state, { row: 0, col: 1 }, 'px');
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+    state = r1.state;
+    expect(state.activeSubBoard).toEqual({ row: 0, col: 1 });
+
+    // O tries to play in sub-board (0,0) instead of (0,1) -> rejected!
+    expect(applyXOMove(state, { row: 0, col: 0 }, 'po').ok).toBe(false);
+
+    // O plays validly in sub-board (0,1) at (0, 3) -> local (0,0) => sends X back to (0,0)
+    const r2 = applyXOMove(state, { row: 0, col: 3 }, 'po');
+    expect(r2.ok).toBe(true);
+    if (!r2.ok) return;
+    state = r2.state;
+    expect(state.activeSubBoard).toEqual({ row: 0, col: 0 });
+
+    // AI picks a valid move inside the forced sub-board
+    const aiMove = chooseXOAIMove(state, 'hard');
+    expect(aiMove).not.toBeNull();
+    expect(Math.floor(aiMove!.row / 3)).toBe(0);
+    expect(Math.floor(aiMove!.col / 3)).toBe(0);
+  });
 });

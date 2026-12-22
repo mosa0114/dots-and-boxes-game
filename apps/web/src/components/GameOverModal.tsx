@@ -1,9 +1,10 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { Trophy, RotateCcw, Home, Users, Award } from 'lucide-react';
+import { Trophy, RotateCcw, Home, Users, Award, Camera, Check, Eye, Search } from 'lucide-react';
 import type { GameState, GameType, PlayerInfo } from '@dots/engine';
 import type { SeriesPlayerStats } from '../socket';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
+import { shareOrDownloadResultCard } from '../resultCard';
 
 export interface GameOverStateView {
   players: PlayerInfo[];
@@ -19,12 +20,18 @@ interface GameOverModalProps {
   lang: Lang;
   isOnline?: boolean;
   isHost?: boolean;
+  isSpectator?: boolean;
+  spectatorQueued?: boolean;
   roundNumber?: number;
   seriesStats?: Record<string, SeriesPlayerStats>;
+  tournamentWinnerId?: string | null;
   rematchReadyCount?: number;
   connectedCount?: number;
   hasRequestedRematch?: boolean;
   onRematch: () => void;
+  onNewTournament?: () => void;
+  onToggleSpectatorQueue?: () => void;
+  onReviewMoves?: () => void;
   onBackToLobby?: () => void;
   onBackToMenu: () => void;
 }
@@ -37,18 +44,28 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   lang,
   isOnline,
   isHost,
+  isSpectator = false,
+  spectatorQueued = false,
   roundNumber = 1,
   seriesStats,
+  tournamentWinnerId = null,
   rematchReadyCount = 0,
   connectedCount = 0,
   hasRequestedRematch = false,
   onRematch,
+  onNewTournament,
+  onToggleSpectatorQueue,
+  onReviewMoves,
   onBackToLobby,
   onBackToMenu,
 }) => {
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
   const isDraw = state.winnerIds.length > 1;
+  const [cardStatus, setCardStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const tournamentChamp = tournamentWinnerId
+    ? state.players.find((p) => p.id === tournamentWinnerId) ?? null
+    : null;
 
   const isWinBased = gameType === 'xo' || gameType === 'chess';
 
@@ -119,6 +136,19 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
               }`}
             >
               {endReasonText}
+            </div>
+          )}
+
+          {tournamentChamp && (
+            <div
+              data-testid="tournament-champion-banner"
+              className={`mt-2 w-full rounded-xl border px-3 py-2 text-sm font-extrabold ${
+                isChalk
+                  ? 'border-amber-300 bg-amber-300/20 text-amber-100'
+                  : 'border-amber-400 bg-amber-100 text-amber-900'
+              }`}
+            >
+              {t.tournamentChampionTitle} {tournamentChamp.name}
             </div>
           )}
 
@@ -233,19 +263,112 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
         {/* Actions */}
         <div className="mt-5 flex flex-col gap-2">
+          {/* Share Result Card PNG */}
           <button
             type="button"
-            disabled={isOnline && hasRequestedRematch}
-            onClick={onRematch}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-65"
+            data-testid="share-result-card-btn"
+            disabled={cardStatus === 'saving'}
+            onClick={async () => {
+              setCardStatus('saving');
+              const gameTitle =
+                gameType === 'chess'
+                  ? t.chessTitle
+                  : gameType === 'xo'
+                    ? t.xoTitle
+                    : t.appTitle;
+              const headline = isDraw ? t.drawTitle : `${t.winnerTitle} ${winner.name}`;
+              await shareOrDownloadResultCard({
+                lang,
+                gameType,
+                gameTitle,
+                headline,
+                subtitle: endReasonText,
+                roundNumber,
+                players: state.players,
+                scores: state.scores,
+                winnerIds: state.winnerIds,
+                seriesStats,
+                tournamentChampionName: tournamentChamp?.name ?? null,
+              });
+              setCardStatus('saved');
+              window.setTimeout(() => setCardStatus('idle'), 2400);
+            }}
+            className={`flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-extrabold transition ${
+              isChalk
+                ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+            }`}
           >
-            <RotateCcw className="h-4 w-4" />
-            {isOnline && hasRequestedRematch
-              ? `${t.waitingRematch} (${rematchReadyCount}/${connectedCount})`
-              : isOnline && rematchReadyCount > 0
-                ? `${t.rematch} (${rematchReadyCount}/${connectedCount})`
-                : t.rematch}
+            {cardStatus === 'saved' ? (
+              <>
+                <Check className="h-4 w-4" />
+                {t.resultCardSaved}
+              </>
+            ) : (
+              <>
+                <Camera className="h-4 w-4" />
+                {t.shareResultCard}
+              </>
+            )}
           </button>
+
+          {onReviewMoves && (
+            <button
+              type="button"
+              data-testid="chess-review-btn"
+              onClick={onReviewMoves}
+              className={`flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-bold transition ${
+                isChalk
+                  ? 'border-amber-300/40 bg-amber-300/15 text-amber-100 hover:bg-amber-300/25'
+                  : 'border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100'
+              }`}
+            >
+              <Search className="h-4 w-4" />
+              {t.chessReplayBtn}
+            </button>
+          )}
+
+          {isSpectator ? (
+            onToggleSpectatorQueue && (
+              <button
+                type="button"
+                data-testid="spectator-queue-btn"
+                onClick={onToggleSpectatorQueue}
+                className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-extrabold text-white transition ${
+                  spectatorQueued
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-blue-600 hover:bg-blue-700'
+                }`}
+              >
+                <Eye className="h-4 w-4" />
+                {spectatorQueued ? t.spectatorQueueActive : t.spectatorQueueJoin}
+              </button>
+            )
+          ) : tournamentChamp && onNewTournament && (!isOnline || isHost) ? (
+            <button
+              type="button"
+              data-testid="new-tournament-btn"
+              onClick={onNewTournament}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3 font-extrabold text-slate-950 shadow-sm transition hover:bg-amber-400"
+            >
+              <Trophy className="h-4 w-4" />
+              {t.tournamentNewBtn}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={isOnline && hasRequestedRematch}
+              onClick={onRematch}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 font-bold text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-65"
+            >
+              <RotateCcw className="h-4 w-4" />
+              {isOnline && hasRequestedRematch
+                ? `${t.waitingRematch} (${rematchReadyCount}/${connectedCount})`
+                : isOnline && rematchReadyCount > 0
+                  ? `${t.rematch} (${rematchReadyCount}/${connectedCount})`
+                  : t.rematch}
+            </button>
+          )}
 
           <div className="flex gap-2">
             {isOnline && isHost && onBackToLobby && (

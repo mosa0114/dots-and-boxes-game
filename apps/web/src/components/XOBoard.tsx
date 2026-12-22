@@ -195,6 +195,127 @@ export const XOBoard: React.FC<XOBoardProps> = ({
 
   const currentMark = currentPlayer?.initial === 'O' ? 'O' : 'X';
 
+  // Ultimate 9x9 Interactive Macro+Micro Board
+  if (state.mode === 'ultimate-9' && state.macroBoard) {
+    const isChalk = theme === 'chalkboard';
+    const targetSub = state.activeSubBoard ?? null;
+
+    return (
+      <div className="flex flex-col items-center w-full" data-testid="ultimate-xo-board">
+        <div
+          dir="ltr"
+          className={`grid grid-cols-3 grid-rows-3 gap-1.5 sm:gap-2 w-full max-w-[490px] aspect-square rounded-2xl border-2 p-1.5 sm:p-2 ${
+            isChalk ? 'border-white/25 bg-black/25' : 'border-slate-400/80 bg-white/70'
+          }`}
+        >
+          {[0, 1, 2].map((br) =>
+            [0, 1, 2].map((bc) => {
+              const macroOwner = state.macroBoard![br][bc];
+              const isOpen = macroOwner === null;
+              const isForcedTarget =
+                state.status === 'playing' &&
+                isOpen &&
+                (targetSub === null || (targetSub.row === br && targetSub.col === bc));
+              const isMacroWinCell = Boolean(
+                state.winLine?.cells.some((cell) => cell.row === br && cell.col === bc),
+              );
+
+              const macroPlayer =
+                macroOwner && macroOwner !== 'draw' ? playerMap.get(macroOwner) : null;
+              const macroInk = macroPlayer ? getThemedInk(macroPlayer.color, theme) : null;
+              const macroSymbol =
+                macroPlayer?.initial === 'O' || macroOwner === state.players[1].id ? 'O' : 'X';
+
+              return (
+                <div
+                  key={`sub-${br}-${bc}`}
+                  data-testid={`ultimate-sub-${br}-${bc}`}
+                  data-active={isForcedTarget ? 'true' : 'false'}
+                  className={`relative grid grid-cols-3 grid-rows-3 gap-0.5 rounded-xl border-2 p-1 transition-all ${
+                    isMacroWinCell
+                      ? isChalk
+                        ? 'border-amber-300 bg-amber-300/20'
+                        : 'border-amber-500 bg-amber-100/80'
+                      : isForcedTarget && canInteract
+                        ? isChalk
+                          ? 'bg-white/10 shadow-md'
+                          : 'bg-blue-50/70 shadow-sm'
+                        : isChalk
+                          ? 'border-white/15 bg-black/20 opacity-85'
+                          : 'border-slate-300/80 bg-white/60 opacity-85'
+                  }`}
+                  style={
+                    isForcedTarget && canInteract
+                      ? { borderColor: currentInk, boxShadow: `0 0 0 2px ${currentInk}35` }
+                      : macroInk
+                        ? { borderColor: `${macroInk}88` }
+                        : undefined
+                  }
+                >
+                  {[0, 1, 2].map((lr) =>
+                    [0, 1, 2].map((lc) => {
+                      const r = br * 3 + lr;
+                      const c = bc * 3 + lc;
+                      const cellOwner = state.board[r][c];
+                      const p = cellOwner ? playerMap.get(cellOwner) : null;
+                      const ink = p ? getThemedInk(p.color, theme) : undefined;
+                      const mark = p?.initial === 'O' || cellOwner === state.players[1].id ? 'O' : 'X';
+                      const playable = canInteract && isForcedTarget && cellOwner === null;
+                      const isLast =
+                        state.lastMove?.row === r && state.lastMove?.col === c;
+
+                      return (
+                        <button
+                          key={`u-${r}-${c}`}
+                          type="button"
+                          data-testid={`xo-cell-${r}-${c}`}
+                          disabled={!playable}
+                          onClick={() => playable && onMove({ row: r, col: c })}
+                          className={`relative aspect-square flex items-center justify-center rounded-md border text-sm sm:text-base font-extrabold font-hand-en transition ${
+                            isLast
+                              ? isChalk
+                                ? 'bg-amber-300/25 border-amber-300/60'
+                                : 'bg-amber-100 border-amber-400'
+                              : isChalk
+                                ? 'border-white/15 bg-black/20'
+                                : 'border-slate-200 bg-white/90'
+                          } ${playable ? 'cursor-pointer hover:bg-blue-500/15' : 'cursor-default'}`}
+                          style={ink ? { color: ink } : undefined}
+                        >
+                          {cellOwner ? mark : ''}
+                        </button>
+                      );
+                    }),
+                  )}
+
+                  {/* Claimed Macro Sub-board Giant Overlay */}
+                  {macroOwner && (
+                    <div
+                      className={`pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl ${
+                        isChalk ? 'bg-black/55' : 'bg-white/75'
+                      }`}
+                    >
+                      <span
+                        className="text-4xl sm:text-5xl font-extrabold font-hand-en animate-ink-pop"
+                        style={{ color: macroInk ?? (isChalk ? '#94A3B8' : '#64748B') }}
+                      >
+                        {macroOwner === 'draw' ? '—' : macroSymbol}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            }),
+          )}
+        </div>
+
+        <div className="mt-2 text-[11px] font-bold opacity-75 text-center">
+          {targetSub ? t.xoUltimateHint : t.xoUltimateFreeHint}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col items-center w-full">
       <div

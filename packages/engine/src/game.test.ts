@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { applyMove, chooseAIMove, createGameState, getAvailableMoves } from './index.js';
+import {
+  applyMove,
+  chooseAIMove,
+  createGameState,
+  getAvailableMoves,
+  suggestSafeHintMove,
+} from './index.js';
 import type { PlayerInfo } from './types.js';
 
 const twoPlayers: PlayerInfo[] = [
@@ -157,5 +163,30 @@ describe('@dots/engine', () => {
     expect(state.status).toBe('finished');
     expect(state.scores['p1'] + state.scores['p2']).toBe(4);
     expect(state.winnerIds.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('tracks combo streaks and suggests safe hint moves', () => {
+    const state = createGameState({
+      boxRows: 2,
+      boxCols: 2,
+      variant: 'classic',
+      blitzSeconds: null,
+      totalClockSeconds: 120,
+      players: twoPlayers,
+    });
+    // Set up 3-sided box (0,0) so hint must close it and increment currentStreak
+    state.hLines[0][0] = 'p1';
+    state.hLines[1][0] = 'p2';
+    state.vLines[0][0] = 'p1';
+
+    const hint = suggestSafeHintMove(state);
+    expect(hint).toEqual({ orientation: 'v', row: 0, col: 1 });
+
+    const res = applyMove(state, hint!, 'p1');
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.state.currentStreak).toBe(1);
+    expect(res.state.maxStreakByPlayer['p1']).toBe(1);
+    expect(res.state.clockMsByPlayer?.['p1']).toBeGreaterThan(0);
   });
 });

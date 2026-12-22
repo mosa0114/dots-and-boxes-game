@@ -24,7 +24,18 @@ interface ScoreBarProps {
   toastText?: string | null;
   inCheck?: boolean;
   seriesStats?: Record<string, SeriesPlayerStats>;
+  seriesTargetWins?: number | null;
   roundNumber?: number;
+  dotsClockMsByPlayer?: Record<string, number> | null;
+  dotsClockUpdatedAt?: number | null;
+  onDotsClockExpired?: () => void;
+}
+
+function formatTotalClock(ms: number): string {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 export const ScoreBar: React.FC<ScoreBarProps> = ({
@@ -40,12 +51,53 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
   toastText,
   inCheck = false,
   seriesStats,
+  seriesTargetWins = null,
   roundNumber = 1,
+  dotsClockMsByPlayer = null,
+  dotsClockUpdatedAt = null,
+  onDotsClockExpired,
 }) => {
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
   const currentPlayer = state.players[state.currentPlayerIndex];
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
+  const [liveDotsClock, setLiveDotsClock] = useState<Record<string, number> | null>(
+    dotsClockMsByPlayer,
+  );
+  const dotsExpiredRef = React.useRef(false);
+
+  useEffect(() => {
+    dotsExpiredRef.current = false;
+    if (!dotsClockMsByPlayer) {
+      setLiveDotsClock(null);
+      return;
+    }
+    if (state.status !== 'playing' || !dotsClockUpdatedAt || !currentPlayer) {
+      setLiveDotsClock(dotsClockMsByPlayer);
+      return;
+    }
+    const tick = () => {
+      const now = Date.now() + serverClockOffsetMs;
+      const elapsed = Math.max(0, now - dotsClockUpdatedAt);
+      const next = { ...dotsClockMsByPlayer };
+      next[currentPlayer.id] = Math.max(0, (next[currentPlayer.id] ?? 0) - elapsed);
+      setLiveDotsClock(next);
+      if (next[currentPlayer.id] <= 0 && !dotsExpiredRef.current) {
+        dotsExpiredRef.current = true;
+        onDotsClockExpired?.();
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 200);
+    return () => window.clearInterval(id);
+  }, [
+    dotsClockMsByPlayer,
+    dotsClockUpdatedAt,
+    state.status,
+    currentPlayer?.id,
+    serverClockOffsetMs,
+    onDotsClockExpired,
+  ]);
 
   useEffect(() => {
     if (!turnDeadline || state.status !== 'playing') {
@@ -64,14 +116,16 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
 
   const isMyTurn = myPlayerId ? currentPlayer?.id === myPlayerId : true;
   const hasSeriesHistory = Boolean(
-    seriesStats && Object.values(seriesStats).some((s) => s.gamesPlayed > 0),
+    seriesTargetWins ||
+      (seriesStats && Object.values(seriesStats).some((s) => s.gamesPlayed > 0)),
   );
 
   return (
     <div className="mb-4 space-y-2.5">
-      {/* Cumulative Series Ribbon when playing continuous rounds */}
-      {hasSeriesHistory && seriesStats && (
+      {/* Cumulative Series / Mini-Tournament Ribbon */}
+      {hasSeriesHistory && (
         <div
+          data-testid="series-ribbon"
           className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] sm:text-xs font-bold ${
             isChalk
               ? 'border-amber-300/25 bg-amber-300/10 text-amber-100'
@@ -80,12 +134,16 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
         >
           <span className="inline-flex items-center gap-1">
             <Trophy className="h-3.5 w-3.5 text-amber-500" />
-            {t.seriesTitle} ({t.roundLabel} #{roundNumber})
+            {seriesTargetWins
+              ? `${t.tournamentTargetPrefix} ${seriesTargetWins} ${t.xoWinsUnit} • ${t.roundLabel} #${roundNumber}`
+              : `${t.seriesTitle} (${t.roundLabel} #${roundNumber})`}
           </span>
           <div className="flex flex-wrap items-center gap-3">
             {state.players.map((p) => {
-              const st = seriesStats[p.id] ?? { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
-              const liveTotalBoxes = st.totalBoxes + (gameType === 'dots' && state.status === 'playing' ? (state.scores[p.id] ?? 0) : 0);
+              const st = seriesStats?.[p.id] ?? { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
+              const liveTotalBoxes =
+                st.totalBoxes +
+                (gameType === 'dots' && state.status === 'playing' ? (state.scores[p.id] ?? 0) : 0);
               return (
                 <span key={`ser-${p.id}`} className="inline-flex items-center gap-1 tabular-nums">
                   <span
@@ -95,7 +153,8 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
                   <span>{p.name}:</span>
                   {gameType === 'xo' || gameType === 'chess' ? (
                     <span>
-                      {st.wins} {t.xoWinsUnit}
+                      {st.wins}
+                      {seriesTargetWins ? `/${seriesTargetWins}` : ` ${t.xoWinsUnit}`}
                     </span>
                   ) : (
                     <>
@@ -103,7 +162,8 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
                         {liveTotalBoxes} {t.boxesCount}
                       </span>
                       <span className="opacity-70">
-                        ({st.wins} {t.seriesWinsShort})
+                        ({st.wins}
+                        {seriesTargetWins ? `/${seriesTargetWins}` : ` ${t.seriesWinsShort}`})
                       </span>
                     </>
                   )}
@@ -203,7 +263,28 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
                 </div>
               </div>
 
-              <div className="text-xl sm:text-2xl font-extrabold tabular-nums">{score}</div>
+              <div className="flex flex-col items-end gap-0.5">
+                <div className="text-xl sm:text-2xl font-extrabold tabular-nums">{score}</div>
+                {liveDotsClock && typeof liveDotsClock[p.id] === 'number' && (
+                  <span
+                    dir="ltr"
+                    className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums ${
+                      active && liveDotsClock[p.id] <= 15_000
+                        ? 'bg-rose-600 text-white animate-pulse'
+                        : active
+                          ? isChalk
+                            ? 'bg-amber-300 text-slate-950'
+                            : 'bg-slate-800 text-white'
+                          : isChalk
+                            ? 'bg-white/10 text-white/75'
+                            : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <Clock className="h-2.5 w-2.5" />
+                    {formatTotalClock(liveDotsClock[p.id])}
+                  </span>
+                )}
+              </div>
             </div>
           );
         })}

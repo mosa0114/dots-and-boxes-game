@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Home, CheckSquare, Square, Users } from 'lucide-react';
+import { Home, CheckSquare, Square, Users, Lightbulb, Eye } from 'lucide-react';
 import {
   applyChessMove,
   applyMove,
@@ -10,7 +10,13 @@ import {
   getAvailableMoves,
   getAvailableXOMoves,
   getLegalChessMoves,
+  offerChessDraw,
   resignChessGame,
+  respondChessDraw,
+  suggestSafeHintMove,
+  timeoutChessGame,
+  timeoutDotsGame,
+  undoChessMove,
   type AIDifficulty,
   type ChessConfig,
   type ChessEndReason,
@@ -47,7 +53,7 @@ import {
   type GuestProfile,
 } from './guestProfile';
 import { VoiceChatManager, type VoiceStateSnapshot } from './voiceChat';
-import { playBoxClosed, playPenStroke, playWinFanfare, setSoundMuted } from './sound';
+import { playBoxClosed, playNotifyChime, playPenStroke, playWinFanfare, setSoundMuted } from './sound';
 import { NotebookShell } from './components/NotebookShell';
 import { SetupPanel } from './components/SetupPanel';
 import { OnlineLobby } from './components/OnlineLobby';
@@ -57,6 +63,8 @@ import { XOBoard } from './components/XOBoard';
 import { ChessBoard } from './components/ChessBoard';
 import { GameOverModal, type GameOverStateView } from './components/GameOverModal';
 import { RoomCommsBar } from './components/RoomCommsBar';
+import { ProfileModal } from './components/ProfileModal';
+import { ConfirmExitModal } from './components/ConfirmExitModal';
 
 const QUICK_EMOJIS = ['👏', '🔥', '😅', '🎯', '🧠'];
 
@@ -167,6 +175,8 @@ function formatChessEndReason(
       return t.chessEndInsufficient;
     case 'draw':
       return t.chessEndDraw;
+    case 'agreed-draw':
+      return t.chessEndAgreedDraw;
     case 'resign':
       return t.chessEndResign;
     case 'timeout':
@@ -188,6 +198,12 @@ export const App: React.FC = () => {
   const [serverConnected, setServerConnected] = useState(false);
   const [isRoomBusy, setIsRoomBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [canOfferSpectate, setCanOfferSpectate] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [pendingExitAction, setPendingExitAction] = useState<(() => void) | null>(null);
+  const [lobbySwitchNotice, setLobbySwitchNotice] = useState<string | null>(null);
+  const [dotsHintMove, setDotsHintMove] = useState<Move | null>(null);
+  const [chessReplayMode, setChessReplayMode] = useState(false);
 
   // Offline (Local / AI) state for Dots & Boxes
   const [localConfig, setLocalConfig] = useState<GameConfig | null>(null);
@@ -203,6 +219,7 @@ export const App: React.FC = () => {
 
   // Shared local series stats & timer
   const [localRoundNumber, setLocalRoundNumber] = useState(1);
+  const [localSeriesTargetWins, setLocalSeriesTargetWins] = useState<number | null>(null);
   const [localSeriesStats, setLocalSeriesStats] = useState<Record<string, SeriesPlayerStats>>({});
   const [localTurnDeadline, setLocalTurnDeadline] = useState<number | null>(null);
   const [isAIThinking, setIsAIThinking] = useState(false);
@@ -244,6 +261,9 @@ export const App: React.FC = () => {
   const recordedMatchKeyRef = useRef<string | null>(null);
   const recordedLocalSeriesRoundRef = useRef<number>(0);
   const toastTimerRef = useRef<number | null>(null);
+  const hintTimerRef = useRef<number | null>(null);
+  const lobbySwitchTimerRef = useRef<number | null>(null);
+  const prevLobbyGameRef = useRef<GameType | null>(null);
 
   const t = TRANSLATIONS[lang];
 
@@ -278,13 +298,45 @@ export const App: React.FC = () => {
 
   // Keep browser URL ?room=CODE&game=... synced if Host switches game inside Lobby
   useEffect(() => {
-    if (!onlineRoom) return;
+    if (!onlineRoom) {
+      prevLobbyGameRef.current = null;
+      return;
+    }
+    const gType = normalizeGameType(onlineRoom.settings.gameType);
     const basePath = window.location.pathname || '/';
-    const desired = `${basePath}?room=${onlineRoom.code}&game=${normalizeGameType(onlineRoom.settings.gameType)}`;
+    const desired = `${basePath}?room=${onlineRoom.code}&game=${gType}`;
     if (`${window.location.pathname}${window.location.search}` !== desired) {
       window.history.replaceState({}, '', desired);
     }
-  }, [onlineRoom?.code, onlineRoom?.settings.gameType]);
+
+    // Notify non-host guests when Host switches game inside Lobby!
+    const me = onlineRoom.players.find((p) => p.id === myPlayerId);
+    if (onlineRoom.status === 'lobby') {
+      if (prevLobbyGameRef.current && prevLobbyGameRef.current !== gType && !me?.isHost) {
+        const gLabel =
+          gType === 'chess' ? t.chessTitle : gType === 'xo' ? t.xoTitle : t.appTitle;
+        const gRule =
+          gType === 'chess' ? t.chessRulesHint : gType === 'xo' ? t.xoRulesHint : t.rulesHint;
+        setLobbySwitchNotice(`${t.lobbyGameSwitchedToast} ${gLabel} — ${gRule}`);
+        playNotifyChime(false);
+        if (lobbySwitchTimerRef.current) window.clearTimeout(lobbySwitchTimerRef.current);
+        lobbySwitchTimerRef.current = window.setTimeout(() => setLobbySwitchNotice(null), 6000);
+      }
+      prevLobbyGameRef.current = gType;
+    }
+  }, [
+    onlineRoom?.code,
+    onlineRoom?.status,
+    onlineRoom?.settings.gameType,
+    myPlayerId,
+    t.lobbyGameSwitchedToast,
+    t.chessTitle,
+    t.xoTitle,
+    t.appTitle,
+    t.chessRulesHint,
+    t.xoRulesHint,
+    t.rulesHint,
+  ]);
 
   // Initialize AI Web Worker
   useEffect(() => {
@@ -389,7 +441,7 @@ export const App: React.FC = () => {
             if (room.gameState.status === 'finished') {
               playWinFanfare();
             } else if (lm && lm.closedBoxes.length > 0) {
-              playBoxClosed(lm.closedBoxes.length);
+              playBoxClosed(lm.closedBoxes.length, room.gameState.currentStreak || 1);
               showToast(lm.closedBoxes.length >= 2 ? t.doubleBoxToast : t.extraTurnToast);
             } else {
               playPenStroke();
@@ -420,7 +472,7 @@ export const App: React.FC = () => {
             if (room.chessState.status === 'finished') {
               playWinFanfare();
             } else if (room.chessState.inCheck) {
-              playBoxClosed(1);
+              playNotifyChime(true);
             } else {
               playPenStroke();
             }
@@ -481,9 +533,11 @@ export const App: React.FC = () => {
     t.hostClosedRoomToast,
   ]);
 
-  // Record finished online match into zero-login Guest Account stats (once per match)
+  // Record finished online match into zero-login Guest Account stats & badges (players only)
   useEffect(() => {
     if (onlineRoom?.status === 'finished' && myPlayerId) {
+      const isActivePlayer = onlineRoom.players.some((p) => p.id === myPlayerId);
+      if (!isActivePlayer) return;
       const key = `online-${onlineRoom.code}-${onlineRoom.roundNumber}`;
       if (recordedMatchKeyRef.current !== key) {
         if (onlineRoom.gameState) {
@@ -492,20 +546,42 @@ export const App: React.FC = () => {
           const draw = gs.winnerIds.length > 1;
           const won = !draw && gs.winnerIds.includes(myPlayerId);
           setGuestProfile(
-            recordGuestMatchResult({ won, draw, boxesClosed: gs.scores[myPlayerId] ?? 0 }),
+            recordGuestMatchResult({
+              gameType: 'dots',
+              won,
+              draw,
+              boxesClosed: gs.scores[myPlayerId] ?? 0,
+              maxCombo: gs.maxStreakByPlayer?.[myPlayerId] ?? 0,
+            }),
           );
         } else if (onlineRoom.xoState) {
           recordedMatchKeyRef.current = key;
           const xs = onlineRoom.xoState;
           const draw = xs.winnerIds.length > 1;
           const won = !draw && xs.winnerIds.includes(myPlayerId);
-          setGuestProfile(recordGuestMatchResult({ won, draw, boxesClosed: 0 }));
+          setGuestProfile(
+            recordGuestMatchResult({
+              gameType: 'xo',
+              won,
+              draw,
+              boxesClosed: 0,
+              ultimateXOWin: won && xs.mode === 'ultimate-9',
+            }),
+          );
         } else if (onlineRoom.chessState) {
           recordedMatchKeyRef.current = key;
           const cs = onlineRoom.chessState;
           const draw = cs.winnerIds.length > 1;
           const won = !draw && cs.winnerIds.includes(myPlayerId);
-          setGuestProfile(recordGuestMatchResult({ won, draw, boxesClosed: 0 }));
+          setGuestProfile(
+            recordGuestMatchResult({
+              gameType: 'chess',
+              won,
+              draw,
+              boxesClosed: 0,
+              chessQuickMate: won && cs.endReason === 'checkmate' && cs.moveCount <= 20,
+            }),
+          );
         }
       }
     }
@@ -541,7 +617,13 @@ export const App: React.FC = () => {
         const draw = localState.winnerIds.length > 1;
         const won = !draw && localState.winnerIds.includes('human');
         setGuestProfile(
-          recordGuestMatchResult({ won, draw, boxesClosed: localState.scores['human'] ?? 0 }),
+          recordGuestMatchResult({
+            gameType: 'dots',
+            won,
+            draw,
+            boxesClosed: localState.scores['human'] ?? 0,
+            maxCombo: localState.maxStreakByPlayer?.['human'] ?? 0,
+          }),
         );
       }
     }
@@ -576,7 +658,15 @@ export const App: React.FC = () => {
         recordedMatchKeyRef.current = key;
         const draw = localXOState.winnerIds.length > 1;
         const won = !draw && localXOState.winnerIds.includes('human');
-        setGuestProfile(recordGuestMatchResult({ won, draw, boxesClosed: 0 }));
+        setGuestProfile(
+          recordGuestMatchResult({
+            gameType: 'xo',
+            won,
+            draw,
+            boxesClosed: 0,
+            ultimateXOWin: won && localXOState.mode === 'ultimate-9',
+          }),
+        );
       }
     }
   }, [localXOState, localRoundNumber]);
@@ -610,7 +700,16 @@ export const App: React.FC = () => {
         recordedMatchKeyRef.current = key;
         const draw = localChessState.winnerIds.length > 1;
         const won = !draw && localChessState.winnerIds.includes('human');
-        setGuestProfile(recordGuestMatchResult({ won, draw, boxesClosed: 0 }));
+        setGuestProfile(
+          recordGuestMatchResult({
+            gameType: 'chess',
+            won,
+            draw,
+            boxesClosed: 0,
+            chessQuickMate:
+              won && localChessState.endReason === 'checkmate' && localChessState.moveCount <= 20,
+          }),
+        );
       }
     }
   }, [localChessState, localRoundNumber]);
@@ -618,6 +717,7 @@ export const App: React.FC = () => {
   // Apply local/AI Dots move
   const commitLocalMove = useCallback(
     (move: Move) => {
+      setDotsHintMove(null);
       setLocalState((prev) => {
         if (!prev || prev.status !== 'playing') return prev;
         const res = applyMove(prev, move);
@@ -627,7 +727,7 @@ export const App: React.FC = () => {
           playWinFanfare();
           setLocalTurnDeadline(null);
         } else if (res.closedBoxes.length > 0) {
-          playBoxClosed(res.closedBoxes.length);
+          playBoxClosed(res.closedBoxes.length, res.state.currentStreak || 1);
           showToast(res.closedBoxes.length >= 2 ? t.doubleBoxToast : t.extraTurnToast);
           if (res.state.blitzSeconds) {
             setLocalTurnDeadline(Date.now() + res.state.blitzSeconds * 1000);
@@ -703,6 +803,69 @@ export const App: React.FC = () => {
       return res.state;
     });
   }, []);
+
+  const handleLocalChessUndo = useCallback(() => {
+    setLocalChessState((prev) => {
+      if (!prev || prev.status !== 'playing') return prev;
+      const isAI = prev.players.some((p) => p.isAI);
+      const steps = isAI && prev.fenHistory.length >= 3 ? 2 : 1;
+      const res = undoChessMove(prev, steps);
+      return res.ok ? res.state : prev;
+    });
+  }, []);
+
+  const handleLocalChessOfferDraw = useCallback(() => {
+    setLocalChessState((prev) => {
+      if (!prev || prev.status !== 'playing') return prev;
+      const cur = prev.players[prev.currentPlayerIndex];
+      const res = offerChessDraw(prev, cur.id);
+      return res.ok ? res.state : prev;
+    });
+  }, []);
+
+  const handleLocalChessRespondDraw = useCallback((accept: boolean) => {
+    setLocalChessState((prev) => {
+      if (!prev || prev.status !== 'playing' || !prev.drawOfferBy) return prev;
+      const opp = prev.players.find((p) => p.id !== prev.drawOfferBy);
+      if (!opp) return prev;
+      const res = respondChessDraw(prev, opp.id, accept);
+      if (!res.ok) return prev;
+      if (res.state.status === 'finished') playWinFanfare();
+      return res.state;
+    });
+  }, []);
+
+  const handleLocalChessClockExpired = useCallback(() => {
+    setLocalChessState((prev) => {
+      if (!prev || prev.status !== 'playing') return prev;
+      const cur = prev.players[prev.currentPlayerIndex];
+      const res = timeoutChessGame(prev, cur.id);
+      if (!res.ok) return prev;
+      playWinFanfare();
+      return res.state;
+    });
+  }, []);
+
+  const handleLocalDotsClockExpired = useCallback(() => {
+    setLocalState((prev) => {
+      if (!prev || prev.status !== 'playing') return prev;
+      const cur = prev.players[prev.currentPlayerIndex];
+      const res = timeoutDotsGame(prev, cur.id);
+      if (!res.ok) return prev;
+      playWinFanfare();
+      return res.state;
+    });
+  }, []);
+
+  const handleDotsHint = useCallback(() => {
+    if (!localState || localState.status !== 'playing') return;
+    const hint = suggestSafeHintMove(localState);
+    if (!hint) return;
+    setDotsHintMove(hint);
+    playNotifyChime(false);
+    if (hintTimerRef.current) window.clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = window.setTimeout(() => setDotsHintMove(null), 2600);
+  }, [localState]);
 
   // Trigger AI turn for Dots & Boxes
   useEffect(() => {
@@ -922,12 +1085,16 @@ export const App: React.FC = () => {
   ) => {
     if (!transportRef.current || isRoomBusy) return;
     setErrorText(null);
+    setCanOfferSpectate(false);
     setIsRoomBusy(true);
     try {
       const existing = loadRoomSession(code);
       const res = await transportRef.current.joinRoom(code, player, existing?.token);
       if (!res?.ok || !res.room || !res.playerId || !res.token || !res.code) {
         setErrorText(mapServerError(res?.error));
+        if (res?.error === 'ROOM_FULL' || res?.error === 'GAME_ALREADY_STARTED') {
+          setCanOfferSpectate(true);
+        }
         return;
       }
       saveRoomSession({ code: res.code, playerId: res.playerId, token: res.token });
@@ -936,9 +1103,40 @@ export const App: React.FC = () => {
       setOptimisticOnline(null);
       setOptimisticXO(null);
       setOptimisticChess(null);
+      setChessReplayMode(false);
       setMyPlayerId(res.playerId);
       setClockOffsetMs(res.room.serverNow - Date.now());
       setConfirmTapMode(res.room.settings.boxRows >= 6);
+      const basePath = window.location.pathname || '/';
+      window.history.replaceState(
+        {},
+        '',
+        `${basePath}?room=${res.code}&game=${normalizeGameType(res.room.settings.gameType)}`,
+      );
+    } finally {
+      setIsRoomBusy(false);
+    }
+  };
+
+  const handleJoinAsSpectator = async (
+    code: string,
+    player: { guestId: string; name: string; color: string },
+  ) => {
+    if (!transportRef.current || isRoomBusy) return;
+    setErrorText(null);
+    setCanOfferSpectate(false);
+    setIsRoomBusy(true);
+    try {
+      const res = await transportRef.current.joinAsSpectator(code, player);
+      if (!res?.ok || !res.room || !res.playerId || !res.token || !res.code) {
+        setErrorText(mapServerError(res?.error));
+        return;
+      }
+      saveRoomSession({ code: res.code, playerId: res.playerId, token: res.token });
+      setOnlineRoom(res.room);
+      setActiveGame(normalizeGameType(res.room.settings.gameType));
+      setMyPlayerId(res.playerId);
+      setClockOffsetMs(res.room.serverNow - Date.now());
       const basePath = window.location.pathname || '/';
       window.history.replaceState(
         {},
@@ -1048,58 +1246,92 @@ export const App: React.FC = () => {
     setOptimisticOnline(null);
     setOptimisticXO(null);
     setOptimisticChess(null);
+    setChessReplayMode(false);
+    setLobbySwitchNotice(null);
+    setCanOfferSpectate(false);
     setMyPlayerId(null);
     prevMoveCountRef.current = 0;
     window.history.replaceState({}, '', window.location.pathname || '/');
   };
 
-  const handleStartLocalOrAI = (config: GameConfig) => {
+  const handleStartLocalOrAI = (config: GameConfig, seriesTargetWins: number | null) => {
     setErrorText(null);
     setLocalXOState(null);
     setLocalXOConfig(null);
     setLocalChessState(null);
     setLocalChessConfig(null);
+    setDotsHintMove(null);
+    setChessReplayMode(false);
     const state = createGameState(config);
     setLocalConfig(config);
     setLocalState(state);
     setLocalRoundNumber(1);
+    setLocalSeriesTargetWins(seriesTargetWins);
     setLocalSeriesStats({});
     recordedLocalSeriesRoundRef.current = 0;
     setConfirmTapMode(config.boxRows >= 6);
     setLocalTurnDeadline(config.blitzSeconds ? Date.now() + config.blitzSeconds * 1000 : null);
   };
 
-  const handleStartLocalOrAIXO = (config: XOConfig) => {
+  const handleStartLocalOrAIXO = (config: XOConfig, seriesTargetWins: number | null) => {
     setErrorText(null);
     setLocalState(null);
     setLocalConfig(null);
     setLocalChessState(null);
     setLocalChessConfig(null);
+    setChessReplayMode(false);
     const state = createXOState(config);
     setLocalXOConfig(config);
     setLocalXOState(state);
     setLocalRoundNumber(1);
+    setLocalSeriesTargetWins(seriesTargetWins);
     setLocalSeriesStats({});
     recordedLocalSeriesRoundRef.current = 0;
     setLocalTurnDeadline(config.blitzSeconds ? Date.now() + config.blitzSeconds * 1000 : null);
   };
 
-  const handleStartLocalOrAIChess = (config: ChessConfig) => {
+  const handleStartLocalOrAIChess = (config: ChessConfig, seriesTargetWins: number | null) => {
     setErrorText(null);
     setLocalState(null);
     setLocalConfig(null);
     setLocalXOState(null);
     setLocalXOConfig(null);
+    setChessReplayMode(false);
     const state = createChessState(config);
     setLocalChessConfig(config);
     setLocalChessState(state);
     setLocalRoundNumber(1);
+    setLocalSeriesTargetWins(seriesTargetWins);
     setLocalSeriesStats({});
     recordedLocalSeriesRoundRef.current = 0;
     setLocalTurnDeadline(config.blitzSeconds ? Date.now() + config.blitzSeconds * 1000 : null);
   };
 
+  const handleLocalNewTournament = () => {
+    setChessReplayMode(false);
+    setLocalSeriesStats({});
+    setLocalRoundNumber(1);
+    recordedLocalSeriesRoundRef.current = 0;
+    if (localConfig) {
+      setLocalState(createGameState(localConfig));
+      setLocalTurnDeadline(
+        localConfig.blitzSeconds ? Date.now() + localConfig.blitzSeconds * 1000 : null,
+      );
+    } else if (localXOConfig) {
+      setLocalXOState(createXOState(localXOConfig));
+      setLocalTurnDeadline(
+        localXOConfig.blitzSeconds ? Date.now() + localXOConfig.blitzSeconds * 1000 : null,
+      );
+    } else if (localChessConfig) {
+      setLocalChessState(createChessState(localChessConfig));
+      setLocalTurnDeadline(
+        localChessConfig.blitzSeconds ? Date.now() + localChessConfig.blitzSeconds * 1000 : null,
+      );
+    }
+  };
+
   const handleLocalRematch = () => {
+    setChessReplayMode(false);
     if (localConfig) {
       const nextRound = localRoundNumber + 1;
       const rotated = localConfig.players.map(
@@ -1151,7 +1383,10 @@ export const App: React.FC = () => {
     setLocalXOConfig(null);
     setLocalChessState(null);
     setLocalChessConfig(null);
+    setDotsHintMove(null);
+    setChessReplayMode(false);
     setLocalSeriesStats({});
+    setLocalSeriesTargetWins(null);
     setLocalRoundNumber(1);
     recordedLocalSeriesRoundRef.current = 0;
     setLocalTurnDeadline(null);
@@ -1221,6 +1456,43 @@ export const App: React.FC = () => {
       : onlineRoom?.chessState ?? null;
 
   const myOnlinePlayer = onlineRoom?.players.find((p) => p.id === myPlayerId);
+  const mySpectator = onlineRoom?.spectators?.find((s) => s.id === myPlayerId);
+  const isSpectator = Boolean(onlineRoom && myPlayerId && !myOnlinePlayer && mySpectator);
+
+  const inPlayingMatch = Boolean(
+    (!isSpectator && onlineRoom?.status === 'playing') ||
+      localState?.status === 'playing' ||
+      localXOState?.status === 'playing' ||
+      localChessState?.status === 'playing',
+  );
+
+  // Browser tab / accidental refresh guard while actively playing
+  useEffect(() => {
+    if (!inPlayingMatch) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [inPlayingMatch]);
+
+  const requestProtectedExit = (action: () => void) => {
+    if (inPlayingMatch) {
+      setPendingExitAction(() => action);
+      return;
+    }
+    action();
+  };
+
+  const localTournamentWinnerId = useMemo(() => {
+    if (!localSeriesTargetWins || localSeriesTargetWins < 2) return null;
+    for (const [pid, st] of Object.entries(localSeriesStats)) {
+      if (st.wins >= localSeriesTargetWins) return pid;
+    }
+    return null;
+  }, [localSeriesStats, localSeriesTargetWins]);
+
   const disableGameSwitch =
     inActiveMatch || Boolean(onlineRoom && onlineRoom.status === 'lobby' && !myOnlinePlayer?.isHost);
   const disableTwoPlayerGames = Boolean(
@@ -1305,6 +1577,35 @@ export const App: React.FC = () => {
       />
     ) : null;
 
+  const spectatorBannerNode =
+    isSpectator && onlineRoom ? (
+      <div
+        data-testid="spectator-banner"
+        className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold ${
+          isChalk
+            ? 'border-sky-400/40 bg-sky-400/15 text-sky-100'
+            : 'border-blue-300 bg-blue-50 text-blue-900'
+        }`}
+      >
+        <span className="inline-flex items-center gap-1.5">
+          <Eye className="h-4 w-4" />
+          {t.spectatorModeBanner}
+        </span>
+        <button
+          type="button"
+          data-testid="spectator-queue-btn"
+          onClick={() => transportRef.current?.toggleSpectatorQueue()}
+          className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold text-white transition ${
+            mySpectator?.wantsToPlayNext
+              ? 'bg-emerald-600 hover:bg-emerald-700'
+              : 'bg-blue-600 hover:bg-blue-700'
+          }`}
+        >
+          {mySpectator?.wantsToPlayNext ? t.spectatorQueueActive : t.spectatorQueueJoin}
+        </button>
+      </div>
+    ) : null;
+
   return (
     <NotebookShell
       lang={lang}
@@ -1313,7 +1614,9 @@ export const App: React.FC = () => {
       activeGame={activeGame}
       disableGameSwitch={disableGameSwitch}
       disableTwoPlayerGames={disableTwoPlayerGames}
+      badgesCount={guestProfile.stats.badges.length}
       onChangeGame={handleCornerGameSwitch}
+      onOpenProfile={() => setProfileOpen(true)}
       onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
       onChangeTheme={setTheme}
       onToggleMute={toggleMute}
@@ -1330,10 +1633,12 @@ export const App: React.FC = () => {
           isBusy={isRoomBusy}
           transportMode={transportMode}
           errorText={errorText}
+          canOfferSpectate={canOfferSpectate}
           onUpdateGuest={(patch) => setGuestProfile(updateGuestIdentity(patch))}
           onClearGuest={() => setGuestProfile(clearGuestFields())}
           onCreateOnlineRoom={handleCreateOnlineRoom}
           onJoinOnlineRoom={handleJoinOnlineRoom}
+          onJoinAsSpectator={handleJoinAsSpectator}
           onPeekRoomGameType={(code) =>
             transportRef.current ? transportRef.current.peekRoomGameType(code) : Promise.resolve(null)
           }
@@ -1349,11 +1654,14 @@ export const App: React.FC = () => {
           <OnlineLobby
             room={onlineRoom}
             myPlayerId={myPlayerId}
+            isSpectator={isSpectator}
+            gameSwitchNotice={lobbySwitchNotice}
             lang={lang}
             theme={theme}
             transportMode={transportMode}
             onUpdateProfile={(patch) => transportRef.current?.updateProfile(patch)}
             onUpdateSettings={(patch) => transportRef.current?.updateSettings(patch)}
+            onToggleSpectatorQueue={() => transportRef.current?.toggleSpectatorQueue()}
             onStartGame={() => transportRef.current?.startGame()}
             onLeaveRoom={handleLeaveOnlineRoom}
           />
@@ -1364,15 +1672,21 @@ export const App: React.FC = () => {
       {/* VIEW 3A: Active Online Dots & Boxes Match */}
       {activeOnlineDots && displayOnlineDots && onlineRoom && (
         <div className="relative">
+          {spectatorBannerNode}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-80">
             <span className="inline-flex items-center gap-1.5">
               <Users className="h-3.5 w-3.5" />
               {t.roomCode}: <code className="font-mono text-sm">{onlineRoom.code}</code> •{' '}
               {t.roundLabel} #{onlineRoom.roundNumber}
+              {onlineRoom.spectators && onlineRoom.spectators.length > 0 && (
+                <span className="ms-1 inline-flex items-center gap-0.5 rounded-full bg-current/10 px-2 py-0.5 text-[10px]">
+                  <Eye className="h-3 w-3" /> {onlineRoom.spectators.length}
+                </span>
+              )}
             </span>
             <button
               type="button"
-              onClick={handleLeaveOnlineRoom}
+              onClick={() => requestProtectedExit(handleLeaveOnlineRoom)}
               className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
             >
               {t.leaveRoom}
@@ -1390,7 +1704,11 @@ export const App: React.FC = () => {
             serverClockOffsetMs={clockOffsetMs}
             toastText={toastText}
             seriesStats={onlineRoom.seriesStats}
+            seriesTargetWins={onlineRoom.settings.seriesTargetWins ?? null}
             roundNumber={onlineRoom.roundNumber}
+            dotsClockMsByPlayer={displayOnlineDots.clockMsByPlayer ?? null}
+            dotsClockUpdatedAt={displayOnlineDots.clockUpdatedAt ?? null}
+            onDotsClockExpired={() => transportRef.current?.claimClockTimeout()}
           />
 
           <div className="pointer-events-none relative h-0">
@@ -1464,12 +1782,17 @@ export const App: React.FC = () => {
               lang={lang}
               isOnline
               isHost={Boolean(myOnlinePlayer?.isHost)}
+              isSpectator={isSpectator}
+              spectatorQueued={Boolean(mySpectator?.wantsToPlayNext)}
               roundNumber={onlineRoom.roundNumber}
               seriesStats={onlineRoom.seriesStats}
+              tournamentWinnerId={onlineRoom.tournamentWinnerId}
               rematchReadyCount={onlineRoom.players.filter((p) => p.rematchReady).length}
               connectedCount={onlineRoom.players.filter((p) => p.connected).length}
               hasRequestedRematch={Boolean(myOnlinePlayer?.rematchReady)}
               onRematch={() => transportRef.current?.requestRematch()}
+              onNewTournament={() => transportRef.current?.resetSeriesAndStart()}
+              onToggleSpectatorQueue={() => transportRef.current?.toggleSpectatorQueue()}
               onBackToLobby={() => transportRef.current?.returnToLobby()}
               onBackToMenu={handleLeaveOnlineRoom}
             />
@@ -1480,15 +1803,21 @@ export const App: React.FC = () => {
       {/* VIEW 3B: Active Online X-O Match */}
       {activeOnlineXO && displayOnlineXO && onlineXOScoreView && onlineRoom && (
         <div className="relative">
+          {spectatorBannerNode}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-80">
             <span className="inline-flex items-center gap-1.5">
               <Users className="h-3.5 w-3.5" />
               {t.roomCode}: <code className="font-mono text-sm">{onlineRoom.code}</code> •{' '}
               {t.roundLabel} #{onlineRoom.roundNumber}
+              {onlineRoom.spectators && onlineRoom.spectators.length > 0 && (
+                <span className="ms-1 inline-flex items-center gap-0.5 rounded-full bg-current/10 px-2 py-0.5 text-[10px]">
+                  <Eye className="h-3 w-3" /> {onlineRoom.spectators.length}
+                </span>
+              )}
             </span>
             <button
               type="button"
-              onClick={handleLeaveOnlineRoom}
+              onClick={() => requestProtectedExit(handleLeaveOnlineRoom)}
               className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
             >
               {t.leaveRoom}
@@ -1506,6 +1835,7 @@ export const App: React.FC = () => {
             serverClockOffsetMs={clockOffsetMs}
             toastText={toastText}
             seriesStats={onlineRoom.seriesStats}
+            seriesTargetWins={onlineRoom.settings.seriesTargetWins ?? null}
             roundNumber={onlineRoom.roundNumber}
           />
 
@@ -1566,12 +1896,17 @@ export const App: React.FC = () => {
               lang={lang}
               isOnline
               isHost={Boolean(myOnlinePlayer?.isHost)}
+              isSpectator={isSpectator}
+              spectatorQueued={Boolean(mySpectator?.wantsToPlayNext)}
               roundNumber={onlineRoom.roundNumber}
               seriesStats={onlineRoom.seriesStats}
+              tournamentWinnerId={onlineRoom.tournamentWinnerId}
               rematchReadyCount={onlineRoom.players.filter((p) => p.rematchReady).length}
               connectedCount={onlineRoom.players.filter((p) => p.connected).length}
               hasRequestedRematch={Boolean(myOnlinePlayer?.rematchReady)}
               onRematch={() => transportRef.current?.requestRematch()}
+              onNewTournament={() => transportRef.current?.resetSeriesAndStart()}
+              onToggleSpectatorQueue={() => transportRef.current?.toggleSpectatorQueue()}
               onBackToLobby={() => transportRef.current?.returnToLobby()}
               onBackToMenu={handleLeaveOnlineRoom}
             />
@@ -1582,15 +1917,21 @@ export const App: React.FC = () => {
       {/* VIEW 3C: Active Online Chess Match */}
       {activeOnlineChess && displayOnlineChess && onlineChessScoreView && onlineRoom && (
         <div className="relative">
+          {spectatorBannerNode}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-80">
             <span className="inline-flex items-center gap-1.5">
               <Users className="h-3.5 w-3.5" />
               {t.roomCode}: <code className="font-mono text-sm">{onlineRoom.code}</code> •{' '}
               {t.roundLabel} #{onlineRoom.roundNumber}
+              {onlineRoom.spectators && onlineRoom.spectators.length > 0 && (
+                <span className="ms-1 inline-flex items-center gap-0.5 rounded-full bg-current/10 px-2 py-0.5 text-[10px]">
+                  <Eye className="h-3 w-3" /> {onlineRoom.spectators.length}
+                </span>
+              )}
             </span>
             <button
               type="button"
-              onClick={handleLeaveOnlineRoom}
+              onClick={() => requestProtectedExit(handleLeaveOnlineRoom)}
               className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
             >
               {t.leaveRoom}
@@ -1609,6 +1950,7 @@ export const App: React.FC = () => {
             toastText={toastText}
             inCheck={displayOnlineChess.inCheck}
             seriesStats={onlineRoom.seriesStats}
+            seriesTargetWins={onlineRoom.settings.seriesTargetWins ?? null}
             roundNumber={onlineRoom.roundNumber}
           />
 
@@ -1638,8 +1980,18 @@ export const App: React.FC = () => {
             lang={lang}
             canInteract={canInteractOnlineChess}
             defaultFlipped={displayOnlineChess.players[1].id === myPlayerId}
+            myPlayerId={myPlayerId ?? undefined}
+            canOfferDraw={!isSpectator}
+            replayMode={chessReplayMode}
+            serverClockOffsetMs={clockOffsetMs}
             onMove={handleOnlineChessMove}
-            onResign={handleOnlineChessResign}
+            onResign={!isSpectator ? handleOnlineChessResign : undefined}
+            onOfferDraw={!isSpectator ? () => transportRef.current?.offerChessDraw() : undefined}
+            onRespondDraw={
+              !isSpectator ? (accept) => transportRef.current?.respondChessDraw(accept) : undefined
+            }
+            onClockExpired={() => transportRef.current?.claimClockTimeout()}
+            onExitReplay={() => setChessReplayMode(false)}
           />
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
@@ -1663,7 +2015,7 @@ export const App: React.FC = () => {
 
           {commsBarNode}
 
-          {onlineRoom.status === 'finished' && onlineRoom.chessState && (
+          {onlineRoom.status === 'finished' && onlineRoom.chessState && !chessReplayMode && (
             <GameOverModal
               state={chessToGameOverView(onlineRoom.chessState, onlineRoom.seriesStats)}
               gameType="chess"
@@ -1672,12 +2024,18 @@ export const App: React.FC = () => {
               lang={lang}
               isOnline
               isHost={Boolean(myOnlinePlayer?.isHost)}
+              isSpectator={isSpectator}
+              spectatorQueued={Boolean(mySpectator?.wantsToPlayNext)}
               roundNumber={onlineRoom.roundNumber}
               seriesStats={onlineRoom.seriesStats}
+              tournamentWinnerId={onlineRoom.tournamentWinnerId}
               rematchReadyCount={onlineRoom.players.filter((p) => p.rematchReady).length}
               connectedCount={onlineRoom.players.filter((p) => p.connected).length}
               hasRequestedRematch={Boolean(myOnlinePlayer?.rematchReady)}
               onRematch={() => transportRef.current?.requestRematch()}
+              onNewTournament={() => transportRef.current?.resetSeriesAndStart()}
+              onToggleSpectatorQueue={() => transportRef.current?.toggleSpectatorQueue()}
+              onReviewMoves={() => setChessReplayMode(true)}
               onBackToLobby={() => transportRef.current?.returnToLobby()}
               onBackToMenu={handleLeaveOnlineRoom}
             />
@@ -1698,7 +2056,11 @@ export const App: React.FC = () => {
             turnDeadline={localTurnDeadline}
             toastText={toastText}
             seriesStats={localSeriesStats}
+            seriesTargetWins={localSeriesTargetWins}
             roundNumber={localRoundNumber}
+            dotsClockMsByPlayer={localState.clockMsByPlayer ?? null}
+            dotsClockUpdatedAt={localState.clockUpdatedAt ?? null}
+            onDotsClockExpired={handleLocalDotsClockExpired}
           />
 
           <GameBoard
@@ -1707,22 +2069,41 @@ export const App: React.FC = () => {
             lang={lang}
             canInteract={canInteractLocalDots}
             confirmTapMode={confirmTapMode}
+            hintMove={dotsHintMove}
             onMove={commitLocalMove}
           />
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
-            <button
-              type="button"
-              onClick={handleExitLocal}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                isChalk
-                  ? 'border-white/20 bg-white/10 hover:bg-white/20'
-                  : 'border-slate-300 bg-white hover:bg-slate-50'
-              }`}
-            >
-              <Home className="h-3.5 w-3.5" />
-              {t.backToMenu}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => requestProtectedExit(handleExitLocal)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                  isChalk
+                    ? 'border-white/20 bg-white/10 hover:bg-white/20'
+                    : 'border-slate-300 bg-white hover:bg-slate-50'
+                }`}
+              >
+                <Home className="h-3.5 w-3.5" />
+                {t.backToMenu}
+              </button>
+
+              {localState.players.some((p) => p.isAI) && canInteractLocalDots && (
+                <button
+                  type="button"
+                  data-testid="dots-hint-btn"
+                  onClick={handleDotsHint}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                    isChalk
+                      ? 'border-amber-300/50 bg-amber-300/15 text-amber-200 hover:bg-amber-300/25'
+                      : 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                  }`}
+                >
+                  <Lightbulb className="h-3.5 w-3.5" />
+                  {t.hintBtn}
+                </button>
+              )}
+            </div>
 
             <button
               type="button"
@@ -1746,7 +2127,9 @@ export const App: React.FC = () => {
               lang={lang}
               roundNumber={localRoundNumber}
               seriesStats={localSeriesStats}
+              tournamentWinnerId={localTournamentWinnerId}
               onRematch={handleLocalRematch}
+              onNewTournament={handleLocalNewTournament}
               onBackToMenu={handleExitLocal}
             />
           )}
@@ -1766,6 +2149,7 @@ export const App: React.FC = () => {
             turnDeadline={localTurnDeadline}
             toastText={toastText}
             seriesStats={localSeriesStats}
+            seriesTargetWins={localSeriesTargetWins}
             roundNumber={localRoundNumber}
           />
 
@@ -1780,7 +2164,7 @@ export const App: React.FC = () => {
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
             <button
               type="button"
-              onClick={handleExitLocal}
+              onClick={() => requestProtectedExit(handleExitLocal)}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
                 isChalk
                   ? 'border-white/20 bg-white/10 hover:bg-white/20'
@@ -1800,7 +2184,9 @@ export const App: React.FC = () => {
               lang={lang}
               roundNumber={localRoundNumber}
               seriesStats={localSeriesStats}
+              tournamentWinnerId={localTournamentWinnerId}
               onRematch={handleLocalRematch}
+              onNewTournament={handleLocalNewTournament}
               onBackToMenu={handleExitLocal}
             />
           )}
@@ -1821,6 +2207,7 @@ export const App: React.FC = () => {
             toastText={toastText}
             inCheck={localChessState.inCheck}
             seriesStats={localSeriesStats}
+            seriesTargetWins={localSeriesTargetWins}
             roundNumber={localRoundNumber}
           />
 
@@ -1833,14 +2220,23 @@ export const App: React.FC = () => {
               localChessState.players.some((p) => p.isAI) &&
               localChessState.players[1].id === 'human'
             }
+            showEvalBarOption={localChessState.players.some((p) => p.isAI)}
+            canUndo
+            canOfferDraw={!localChessState.players.some((p) => p.isAI)}
+            replayMode={chessReplayMode}
             onMove={commitLocalChessMove}
             onResign={handleLocalChessResign}
+            onUndo={handleLocalChessUndo}
+            onOfferDraw={handleLocalChessOfferDraw}
+            onRespondDraw={handleLocalChessRespondDraw}
+            onClockExpired={handleLocalChessClockExpired}
+            onExitReplay={() => setChessReplayMode(false)}
           />
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
             <button
               type="button"
-              onClick={handleExitLocal}
+              onClick={() => requestProtectedExit(handleExitLocal)}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
                 isChalk
                   ? 'border-white/20 bg-white/10 hover:bg-white/20'
@@ -1852,7 +2248,7 @@ export const App: React.FC = () => {
             </button>
           </div>
 
-          {localChessState.status === 'finished' && (
+          {localChessState.status === 'finished' && !chessReplayMode && (
             <GameOverModal
               state={chessToGameOverView(localChessState, localSeriesStats)}
               gameType="chess"
@@ -1861,11 +2257,37 @@ export const App: React.FC = () => {
               lang={lang}
               roundNumber={localRoundNumber}
               seriesStats={localSeriesStats}
+              tournamentWinnerId={localTournamentWinnerId}
               onRematch={handleLocalRematch}
+              onNewTournament={handleLocalNewTournament}
+              onReviewMoves={() => setChessReplayMode(true)}
               onBackToMenu={handleExitLocal}
             />
           )}
         </div>
+      )}
+
+      {/* Global Modals: Profile/Stats & Exit Confirmation Guard */}
+      {profileOpen && (
+        <ProfileModal
+          profile={guestProfile}
+          theme={theme}
+          lang={lang}
+          onClose={() => setProfileOpen(false)}
+        />
+      )}
+
+      {pendingExitAction && (
+        <ConfirmExitModal
+          theme={theme}
+          lang={lang}
+          onCancel={() => setPendingExitAction(null)}
+          onConfirm={() => {
+            const act = pendingExitAction;
+            setPendingExitAction(null);
+            act();
+          }}
+        />
       )}
     </NotebookShell>
   );

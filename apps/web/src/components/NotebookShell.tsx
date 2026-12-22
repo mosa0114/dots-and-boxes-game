@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Volume2,
   VolumeX,
@@ -9,6 +9,9 @@ import {
   Hash,
   LayoutGrid,
   Crown,
+  ChevronDown,
+  Check,
+  Award,
 } from 'lucide-react';
 import type { GameType } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
@@ -20,7 +23,9 @@ interface NotebookShellProps {
   activeGame: GameType;
   disableGameSwitch?: boolean;
   disableTwoPlayerGames?: boolean;
+  badgesCount?: number;
   onChangeGame: (game: GameType) => void;
+  onOpenProfile?: () => void;
   onToggleLang: () => void;
   onChangeTheme: (theme: BoardTheme) => void;
   onToggleMute: () => void;
@@ -34,7 +39,9 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
   activeGame,
   disableGameSwitch = false,
   disableTwoPlayerGames = false,
+  badgesCount = 0,
   onChangeGame,
+  onOpenProfile,
   onToggleLang,
   onChangeTheme,
   onToggleMute,
@@ -42,6 +49,27 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
 }) => {
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!libraryOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setLibraryOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLibraryOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [libraryOpen]);
+
   const deskClass =
     theme === 'notebook'
       ? 'desk-notebook'
@@ -64,9 +92,32 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
     ? 'border-amber-300 bg-amber-300/20 text-amber-200'
     : 'border-blue-600 bg-blue-50 text-blue-700';
 
-  const activeGameBtn = isChalk
-    ? 'bg-amber-300 text-slate-950 font-extrabold shadow-xs'
-    : 'bg-blue-600 text-white font-extrabold shadow-xs';
+  const gamesCatalog = [
+    {
+      id: 'dots' as const,
+      label: t.gameTabDots,
+      desc: t.gameCardDotsDesc,
+      icon: LayoutGrid,
+      disabled: disableGameSwitch,
+    },
+    {
+      id: 'xo' as const,
+      label: t.gameTabXO,
+      desc: t.gameCardXODesc,
+      icon: Hash,
+      disabled: disableGameSwitch || disableTwoPlayerGames,
+    },
+    {
+      id: 'chess' as const,
+      label: t.gameTabChess,
+      desc: t.gameCardChessDesc,
+      icon: Crown,
+      disabled: disableGameSwitch || disableTwoPlayerGames,
+    },
+  ];
+
+  const activeEntry = gamesCatalog.find((g) => g.id === activeGame) ?? gamesCatalog[0];
+  const ActiveIcon = activeEntry.icon;
 
   return (
     <div
@@ -92,7 +143,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
         <main
           className={`relative rounded-2xl px-4 pb-6 pt-7 sm:px-8 sm:pb-8 sm:pt-9 transition-colors duration-150 ${sheetClass}`}
         >
-          {/* Top Bar: Corner Game Switcher + Title + Utility Controls */}
+          {/* Top Bar: Title + Scalable Game Library Dropdown */}
           <header className="mb-5 space-y-3 border-b pb-3.5 border-current/15">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               {/* Title */}
@@ -121,125 +172,195 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                 </p>
               </div>
 
-              {/* Corner 3-Option Game Switcher: Dots & Boxes | X - O | Chess */}
-              <div
-                data-testid="corner-game-switcher"
-                className={`inline-flex flex-wrap items-center rounded-xl border p-1 gap-1 ${
-                  isChalk
-                    ? 'border-amber-200/30 bg-black/30'
-                    : 'border-blue-200 bg-blue-50/80'
-                }`}
-              >
+              {/* Scalable Corner Game Library Dropdown */}
+              <div ref={menuRef} className="relative" data-testid="corner-game-switcher">
                 <button
                   type="button"
-                  data-testid="switch-game-dots"
+                  data-testid="game-library-btn"
                   disabled={disableGameSwitch}
-                  onClick={() => onChangeGame('dots')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm transition disabled:opacity-60 ${
-                    activeGame === 'dots'
-                      ? activeGameBtn
-                      : isChalk
-                        ? 'text-white/80 hover:bg-white/10'
-                        : 'text-slate-700 hover:bg-white'
+                  onClick={() => setLibraryOpen((o) => !o)}
+                  className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm font-extrabold shadow-xs transition disabled:opacity-60 ${
+                    isChalk
+                      ? 'border-amber-300/60 bg-amber-300/20 text-amber-100 hover:bg-amber-300/30'
+                      : 'border-blue-300 bg-blue-600 text-white hover:bg-blue-700'
                   }`}
                 >
-                  <LayoutGrid className="h-3.5 w-3.5" />
-                  <span>{t.gameTabDots}</span>
+                  <ActiveIcon className="h-4 w-4" />
+                  <span>{activeEntry.label}</span>
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform ${libraryOpen ? 'rotate-180' : ''}`}
+                  />
                 </button>
-                <button
-                  type="button"
-                  data-testid="switch-game-xo"
-                  disabled={disableGameSwitch || disableTwoPlayerGames}
-                  onClick={() => onChangeGame('xo')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm transition disabled:opacity-60 ${
-                    activeGame === 'xo'
-                      ? activeGameBtn
-                      : isChalk
-                        ? 'text-white/80 hover:bg-white/10'
-                        : 'text-slate-700 hover:bg-white'
-                  }`}
-                >
-                  <Hash className="h-3.5 w-3.5" />
-                  <span>{t.gameTabXO}</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="switch-game-chess"
-                  disabled={disableGameSwitch || disableTwoPlayerGames}
-                  onClick={() => onChangeGame('chess')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm transition disabled:opacity-60 ${
-                    activeGame === 'chess'
-                      ? activeGameBtn
-                      : isChalk
-                        ? 'text-white/80 hover:bg-white/10'
-                        : 'text-slate-700 hover:bg-white'
-                  }`}
-                >
-                  <Crown className="h-3.5 w-3.5" />
-                  <span>{t.gameTabChess}</span>
-                </button>
+
+                {libraryOpen && (
+                  <div
+                    data-testid="game-library-menu"
+                    className={`absolute end-0 top-full z-40 mt-2 w-72 sm:w-80 rounded-2xl border p-2 shadow-2xl space-y-1 ${
+                      isChalk
+                        ? 'border-amber-200/30 bg-[#182b24] text-white'
+                        : 'border-slate-300 bg-white text-slate-900'
+                    }`}
+                  >
+                    <div className="px-2.5 py-1 text-[11px] font-extrabold opacity-65">
+                      {t.gameLibraryLabel}
+                    </div>
+                    {gamesCatalog.map((g) => {
+                      const Icon = g.icon;
+                      const isActive = activeGame === g.id;
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          data-testid={`switch-game-${g.id}`}
+                          disabled={g.disabled}
+                          onClick={() => {
+                            onChangeGame(g.id);
+                            setLibraryOpen(false);
+                          }}
+                          className={`flex w-full items-start gap-2.5 rounded-xl border px-3 py-2.5 text-start transition disabled:opacity-45 ${
+                            isActive
+                              ? isChalk
+                                ? 'border-amber-300 bg-amber-300/15'
+                                : 'border-blue-500 bg-blue-50'
+                              : isChalk
+                                ? 'border-transparent hover:bg-white/10'
+                                : 'border-transparent hover:bg-slate-50'
+                          }`}
+                        >
+                          <span
+                            className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                              isActive
+                                ? isChalk
+                                  ? 'bg-amber-300 text-slate-950'
+                                  : 'bg-blue-600 text-white'
+                                : isChalk
+                                  ? 'bg-white/10 text-amber-200'
+                                  : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            <Icon className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1 text-xs sm:text-sm font-extrabold">
+                              <span>{g.label}</span>
+                              {isActive && (
+                                <Check
+                                  className={`h-4 w-4 ${
+                                    isChalk ? 'text-amber-300' : 'text-blue-600'
+                                  }`}
+                                />
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-[11px] leading-snug opacity-75">{g.desc}</p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Secondary Controls Row: Theme + Sound + Language */}
-            <div className="flex flex-wrap items-center justify-end gap-1.5">
-              <div
-                className={`inline-flex items-center rounded-lg border p-0.5 ${
-                  isChalk ? 'border-white/20 bg-black/20' : 'border-slate-300/80 bg-slate-100/80'
-                }`}
-              >
+            {/* Secondary Controls Row: Profile + Theme + Sound + Language */}
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              {onOpenProfile ? (
                 <button
                   type="button"
-                  title={t.themeNotebook}
-                  onClick={() => onChangeTheme('notebook')}
-                  className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
-                    theme === 'notebook' ? activeThemeBtn : isChalk ? 'text-white/75' : 'text-slate-600'
-                  }`}
+                  data-testid="open-profile-btn"
+                  onClick={onOpenProfile}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition ${btnBase}`}
                 >
-                  <BookOpen className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">{t.themeNotebook}</span>
+                  <Award className={`h-3.5 w-3.5 ${isChalk ? 'text-amber-300' : 'text-amber-600'}`} />
+                  <span>{t.profileTitle}</span>
+                  {badgesCount > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 text-[10px] font-extrabold ${
+                        isChalk
+                          ? 'bg-amber-300 text-slate-950'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {badgesCount}
+                    </span>
+                  )}
                 </button>
-                <button
-                  type="button"
-                  title={t.themeChalkboard}
-                  onClick={() => onChangeTheme('chalkboard')}
-                  className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
-                    theme === 'chalkboard' ? activeThemeBtn : isChalk ? 'text-white/75' : 'text-slate-600'
+              ) : (
+                <span />
+              )}
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div
+                  className={`inline-flex items-center rounded-lg border p-0.5 ${
+                    isChalk
+                      ? 'border-white/20 bg-black/20'
+                      : 'border-slate-300/80 bg-slate-100/80'
                   }`}
                 >
-                  <Presentation className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">{t.themeChalkboard}</span>
+                  <button
+                    type="button"
+                    title={t.themeNotebook}
+                    onClick={() => onChangeTheme('notebook')}
+                    className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
+                      theme === 'notebook'
+                        ? activeThemeBtn
+                        : isChalk
+                          ? 'text-white/75'
+                          : 'text-slate-600'
+                    }`}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">{t.themeNotebook}</span>
+                  </button>
+                  <button
+                    type="button"
+                    title={t.themeChalkboard}
+                    onClick={() => onChangeTheme('chalkboard')}
+                    className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
+                      theme === 'chalkboard'
+                        ? activeThemeBtn
+                        : isChalk
+                          ? 'text-white/75'
+                          : 'text-slate-600'
+                    }`}
+                  >
+                    <Presentation className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">{t.themeChalkboard}</span>
+                  </button>
+                  <button
+                    type="button"
+                    title={t.themeGraph}
+                    onClick={() => onChangeTheme('graph')}
+                    className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
+                      theme === 'graph'
+                        ? activeThemeBtn
+                        : isChalk
+                          ? 'text-white/75'
+                          : 'text-slate-600'
+                    }`}
+                  >
+                    <Grid3X3 className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">{t.themeGraph}</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onToggleMute}
+                  aria-label="Toggle sound"
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${btnBase}`}
+                >
+                  {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                 </button>
+
                 <button
                   type="button"
-                  title={t.themeGraph}
-                  onClick={() => onChangeTheme('graph')}
-                  className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
-                    theme === 'graph' ? activeThemeBtn : isChalk ? 'text-white/75' : 'text-slate-600'
-                  }`}
+                  onClick={onToggleLang}
+                  className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold transition ${btnBase}`}
                 >
-                  <Grid3X3 className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">{t.themeGraph}</span>
+                  <Languages className="h-3.5 w-3.5" />
+                  {lang === 'ar' ? 'EN' : 'عربي'}
                 </button>
               </div>
-
-              <button
-                type="button"
-                onClick={onToggleMute}
-                aria-label="Toggle sound"
-                className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${btnBase}`}
-              >
-                {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={onToggleLang}
-                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold transition ${btnBase}`}
-              >
-                <Languages className="h-3.5 w-3.5" />
-                {lang === 'ar' ? 'EN' : 'عربي'}
-              </button>
             </div>
           </header>
 

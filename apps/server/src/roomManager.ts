@@ -9,8 +9,13 @@ import {
   getAvailableMoves,
   getAvailableXOMoves,
   getLegalChessMoves,
+  offerChessDraw,
   PEN_COLORS,
   resignChessGame,
+  respondChessDraw,
+  timeoutChessGame,
+  timeoutDotsGame,
+  type ChessClockConfig,
   type ChessMoveInput,
   type ChessPromotion,
   type ChessState,
@@ -23,6 +28,25 @@ import {
   type XOMove,
   type XOState,
 } from '@dots/engine';
+
+export interface RoomSpectator {
+  id: string;
+  guestId?: string;
+  token: string;
+  socketId: string | null;
+  name: string;
+  color: string;
+  connected: boolean;
+  wantsToPlayNext: boolean;
+}
+
+export interface PublicSpectator {
+  id: string;
+  name: string;
+  color: string;
+  connected: boolean;
+  wantsToPlayNext: boolean;
+}
 
 export interface RoomPlayer {
   id: string;
@@ -44,6 +68,9 @@ export interface RoomSettings {
   boxCols: number;
   variant: GameVariant;
   blitzSeconds: number | null;
+  totalClockSeconds?: number | null;
+  chessClock?: ChessClockConfig | null;
+  seriesTargetWins?: number | null;
   maxPlayers: number;
 }
 
@@ -69,6 +96,7 @@ export interface Room {
   status: 'lobby' | 'playing' | 'finished';
   settings: RoomSettings;
   players: RoomPlayer[];
+  spectators: RoomSpectator[];
   gameState: GameState | null;
   xoState: XOState | null;
   chessState: ChessState | null;
@@ -95,6 +123,7 @@ export interface PublicRoomState {
   status: 'lobby' | 'playing' | 'finished';
   settings: RoomSettings;
   players: PublicRoomPlayer[];
+  spectators: PublicSpectator[];
   gameState: GameState | null;
   xoState: XOState | null;
   chessState: ChessState | null;
@@ -102,6 +131,7 @@ export interface PublicRoomState {
   serverNow: number;
   roundNumber: number;
   seriesStats: Record<string, SeriesPlayerStats>;
+  tournamentWinnerId: string | null;
   messages: ChatMessage[];
 }
 
@@ -224,6 +254,15 @@ export class RoomManager {
         settingsInput?.blitzSeconds && settingsInput.blitzSeconds >= 5
           ? Math.min(60, Math.floor(settingsInput.blitzSeconds))
           : null,
+      totalClockSeconds:
+        settingsInput?.totalClockSeconds && settingsInput.totalClockSeconds >= 30
+          ? Math.min(1800, Math.floor(settingsInput.totalClockSeconds))
+          : null,
+      chessClock: settingsInput?.chessClock ?? null,
+      seriesTargetWins:
+        settingsInput?.seriesTargetWins && settingsInput.seriesTargetWins >= 2
+          ? Math.min(5, Math.floor(settingsInput.seriesTargetWins))
+          : null,
       maxPlayers: twoPlayerOnly ? 2 : Math.max(2, Math.min(4, settingsInput?.maxPlayers ?? 2)),
     };
 
@@ -232,6 +271,7 @@ export class RoomManager {
       status: 'lobby',
       settings,
       players: [host],
+      spectators: [],
       gameState: null,
       xoState: null,
       chessState: null,
@@ -332,6 +372,60 @@ export class RoomManager {
     room.lastActivity = Date.now();
     this.socketToRoom.set(socketId, { code, playerId: player.id });
     return { ok: true, room, player, reconnected: false };
+  }
+
+  joinAsSpectator(
+    rawCode: string,
+    socketId: string,
+    playerInput: PlayerJoinInput,
+    existingToken?: string,
+  ): { ok: true; room: Room; spectator: RoomSpectator } | { ok: false; error: string } {
+    const code = rawCode.trim().toUpperCase();
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'ROOM_NOT_FOUND' };
+
+    const existing = existingToken
+      ? room.spectators.find((s) => s.token === existingToken)
+      : playerInput.guestId
+        ? room.spectators.find((s) => s.guestId && s.guestId === playerInput.guestId)
+        : undefined;
+
+    if (existing) {
+      if (existing.socketId && existing.socketId !== socketId) {
+        this.socketToRoom.delete(existing.socketId);
+      }
+      existing.socketId = socketId;
+      existing.connected = true;
+      room.lastActivity = Date.now();
+      this.socketToRoom.set(socketId, { code, playerId: existing.id });
+      return { ok: true, room, spectator: existing };
+    }
+
+    this.detachSocket(socketId);
+    const spectator: RoomSpectator = {
+      id: `s_${crypto.randomBytes(5).toString('hex')}`,
+      guestId: playerInput.guestId,
+      token: crypto.randomBytes(16).toString('hex'),
+      socketId,
+      name: sanitizeName(playerInput.name, `مشاهد ${room.spectators.length + 1}`),
+      color: playerInput.color || PEN_COLORS[room.spectators.length % PEN_COLORS.length].hex,
+      connected: true,
+      wantsToPlayNext: false,
+    };
+    room.spectators.push(spectator);
+    room.lastActivity = Date.now();
+    this.socketToRoom.set(socketId, { code, playerId: spectator.id });
+    return { ok: true, room, spectator };
+  }
+
+  toggleSpectatorQueue(code: string, spectatorId: string): { ok: true; room: Room } | { ok: false } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) return { ok: false };
+    const spec = room.spectators.find((s) => s.id === spectatorId);
+    if (!spec) return { ok: false };
+    spec.wantsToPlayNext = !spec.wantsToPlayNext;
+    room.lastActivity = Date.now();
+    return { ok: true, room };
   }
 
   updatePlayerProfile(
@@ -438,6 +532,21 @@ export class RoomManager {
           ? Math.min(60, Math.floor(patch.blitzSeconds))
           : null;
     }
+    if (patch.totalClockSeconds !== undefined) {
+      room.settings.totalClockSeconds =
+        patch.totalClockSeconds && patch.totalClockSeconds >= 30
+          ? Math.min(1800, Math.floor(patch.totalClockSeconds))
+          : null;
+    }
+    if (patch.chessClock !== undefined) {
+      room.settings.chessClock = patch.chessClock ?? null;
+    }
+    if (patch.seriesTargetWins !== undefined) {
+      room.settings.seriesTargetWins =
+        patch.seriesTargetWins && patch.seriesTargetWins >= 2
+          ? Math.min(5, Math.floor(patch.seriesTargetWins))
+          : null;
+    }
     if (patch.maxPlayers !== undefined) {
       const clamped = Math.max(room.players.length, Math.min(4, Math.floor(patch.maxPlayers)));
       room.settings.maxPlayers = Math.max(2, clamped);
@@ -486,6 +595,7 @@ export class RoomManager {
       room.xoState = null;
       room.chessState = createChessState({
         blitzSeconds: room.settings.blitzSeconds,
+        clock: room.settings.chessClock ?? null,
         players: [orderedPlayers[0], orderedPlayers[1]],
       });
     } else if (room.settings.gameType === 'xo' && orderedPlayers.length >= 2) {
@@ -507,6 +617,7 @@ export class RoomManager {
         boxCols: room.settings.boxCols,
         variant: room.settings.variant,
         blitzSeconds: room.settings.blitzSeconds,
+        totalClockSeconds: room.settings.totalClockSeconds ?? null,
         players: orderedPlayers,
       });
     }
@@ -634,6 +745,86 @@ export class RoomManager {
     return { ok: true, room };
   }
 
+  offerChessDraw(code: string, playerId: string): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room || !room.chessState || room.status !== 'playing') {
+      return { ok: false, error: 'GAME_NOT_ACTIVE' };
+    }
+    const res = offerChessDraw(room.chessState, playerId);
+    if (!res.ok) return { ok: false, error: res.error };
+    room.chessState = res.state;
+    room.lastActivity = Date.now();
+    return { ok: true, room };
+  }
+
+  respondChessDraw(
+    code: string,
+    playerId: string,
+    accept: boolean,
+  ): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room || !room.chessState || room.status !== 'playing') {
+      return { ok: false, error: 'GAME_NOT_ACTIVE' };
+    }
+    const res = respondChessDraw(room.chessState, playerId, accept);
+    if (!res.ok) return { ok: false, error: res.error };
+    room.chessState = res.state;
+    if (res.state.status === 'finished') {
+      room.status = 'finished';
+      room.turnDeadline = null;
+      this.recordChessSeries(room, res.state);
+    }
+    room.lastActivity = Date.now();
+    return { ok: true, room };
+  }
+
+  claimClockTimeout(code: string): { ok: true; room: Room } | { ok: false } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room || room.status !== 'playing') return { ok: false };
+    const now = Date.now();
+    if (room.chessState?.clockMs && room.chessState.clockUpdatedAt) {
+      const idx = room.chessState.currentPlayerIndex;
+      const rem = room.chessState.clockMs[idx] - Math.max(0, now - room.chessState.clockUpdatedAt);
+      if (rem > 250) return { ok: false };
+      const res = timeoutChessGame(room.chessState, room.chessState.players[idx].id);
+      if (!res.ok) return { ok: false };
+      room.chessState = res.state;
+      room.status = 'finished';
+      room.turnDeadline = null;
+      this.recordChessSeries(room, res.state);
+      return { ok: true, room };
+    }
+    if (room.gameState?.clockMsByPlayer && room.gameState.clockUpdatedAt) {
+      const cur = room.gameState.players[room.gameState.currentPlayerIndex];
+      const rem =
+        (room.gameState.clockMsByPlayer[cur.id] ?? 0) -
+        Math.max(0, now - room.gameState.clockUpdatedAt);
+      if (rem > 250) return { ok: false };
+      const res = timeoutDotsGame(room.gameState, cur.id);
+      if (!res.ok) return { ok: false };
+      room.gameState = res.state;
+      room.status = 'finished';
+      room.turnDeadline = null;
+      this.recordRoundIntoSeries(room, res.state);
+      return { ok: true, room };
+    }
+    return { ok: false };
+  }
+
+  resetSeriesAndStart(
+    code: string,
+    hostId: string,
+  ): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) return { ok: false, error: 'ROOM_NOT_FOUND' };
+    const host = room.players.find((p) => p.id === hostId && p.isHost);
+    if (!host) return { ok: false, error: 'HOST_ONLY' };
+    if (room.players.length < 2) return { ok: false, error: 'NEED_TWO_PLAYERS' };
+    room.seriesStats = {};
+    room.roundNumber = 0;
+    return this.beginMatch(room);
+  }
+
   private recordChessSeries(room: Room, finishedState: ChessState): void {
     const isDraw = finishedState.winnerIds.length > 1;
     for (const p of finishedState.players) {
@@ -702,6 +893,56 @@ export class RoomManager {
       connectedPlayers.length >= 2 && connectedPlayers.every((p) => p.rematchReady);
 
     if (allReady) {
+      // Winner-stays spectator rotation if a connected spectator queued for next round
+      const qIdx = room.spectators.findIndex((s) => s.wantsToPlayNext && s.connected);
+      if (qIdx !== -1 && room.players.length >= 2) {
+        const winnerIds =
+          room.chessState?.winnerIds ?? room.xoState?.winnerIds ?? room.gameState?.winnerIds ?? [];
+        let outIdx = room.players.findIndex((p) => !winnerIds.includes(p.id) && !p.isHost);
+        if (outIdx === -1) outIdx = room.players.findIndex((p) => !winnerIds.includes(p.id));
+        if (outIdx === -1) outIdx = room.players.findIndex((p) => !p.isHost);
+        if (outIdx === -1) outIdx = room.players.length - 1;
+
+        const [incoming] = room.spectators.splice(qIdx, 1);
+        const outgoing = room.players[outIdx];
+        const others = room.players.filter((_, i) => i !== outIdx);
+        const gt = room.settings.gameType ?? 'dots';
+        const incInit =
+          gt === 'chess'
+            ? others.some((p) => p.initial === '♔')
+              ? '♚'
+              : '♔'
+            : gt === 'xo'
+              ? others.some((p) => p.initial.toUpperCase() === 'X')
+                ? 'O'
+                : 'X'
+              : pickUniqueInitial(
+                  others.map((p) => p.initial),
+                  sanitizeInitial('', incoming.name),
+                );
+        room.players[outIdx] = {
+          id: incoming.id,
+          guestId: incoming.guestId,
+          token: incoming.token,
+          socketId: incoming.socketId,
+          name: incoming.name,
+          initial: incInit,
+          color: pickUnusedColor(others.map((p) => p.color), incoming.color),
+          connected: incoming.connected,
+          isHost: outgoing.isHost,
+          rematchReady: false,
+        };
+        room.spectators.push({
+          id: outgoing.id,
+          guestId: outgoing.guestId,
+          token: outgoing.token,
+          socketId: outgoing.socketId,
+          name: outgoing.name,
+          color: outgoing.color,
+          connected: outgoing.connected,
+          wantsToPlayNext: false,
+        });
+      }
       this.beginMatch(room);
       return { ok: true, room, started: true };
     }
@@ -745,6 +986,13 @@ export class RoomManager {
       player.connected = false;
       this.syncPlayerConnectionInGameState(room);
       room.lastActivity = Date.now();
+      return room;
+    }
+    const spec = room.spectators.find((s) => s.id === binding.playerId);
+    if (spec && spec.socketId === socketId) {
+      spec.socketId = null;
+      spec.connected = false;
+      room.lastActivity = Date.now();
     }
     return room;
   }
@@ -752,6 +1000,14 @@ export class RoomManager {
   leaveRoom(code: string, playerId: string): { room: Room | null; deleted: boolean } {
     const room = this.rooms.get(code.toUpperCase());
     if (!room) return { room: null, deleted: false };
+
+    const specIdx = room.spectators.findIndex((s) => s.id === playerId);
+    if (specIdx !== -1) {
+      const [remSpec] = room.spectators.splice(specIdx, 1);
+      if (remSpec.socketId) this.socketToRoom.delete(remSpec.socketId);
+      room.lastActivity = Date.now();
+      return { room, deleted: false };
+    }
 
     const idx = room.players.findIndex((p) => p.id === playerId);
     if (idx === -1) return { room, deleted: false };
@@ -823,16 +1079,17 @@ export class RoomManager {
     const room = this.rooms.get(code.toUpperCase());
     if (!room) return { ok: false };
     const sender = room.players.find((p) => p.id === playerId);
-    if (!sender) return { ok: false };
+    const specSender = sender ? null : room.spectators.find((s) => s.id === playerId);
+    if (!sender && !specSender) return { ok: false };
     const text = String(rawText ?? '').trim().slice(0, 240);
     if (!text) return { ok: false };
 
     const message: ChatMessage = {
       id: `m_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
-      playerId: sender.id,
-      playerName: sender.name,
-      playerInitial: sender.initial,
-      playerColor: sender.color,
+      playerId: sender ? sender.id : specSender!.id,
+      playerName: sender ? sender.name : specSender!.name,
+      playerInitial: sender ? sender.initial : '👁',
+      playerColor: sender ? sender.color : specSender!.color,
       text,
       ts: Date.now(),
     };
@@ -852,6 +1109,12 @@ export class RoomManager {
   }
 
   serializeRoom(room: Room): PublicRoomState {
+    const target = room.settings.seriesTargetWins ?? null;
+    let tournamentWinnerId: string | null = null;
+    if (target && target >= 2) {
+      const winner = room.players.find((p) => (room.seriesStats[p.id]?.wins ?? 0) >= target);
+      tournamentWinnerId = winner?.id ?? null;
+    }
     return {
       code: room.code,
       status: room.status,
@@ -865,6 +1128,13 @@ export class RoomManager {
         isHost: p.isHost,
         rematchReady: p.rematchReady,
       })),
+      spectators: room.spectators.map((s) => ({
+        id: s.id,
+        name: s.name,
+        color: s.color,
+        connected: s.connected,
+        wantsToPlayNext: s.wantsToPlayNext,
+      })),
       gameState: room.gameState,
       xoState: room.xoState,
       chessState: room.chessState,
@@ -872,6 +1142,7 @@ export class RoomManager {
       serverNow: Date.now(),
       roundNumber: room.roundNumber,
       seriesStats: { ...room.seriesStats },
+      tournamentWinnerId,
       messages: [...room.messages],
     };
   }

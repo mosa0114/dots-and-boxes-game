@@ -3,8 +3,12 @@ import {
   applyChessMove,
   chooseChessAIMove,
   createChessState,
+  evaluateChessFen,
   getLegalChessMoves,
+  offerChessDraw,
   resignChessGame,
+  respondChessDraw,
+  undoChessMove,
   type PlayerInfo,
 } from './index.js';
 
@@ -80,5 +84,46 @@ describe('@dots/engine Chess', () => {
       expect(res.state.endReason).toBe('resign');
       expect(res.state.winnerIds).toEqual(['pb']);
     }
+  });
+
+  it('supports Chess Clock (3+2 increment), draw offers, undo, and FEN evaluation', () => {
+    const t0 = 1_000_000;
+    let state = createChessState(
+      { blitzSeconds: null, clock: { initialSec: 180, incrementSec: 2 }, players: chessPlayers },
+      t0,
+    );
+    expect(state.clockMs).toEqual([180_000, 180_000]);
+
+    // White spends 5s on 1. e4, gets +2s increment => 177s left
+    const m1 = applyChessMove(state, { from: 'e2', to: 'e4' }, 'pw', t0 + 5_000);
+    expect(m1.ok).toBe(true);
+    if (!m1.ok) return;
+    state = m1.state;
+    expect(state.clockMs?.[0]).toBe(177_000);
+    expect(state.fenHistory).toHaveLength(2);
+
+    // Evaluation favors White slightly after 1. e4
+    const evalAfterE4 = evaluateChessFen(state.fen);
+    expect(evalAfterE4.centipawns).toBeGreaterThan(0);
+
+    // Undo restores starting position
+    const undone = undoChessMove(state, 1, t0 + 6_000);
+    expect(undone.ok).toBe(true);
+    if (!undone.ok) return;
+    expect(undone.state.moveCount).toBe(0);
+    expect(undone.state.fenHistory).toHaveLength(1);
+
+    // Draw offer -> accept ends game as agreed-draw
+    const offered = offerChessDraw(state, 'pw');
+    expect(offered.ok).toBe(true);
+    if (!offered.ok) return;
+    expect(offered.state.drawOfferBy).toBe('pw');
+
+    const accepted = respondChessDraw(offered.state, 'pb', true);
+    expect(accepted.ok).toBe(true);
+    if (!accepted.ok) return;
+    expect(accepted.state.status).toBe('finished');
+    expect(accepted.state.endReason).toBe('agreed-draw');
+    expect(accepted.state.winnerIds).toEqual(['pw', 'pb']);
   });
 });

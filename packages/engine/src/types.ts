@@ -24,6 +24,7 @@ export interface GameConfig {
   boxCols: number;
   variant: GameVariant;
   blitzSeconds: number | null;
+  totalClockSeconds?: number | null;
   players: PlayerInfo[];
 }
 
@@ -43,6 +44,9 @@ export interface GameState {
   boxCols: number;
   variant: GameVariant;
   blitzSeconds: number | null;
+  totalClockSeconds?: number | null;
+  clockMsByPlayer?: Record<string, number> | null;
+  clockUpdatedAt?: number | null;
   players: PlayerInfo[];
   /** Horizontal lines: (boxRows + 1) rows x boxCols cols. Value is playerId, 'neutral', or null */
   hLines: (string | null)[][];
@@ -52,6 +56,8 @@ export interface GameState {
   boxes: (BoxCell | null)[][];
   currentPlayerIndex: number;
   moveCount: number;
+  currentStreak: number;
+  maxStreakByPlayer: Record<string, number>;
   lastMove: LastMoveInfo | null;
   scores: Record<string, number>;
   status: 'playing' | 'finished';

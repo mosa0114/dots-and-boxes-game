@@ -23,8 +23,12 @@ import {
   getAvailableMoves,
   getAvailableXOMoves,
   getLegalChessMoves,
+  offerChessDraw,
   PEN_COLORS,
   resignChessGame,
+  respondChessDraw,
+  timeoutChessGame,
+  timeoutDotsGame,
   type ChessMoveInput,
   type ChessPromotion,
   type ChessState,
@@ -62,8 +66,18 @@ export interface JoinAck {
   code?: string;
   playerId?: string;
   token?: string;
+  isSpectator?: boolean;
   room?: PublicRoomState;
   error?: string;
+}
+
+interface StoredSpectator {
+  id: string;
+  guestId?: string;
+  token: string;
+  name: string;
+  color: string;
+  wantsToPlayNext: boolean;
 }
 
 interface StoredRoomPlayer {
@@ -82,6 +96,7 @@ interface StoredFirebaseRoom {
   status: 'lobby' | 'playing' | 'finished' | 'closed';
   settings: RoomSettings;
   players: StoredRoomPlayer[];
+  spectators?: StoredSpectator[] | null;
   presence?: Record<string, boolean>;
   voiceActive?: Record<string, boolean>;
   seriesStats?: Record<string, SeriesPlayerStats> | null;
@@ -181,6 +196,26 @@ function toPlayersArray(raw: StoredRoomPlayer[] | Record<string, StoredRoomPlaye
   if (!raw) return [];
   if (Array.isArray(raw)) return raw.filter(Boolean);
   return Object.values(raw).filter(Boolean);
+}
+
+function toSpectatorsArray(
+  raw: StoredSpectator[] | Record<string, StoredSpectator> | null | undefined,
+): StoredSpectator[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw.filter(Boolean);
+  return Object.values(raw).filter(Boolean);
+}
+
+function computeTournamentWinnerId(
+  players: StoredRoomPlayer[],
+  seriesStats: Record<string, SeriesPlayerStats> | null | undefined,
+  targetWins?: number | null,
+): string | null {
+  if (!targetWins || targetWins < 1 || !seriesStats) return null;
+  for (const p of players) {
+    if ((seriesStats[p.id]?.wins ?? 0) >= targetWins) return p.id;
+  }
+  return null;
 }
 
 function accumulateSeriesStats(
@@ -286,10 +321,25 @@ function serializePublicRoom(raw: StoredFirebaseRoom): PublicRoomState {
         .slice(-60)
     : [];
 
+  const spectatorsArr = toSpectatorsArray(raw.spectators);
+  const seriesStats = { ...(raw.seriesStats ?? {}) };
+  const tournamentWinnerId = computeTournamentWinnerId(
+    playersArr,
+    seriesStats,
+    raw.settings?.seriesTargetWins ?? null,
+  );
+
   return {
     code: raw.code,
     status: raw.status === 'closed' ? 'lobby' : raw.status,
-    settings: { gameType: 'dots', xoMode: 'classic-3', ...raw.settings },
+    settings: {
+      gameType: 'dots',
+      xoMode: 'classic-3',
+      totalClockSeconds: null,
+      chessClock: null,
+      seriesTargetWins: null,
+      ...raw.settings,
+    },
     players: playersArr.map((p) => ({
       id: p.id,
       name: p.name,
@@ -299,15 +349,110 @@ function serializePublicRoom(raw: StoredFirebaseRoom): PublicRoomState {
       isHost: p.isHost,
       rematchReady: Boolean(p.rematchReady),
     })),
+    spectators: spectatorsArr.map((s) => ({
+      id: s.id,
+      name: s.name,
+      color: s.color,
+      connected: presence[s.id] !== false,
+      wantsToPlayNext: Boolean(s.wantsToPlayNext),
+    })),
     gameState,
     xoState,
     chessState,
     turnDeadline: raw.turnDeadline ?? null,
     serverNow: Date.now(),
     roundNumber: raw.roundNumber ?? 0,
-    seriesStats: { ...(raw.seriesStats ?? {}) },
+    seriesStats,
+    tournamentWinnerId,
     messages,
   };
+}
+
+function rotateWinnerStaysSpectator(room: StoredFirebaseRoom): {
+  players: StoredRoomPlayer[];
+  spectators: StoredSpectator[];
+} {
+  const playersArr = toPlayersArray(room.players);
+  const spectatorsArr = toSpectatorsArray(room.spectators);
+  const presence = room.presence ?? {};
+
+  const queuedIdx = spectatorsArr.findIndex(
+    (s) => s.wantsToPlayNext && presence[s.id] !== false,
+  );
+  if (queuedIdx === -1 || playersArr.length < 2) {
+    return { players: playersArr, spectators: spectatorsArr };
+  }
+
+  // Determine winner(s) of last finished match so winner stays!
+  let winnerIds: string[] = [];
+  try {
+    if (room.chessStateJson) {
+      winnerIds = (JSON.parse(room.chessStateJson) as ChessState).winnerIds ?? [];
+    } else if (room.xoStateJson) {
+      winnerIds = (JSON.parse(room.xoStateJson) as XOState).winnerIds ?? [];
+    } else if (room.gameStateJson) {
+      winnerIds = (JSON.parse(room.gameStateJson) as GameState).winnerIds ?? [];
+    }
+  } catch {
+    winnerIds = [];
+  }
+
+  // Pick a non-winner to rotate out (prefer non-host loser so host keeps control if tied)
+  let outIdx = playersArr.findIndex((p) => !winnerIds.includes(p.id) && !p.isHost);
+  if (outIdx === -1) outIdx = playersArr.findIndex((p) => !winnerIds.includes(p.id));
+  if (outIdx === -1) outIdx = playersArr.findIndex((p) => !p.isHost);
+  if (outIdx === -1) outIdx = playersArr.length - 1;
+
+  const incoming = spectatorsArr[queuedIdx];
+  const outgoing = playersArr[outIdx];
+
+  const remainingPlayers = playersArr.filter((_, i) => i !== outIdx);
+  const gameType = room.settings.gameType ?? 'dots';
+  const incomingInitial =
+    gameType === 'chess'
+      ? remainingPlayers.some((p) => p.initial === '♔')
+        ? '♚'
+        : '♔'
+      : gameType === 'xo'
+        ? remainingPlayers.some((p) => p.initial.toUpperCase() === 'X')
+          ? 'O'
+          : 'X'
+        : pickUniqueInitial(
+            remainingPlayers.map((p) => p.initial),
+            sanitizeInitial('', incoming.name),
+          );
+  const incomingColor = pickUnusedColor(
+    remainingPlayers.map((p) => p.color),
+    incoming.color,
+  );
+
+  const promoted: StoredRoomPlayer = {
+    id: incoming.id,
+    guestId: incoming.guestId ?? '',
+    token: incoming.token,
+    name: incoming.name,
+    initial: incomingInitial,
+    color: incomingColor,
+    isHost: outgoing.isHost,
+    rematchReady: false,
+  };
+
+  const demoted: StoredSpectator = {
+    id: outgoing.id,
+    guestId: outgoing.guestId ?? '',
+    token: outgoing.token,
+    name: outgoing.name,
+    color: outgoing.color,
+    wantsToPlayNext: false,
+  };
+
+  const nextPlayers = [...playersArr];
+  nextPlayers[outIdx] = promoted;
+
+  const nextSpectators = spectatorsArr.filter((_, i) => i !== queuedIdx);
+  nextSpectators.push(demoted);
+
+  return { players: nextPlayers, spectators: nextSpectators };
 }
 
 function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
@@ -331,13 +476,18 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
 
   const now = Date.now();
   if (room.settings.gameType === 'chess' && ordered.length >= 2) {
-    const cs = createChessState({
-      blitzSeconds: room.settings.blitzSeconds,
-      players: [ordered[0], ordered[1]],
-    });
+    const cs = createChessState(
+      {
+        blitzSeconds: room.settings.blitzSeconds,
+        clock: room.settings.chessClock ?? null,
+        players: [ordered[0], ordered[1]],
+      },
+      now,
+    );
     return {
       ...room,
       players: resetPlayers,
+      spectators: toSpectatorsArray(room.spectators),
       roundNumber: nextRound,
       status: 'playing',
       gameStateJson: null,
@@ -359,6 +509,7 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
     return {
       ...room,
       players: resetPlayers,
+      spectators: toSpectatorsArray(room.spectators),
       roundNumber: nextRound,
       status: 'playing',
       gameStateJson: null,
@@ -374,12 +525,14 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
     boxCols: room.settings.boxCols,
     variant: room.settings.variant,
     blitzSeconds: room.settings.blitzSeconds,
+    totalClockSeconds: room.settings.totalClockSeconds ?? null,
     players: ordered,
   });
 
   return {
     ...room,
     players: resetPlayers,
+    spectators: toSpectatorsArray(room.spectators),
     roundNumber: nextRound,
     status: 'playing',
     gameStateJson: JSON.stringify(gs),
@@ -609,10 +762,15 @@ export class FirebaseRoomController {
       }
 
       const playersArr = toPlayersArray(val.players);
+      const spectatorsArr = toSpectatorsArray(val.spectators);
       const me = playersArr.find((p) => p.id === this.myPlayerId);
+      const meSpec = spectatorsArr.find((s) => s.id === this.myPlayerId);
       if (me) {
         this.isHostRole = me.isHost;
         this.myProfileCache = { name: me.name, initial: me.initial, color: me.color };
+      } else if (meSpec) {
+        this.isHostRole = false;
+        this.myProfileCache = { name: meSpec.name, initial: '👁', color: meSpec.color };
       }
 
       // Report active voice chat peers
@@ -725,6 +883,20 @@ export class FirebaseRoomController {
           settingsInput.blitzSeconds && settingsInput.blitzSeconds >= 5
             ? Math.min(60, Math.floor(settingsInput.blitzSeconds))
             : null,
+        totalClockSeconds:
+          settingsInput.totalClockSeconds && settingsInput.totalClockSeconds >= 30
+            ? Math.min(1800, Math.floor(settingsInput.totalClockSeconds))
+            : null,
+        chessClock: settingsInput.chessClock
+          ? {
+              initialSec: Math.max(30, Math.floor(settingsInput.chessClock.initialSec)),
+              incrementSec: Math.max(0, Math.floor(settingsInput.chessClock.incrementSec)),
+            }
+          : null,
+        seriesTargetWins:
+          settingsInput.seriesTargetWins && settingsInput.seriesTargetWins >= 2
+            ? Math.min(5, Math.floor(settingsInput.seriesTargetWins))
+            : null,
         maxPlayers: twoPlayerOnly ? 2 : Math.max(2, Math.min(4, settingsInput.maxPlayers || 2)),
       };
 
@@ -733,6 +905,7 @@ export class FirebaseRoomController {
         status: 'lobby',
         settings,
         players: [hostPlayer],
+        spectators: [],
         presence: { [hostPlayer.id]: true },
         seriesStats: {},
         gameStateJson: null,
@@ -916,11 +1089,114 @@ export class FirebaseRoomController {
         code,
         playerId: finalPlayer.id,
         token: finalPlayer.token,
+        isSpectator: false,
         room: serializePublicRoom(committedRoom),
       };
     } catch {
       return { ok: false, error: 'CONNECTION_FAILED' };
     }
+  }
+
+  async joinAsSpectator(rawCode: string, playerInput: PlayerInput, token?: string): Promise<JoinAck> {
+    const code = normalizeRoomCode(rawCode);
+    if (!code || code.length < 4) return { ok: false, error: 'ROOM_NOT_FOUND' };
+
+    this.detachRoomListener();
+    let assignedSpec: StoredSpectator | null = null;
+    let failureReason: string | null = null;
+
+    try {
+      const roomNodeRef = this.roomRef(code);
+      const preSnap = await get(roomNodeRef);
+      const preVal = preSnap.val() as StoredFirebaseRoom | null;
+      if (!preVal || preVal.status === 'closed' || Date.now() - (preVal.updatedAt || 0) > ROOM_TTL_MS) {
+        return { ok: false, error: 'ROOM_NOT_FOUND' };
+      }
+
+      const tx = await runTransaction(roomNodeRef, (current: StoredFirebaseRoom | null) => {
+        assignedSpec = null;
+        failureReason = null;
+        if (current === null) return current;
+        if (current.status === 'closed') {
+          failureReason = 'ROOM_NOT_FOUND';
+          return;
+        }
+        const now = Date.now();
+        const spectatorsArr = toSpectatorsArray(current.spectators);
+        const presence = { ...(current.presence ?? {}) };
+
+        const existing = token
+          ? spectatorsArr.find((s) => s.token === token)
+          : playerInput.guestId
+            ? spectatorsArr.find((s) => s.guestId && s.guestId === playerInput.guestId)
+            : undefined;
+
+        if (existing) {
+          assignedSpec = existing;
+          presence[existing.id] = true;
+          return { ...current, spectators: spectatorsArr, presence, updatedAt: now };
+        }
+
+        const name = sanitizeName(playerInput.name, `مشاهد ${spectatorsArr.length + 1}`);
+        const newSpec: StoredSpectator = {
+          id: `s_${randomHex(5)}`,
+          guestId: playerInput.guestId ?? '',
+          token: randomHex(12),
+          name,
+          color: playerInput.color || PEN_COLORS[spectatorsArr.length % PEN_COLORS.length].hex,
+          wantsToPlayNext: false,
+        };
+        assignedSpec = newSpec;
+        presence[newSpec.id] = true;
+        return {
+          ...current,
+          spectators: [...spectatorsArr, newSpec],
+          presence,
+          updatedAt: now,
+        };
+      });
+
+      if (!tx.committed || !assignedSpec) {
+        return { ok: false, error: failureReason || 'ROOM_NOT_FOUND' };
+      }
+
+      const finalSpec = assignedSpec as StoredSpectator;
+      const committedRoom = tx.snapshot.val() as StoredFirebaseRoom;
+      this.subscribeToRoom(code, finalSpec.id, finalSpec.token, false, {
+        name: finalSpec.name,
+        initial: '👁',
+        color: finalSpec.color,
+      });
+
+      return {
+        ok: true,
+        code,
+        playerId: finalSpec.id,
+        token: finalSpec.token,
+        isSpectator: true,
+        room: serializePublicRoom(committedRoom),
+      };
+    } catch {
+      return { ok: false, error: 'CONNECTION_FAILED' };
+    }
+  }
+
+  toggleSpectatorQueue() {
+    if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
+    const code = this.activeCode;
+    const pid = this.myPlayerId;
+    const tok = this.myToken;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current) return current;
+      const specs = toSpectatorsArray(current.spectators);
+      const idx = specs.findIndex((s) => s.id === pid && s.token === tok);
+      if (idx === -1) return current;
+      const nextSpecs = specs.map((s, i) =>
+        i === idx ? { ...s, wantsToPlayNext: !s.wantsToPlayNext } : s,
+      );
+      return { ...current, spectators: nextSpecs, updatedAt: Date.now() };
+    }).catch(() => {});
   }
 
   updateProfile(patch: PlayerInput) {
@@ -1020,6 +1296,26 @@ export class FirebaseRoomController {
         s.blitzSeconds =
           patch.blitzSeconds && patch.blitzSeconds >= 5
             ? Math.min(60, Math.floor(patch.blitzSeconds))
+            : null;
+      }
+      if (patch.totalClockSeconds !== undefined) {
+        s.totalClockSeconds =
+          patch.totalClockSeconds && patch.totalClockSeconds >= 30
+            ? Math.min(1800, Math.floor(patch.totalClockSeconds))
+            : null;
+      }
+      if (patch.chessClock !== undefined) {
+        s.chessClock = patch.chessClock
+          ? {
+              initialSec: Math.max(30, Math.floor(patch.chessClock.initialSec)),
+              incrementSec: Math.max(0, Math.floor(patch.chessClock.incrementSec)),
+            }
+          : null;
+      }
+      if (patch.seriesTargetWins !== undefined) {
+        s.seriesTargetWins =
+          patch.seriesTargetWins && patch.seriesTargetWins >= 2
+            ? Math.min(5, Math.floor(patch.seriesTargetWins))
             : null;
       }
       if (patch.maxPlayers !== undefined) {
@@ -1195,6 +1491,115 @@ export class FirebaseRoomController {
     }).catch(() => {});
   }
 
+  offerChessDraw() {
+    if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
+    const code = this.activeCode;
+    const pid = this.myPlayerId;
+    const tok = this.myToken;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current || current.status !== 'playing' || !current.chessStateJson) return current;
+      const playersArr = toPlayersArray(current.players);
+      if (!playersArr.some((p) => p.id === pid && p.token === tok)) return current;
+      const cs = JSON.parse(current.chessStateJson) as ChessState;
+      const res = offerChessDraw(cs, pid);
+      if (!res.ok) return current;
+      return { ...current, chessStateJson: JSON.stringify(res.state), updatedAt: Date.now() };
+    }).catch(() => {});
+  }
+
+  respondChessDraw(accept: boolean) {
+    if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
+    const code = this.activeCode;
+    const pid = this.myPlayerId;
+    const tok = this.myToken;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current || current.status !== 'playing' || !current.chessStateJson) return current;
+      const playersArr = toPlayersArray(current.players);
+      if (!playersArr.some((p) => p.id === pid && p.token === tok)) return current;
+      const cs = JSON.parse(current.chessStateJson) as ChessState;
+      const res = respondChessDraw(cs, pid, accept);
+      if (!res.ok) return current;
+      const finished = res.state.status === 'finished';
+      return {
+        ...current,
+        chessStateJson: JSON.stringify(res.state),
+        status: finished ? 'finished' : 'playing',
+        seriesStats: finished
+          ? accumulateChessSeriesStats(current.seriesStats, res.state)
+          : (current.seriesStats ?? null),
+        turnDeadline: finished ? null : (current.turnDeadline ?? null),
+        updatedAt: Date.now(),
+      };
+    }).catch(() => {});
+  }
+
+  claimClockTimeout() {
+    if (!this.activeCode || !this.myPlayerId) return;
+    const code = this.activeCode;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current || current.status !== 'playing') return current;
+      const now = Date.now();
+      if (current.chessStateJson) {
+        const cs = JSON.parse(current.chessStateJson) as ChessState;
+        if (!cs.clockMs || !cs.clockUpdatedAt) return current;
+        const idx = cs.currentPlayerIndex;
+        const remaining = cs.clockMs[idx] - Math.max(0, now - cs.clockUpdatedAt);
+        if (remaining > 250) return current;
+        const res = timeoutChessGame(cs, cs.players[idx].id);
+        if (!res.ok) return current;
+        return {
+          ...current,
+          chessStateJson: JSON.stringify(res.state),
+          status: 'finished',
+          seriesStats: accumulateChessSeriesStats(current.seriesStats, res.state),
+          turnDeadline: null,
+          updatedAt: now,
+        };
+      }
+      if (current.gameStateJson) {
+        const gs = JSON.parse(current.gameStateJson) as GameState;
+        if (!gs.clockMsByPlayer || !gs.clockUpdatedAt) return current;
+        const cur = gs.players[gs.currentPlayerIndex];
+        const remaining = (gs.clockMsByPlayer[cur.id] ?? 0) - Math.max(0, now - gs.clockUpdatedAt);
+        if (remaining > 250) return current;
+        const res = timeoutDotsGame(gs, cur.id);
+        if (!res.ok) return current;
+        return {
+          ...current,
+          gameStateJson: JSON.stringify(res.state),
+          status: 'finished',
+          seriesStats: accumulateSeriesStats(current.seriesStats, res.state),
+          turnDeadline: null,
+          updatedAt: now,
+        };
+      }
+      return current;
+    }).catch(() => {});
+  }
+
+  resetSeriesAndStart() {
+    if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
+    const code = this.activeCode;
+    const pid = this.myPlayerId;
+    const tok = this.myToken;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current) return current;
+      const playersArr = toPlayersArray(current.players);
+      const host = playersArr.find((p) => p.id === pid && p.token === tok && p.isHost);
+      if (!host || playersArr.length < 2) return current;
+      return buildNewMatchState({
+        ...current,
+        players: playersArr,
+        seriesStats: {},
+        roundNumber: 0,
+      });
+    }).catch(() => {});
+  }
+
   sendChat(rawText: string) {
     if (!this.activeCode || !this.myPlayerId || !this.myProfileCache) return;
     const text = String(rawText ?? '').trim().slice(0, 240);
@@ -1265,7 +1670,12 @@ export class FirebaseRoomController {
       const activeConnected = nextPlayers.filter((p) => presence[p.id] !== false);
 
       if (activeConnected.length >= 2 && activeConnected.every((p) => p.rematchReady)) {
-        return buildNewMatchState({ ...current, players: nextPlayers });
+        const rotated = rotateWinnerStaysSpectator({ ...current, players: nextPlayers });
+        return buildNewMatchState({
+          ...current,
+          players: rotated.players,
+          spectators: rotated.spectators,
+        });
       }
       return { ...current, players: nextPlayers, updatedAt: Date.now() };
     }).catch(() => {});
@@ -1325,21 +1735,34 @@ export class FirebaseRoomController {
       runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
         if (!current) return current;
         const playersArr = toPlayersArray(current.players);
-        const remaining = playersArr.filter((p) => !(p.id === pid && p.token === tok));
+        const spectatorsArr = toSpectatorsArray(current.spectators);
+        const isSpec = spectatorsArr.some((s) => s.id === pid && s.token === tok);
         const presence = { ...(current.presence ?? {}) };
         delete presence[pid];
         const now = Date.now();
+
+        if (isSpec) {
+          return {
+            ...current,
+            spectators: spectatorsArr.filter((s) => !(s.id === pid && s.token === tok)),
+            presence,
+            updatedAt: now,
+          };
+        }
+
+        const remaining = playersArr.filter((p) => !(p.id === pid && p.token === tok));
         const backToLobby = current.status === 'playing' && remaining.length < 2;
 
         return {
           ...current,
           players: remaining,
+          spectators: spectatorsArr,
           presence,
           status: backToLobby ? 'lobby' : current.status,
-          gameStateJson: backToLobby ? null : current.gameStateJson,
+          gameStateJson: backToLobby ? null : (current.gameStateJson ?? null),
           xoStateJson: backToLobby ? null : (current.xoStateJson ?? null),
           chessStateJson: backToLobby ? null : (current.chessStateJson ?? null),
-          turnDeadline: backToLobby ? null : current.turnDeadline,
+          turnDeadline: backToLobby ? null : (current.turnDeadline ?? null),
           lastToast: { id: `left_${now}_${randomHex(3)}`, type: 'player-left', ts: now },
           updatedAt: now,
         };
