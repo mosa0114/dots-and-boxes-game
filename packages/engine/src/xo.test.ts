@@ -117,10 +117,13 @@ describe('@dots/engine X-O', () => {
     state = r2.state;
     expect(state.activeSubBoard).toEqual({ row: 0, col: 0 });
 
-    // AI picks a valid move inside the forced sub-board
-    const aiMove = chooseXOAIMove(state, 'hard');
-    expect(aiMove).not.toBeNull();
-    expect(Math.floor(aiMove!.row / 3)).toBe(0);
-    expect(Math.floor(aiMove!.col / 3)).toBe(0);
+    // AI picks a valid move inside the forced sub-board for ALL difficulties (regression: medium must not pick illegal (4,4)!)
+    for (const diff of ['easy', 'medium', 'hard'] as const) {
+      const aiMove = chooseXOAIMove(state, diff, () => 0.1);
+      expect(aiMove).not.toBeNull();
+      expect(Math.floor(aiMove!.row / 3)).toBe(0);
+      expect(Math.floor(aiMove!.col / 3)).toBe(0);
+      expect(applyXOMove(state, aiMove!).ok).toBe(true);
+    }
   });
 });

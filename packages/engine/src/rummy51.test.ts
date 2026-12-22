@@ -157,5 +157,16 @@ describe('@dots/engine Rummy 51', () => {
     const illegalReturn = discardRummyCard(p2Draw.state, 'r2', p1Card);
     expect(illegalReturn.ok).toBe(false);
     if (!illegalReturn.ok) expect(illegalReturn.error).toBe('CANNOT_DISCARD_SAME_DRAWN_CARD');
+
+    // Regression: Rummy 51 AI must NEVER choose to discard the exact drawnFromDiscardId (even if it's an Ace/King!)
+    const aiTrapState = createRummy51State({ players });
+    aiTrapState.hands['r1'] = [
+      c('spades', 1, 'ace_just_drawn'), // highest deadwood (11 pts)
+      c('hearts', 2, 'low_card'),
+    ];
+    aiTrapState.drawnFromDiscardId = 'ace_just_drawn';
+    const aiDecision = chooseRummy51AIMove(aiTrapState, 'hard');
+    expect(aiDecision).toEqual({ kind: 'discard', cardId: 'low_card' });
+    expect(discardRummyCard(aiTrapState, 'r1', 'low_card').ok).toBe(true);
   });
 });

@@ -1748,6 +1748,9 @@ export const App: React.FC = () => {
     setLocalRummy51Config(null);
     setDotsHintMove(null);
     setChessReplayMode(false);
+    setIsSnakesAnimating(false);
+    setIsAIThinking(false);
+    setLocalTurnDeadline(null);
   };
 
   const handleStartLocalOrAI = (config: GameConfig, seriesTargetWins: number | null) => {
@@ -1799,8 +1802,7 @@ export const App: React.FC = () => {
     setLocalSeriesTargetWins(seriesTargetWins);
     setLocalSeriesStats({});
     recordedLocalSeriesRoundRef.current = 0;
-    setLocalTurnDeadline(null);
-    setShowHub(true);
+    setShowHub(false);
   };
 
   const handleStartLocalOrAIUno = (config: UnoConfig, seriesTargetWins: number | null) => {
@@ -1812,8 +1814,7 @@ export const App: React.FC = () => {
     setLocalSeriesTargetWins(seriesTargetWins);
     setLocalSeriesStats({});
     recordedLocalSeriesRoundRef.current = 0;
-    setLocalTurnDeadline(null);
-    setShowHub(true);
+    setShowHub(false);
   };
 
   const handleStartLocalOrAIRummy51 = (config: Rummy51Config, seriesTargetWins: number | null) => {
@@ -1825,12 +1826,13 @@ export const App: React.FC = () => {
     setLocalSeriesTargetWins(seriesTargetWins);
     setLocalSeriesStats({});
     recordedLocalSeriesRoundRef.current = 0;
-    setLocalTurnDeadline(null);
-    setShowHub(true);
+    setShowHub(false);
   };
 
   const handleLocalNewTournament = () => {
     setChessReplayMode(false);
+    setIsSnakesAnimating(false);
+    setIsAIThinking(false);
     setLocalSeriesStats({});
     setLocalRoundNumber(1);
     recordedLocalSeriesRoundRef.current = 0;
@@ -1860,6 +1862,8 @@ export const App: React.FC = () => {
 
   const handleLocalRematch = () => {
     setChessReplayMode(false);
+    setIsSnakesAnimating(false);
+    setIsAIThinking(false);
     const nextRound = localRoundNumber + 1;
     const announceNextRound = () =>
       showToast(
@@ -2839,6 +2843,7 @@ export const App: React.FC = () => {
             state={localChessScoreView}
             gameType="chess"
             compactMode
+            hideTurnBar
             theme={theme}
             lang={lang}
             myPlayerId={localChessState.players.some((p) => p.isAI) ? 'human' : undefined}
@@ -3010,6 +3015,7 @@ export const App: React.FC = () => {
             state={genericToScoreView(onlineRoom.unoState, onlineRoom.seriesStats)}
             gameType="uno"
             compactMode
+            hideTurnBar
             theme={theme}
             lang={lang}
             isOnline
@@ -3100,6 +3106,7 @@ export const App: React.FC = () => {
             state={genericToScoreView(onlineRoom.rummy51State, onlineRoom.seriesStats)}
             gameType="rummy51"
             compactMode
+            hideTurnBar
             theme={theme}
             lang={lang}
             isOnline
@@ -3224,6 +3231,7 @@ export const App: React.FC = () => {
             state={genericToScoreView(localUnoState, localSeriesStats)}
             gameType="uno"
             compactMode
+            hideTurnBar
             theme={theme}
             lang={lang}
             myPlayerId={localUnoState.players.some((p) => p.isAI) ? 'human' : undefined}
@@ -3280,6 +3288,7 @@ export const App: React.FC = () => {
             state={genericToScoreView(localRummy51State, localSeriesStats)}
             gameType="rummy51"
             compactMode
+            hideTurnBar
             theme={theme}
             lang={lang}
             myPlayerId={localRummy51State.players.some((p) => p.isAI) ? 'human' : undefined}

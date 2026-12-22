@@ -43,6 +43,20 @@ export const XOBoard: React.FC<XOBoardProps> = ({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const roughLayerRef = useRef<SVGGElement | null>(null);
   const [hoveredCell, setHoveredCell] = useState<XOMove | null>(null);
+  const moveLockRef = useRef(false);
+
+  useEffect(() => {
+    moveLockRef.current = false;
+  }, [state.moveCount, state.status]);
+
+  const dispatchMove = (m: XOMove) => {
+    if (!canInteract || state.status !== 'playing' || moveLockRef.current) return;
+    moveLockRef.current = true;
+    window.setTimeout(() => {
+      moveLockRef.current = false;
+    }, 1500);
+    onMove(m);
+  };
 
   const { size } = state;
   const cellSize = size === 5 ? 84 : 124;
@@ -270,7 +284,7 @@ export const XOBoard: React.FC<XOBoardProps> = ({
                           type="button"
                           data-testid={`xo-cell-${r}-${c}`}
                           disabled={!playable}
-                          onClick={() => playable && onMove({ row: r, col: c })}
+                          onClick={() => playable && dispatchMove({ row: r, col: c })}
                           className={`relative aspect-square flex items-center justify-center rounded-md border text-lg sm:text-2xl leading-none font-black font-hand-en transition ${
                             isLast
                               ? isChalk
@@ -391,11 +405,11 @@ export const XOBoard: React.FC<XOBoardProps> = ({
                       className="cursor-pointer focus:outline-none"
                       onMouseEnter={() => setHoveredCell({ row: r, col: c })}
                       onMouseLeave={() => setHoveredCell(null)}
-                      onClick={() => onMove({ row: r, col: c })}
+                      onClick={() => dispatchMove({ row: r, col: c })}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          onMove({ row: r, col: c });
+                          dispatchMove({ row: r, col: c });
                         }
                       }}
                     />

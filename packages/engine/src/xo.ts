@@ -574,8 +574,9 @@ export function chooseXOAIMove(
     if (winningMove) return winningMove;
     if (blockMove) return blockMove;
     const center = Math.floor(state.size / 2);
-    if (state.board[center][center] === null && rng() < 0.7) {
-      return { row: center, col: center };
+    const centerMove = moves.find((m) => m.row === center && m.col === center);
+    if (centerMove && rng() < 0.7) {
+      return centerMove;
     }
     return moves[Math.floor(rng() * moves.length)];
   }

@@ -118,7 +118,10 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
   }, [isDraw, winner?.isAI]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]">
+    <div
+      data-testid="game-over-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+    >
       <div
         className={`w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border p-6 shadow-2xl ${
           isChalk

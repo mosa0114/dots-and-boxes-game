@@ -709,7 +709,9 @@ export function chooseRummy51AIMove(
   // Phase 1: Draw
   if (state.turnPhase === 'draw') {
     const topDiscard = state.discardPile[state.discardPile.length - 1];
-    if (topDiscard && difficulty !== 'easy') {
+    const stockAvailable = state.drawPile.length > 0 || state.discardPile.length > 1;
+    if (topDiscard && (!stockAvailable || difficulty !== 'easy')) {
+      if (!stockAvailable) return { kind: 'draw', source: 'discard' };
       const before = findBestDisjointMelds(hand);
       const after = findBestDisjointMelds([...hand, topDiscard]);
       if (after.totalPoints >= before.totalPoints + 12 || topDiscard.suit === 'joker') {
@@ -761,8 +763,12 @@ export function chooseRummy51AIMove(
     }
   }
 
-  // Discard highest deadwood card (avoiding jokers & cards that pair/sequence with neighbors)
-  const scoredDiscard = [...hand].sort((a, b) => {
+  // Discard highest deadwood card (never illegally re-discarding the exact card just drawn from Discard Pile!)
+  const discardCandidates =
+    hand.length > 1 && state.drawnFromDiscardId
+      ? hand.filter((c) => c.id !== state.drawnFromDiscardId)
+      : hand;
+  const scoredDiscard = [...discardCandidates].sort((a, b) => {
     const score = (c: RummyCard) => {
       if (c.suit === 'joker') return -500;
       let val = getRummyCardDeadwoodPoints(c) * 3;
@@ -776,5 +782,6 @@ export function chooseRummy51AIMove(
     return score(b) - score(a);
   });
 
+  if (scoredDiscard.length === 0) return null;
   return { kind: 'discard', cardId: scoredDiscard[0].id };
 }

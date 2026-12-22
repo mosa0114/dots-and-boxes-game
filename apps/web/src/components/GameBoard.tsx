@@ -60,6 +60,7 @@ export const GameBoard: React.FC<GameBoardProps> = ({
 
   const [hoveredMove, setHoveredMove] = useState<Move | null>(null);
   const [pendingMove, setPendingMove] = useState<Move | null>(null);
+  const moveLockRef = useRef(false);
 
   const { boxRows, boxCols } = state;
   const maxDim = Math.max(boxRows, boxCols);
@@ -78,10 +79,11 @@ export const GameBoard: React.FC<GameBoardProps> = ({
   const dotStroke = theme === 'chalkboard' ? '#E2E8F0' : '#1E293B';
   const neutralStroke = theme === 'chalkboard' ? '#94A3B8' : '#64748B';
 
-  // Clear pending move when board changes or turn ends
+  // Clear pending move & synchronous click lock when board changes or turn ends
   useEffect(() => {
     setPendingMove(null);
-  }, [state.moveCount, canInteract]);
+    moveLockRef.current = false;
+  }, [state.moveCount, canInteract, state.status]);
 
   // Render hand-drawn Rough.js elements (closed box shading, drawn lines, hand-drawn dots)
   useEffect(() => {
@@ -228,17 +230,26 @@ export const GameBoard: React.FC<GameBoardProps> = ({
     }
   }, [state, theme, boxRows, boxCols, spacing, pad, playerMap, dotStroke, neutralStroke, maxDim]);
 
+  const dispatchMove = (move: Move) => {
+    if (!canInteract || state.status !== 'playing' || moveLockRef.current) return;
+    moveLockRef.current = true;
+    window.setTimeout(() => {
+      moveLockRef.current = false;
+    }, 1500);
+    onMove(move);
+  };
+
   const handleEdgeClick = (move: Move) => {
     if (!canInteract || state.status !== 'playing') return;
     if (confirmTapMode) {
       if (moveEquals(pendingMove, move)) {
         setPendingMove(null);
-        onMove(move);
+        dispatchMove(move);
       } else {
         setPendingMove(move);
       }
     } else {
-      onMove(move);
+      dispatchMove(move);
     }
   };
 
