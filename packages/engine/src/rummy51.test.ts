@@ -4,6 +4,7 @@ import {
   createRummy51Deck,
   createRummy51State,
   discardRummyCard,
+  drawRummyCard,
   layOffRummyCard,
   meldRummyGroups,
   swapRummyJoker,
@@ -138,9 +139,23 @@ describe('@dots/engine Rummy 51', () => {
     expect(finished.state.roundScores['r2']).toBeGreaterThan(0);
   });
 
-  it('AI solver produces valid decisions during play', () => {
+  it('AI solver produces valid decisions during play and engine blocks discarding the exact card just drawn from discard pile', () => {
     const state = createRummy51State({ players });
     const move = chooseRummy51AIMove(state, 'hard');
     expect(move).not.toBeNull();
+
+    // Player 1 discards first card -> Player 2 draws it from discard -> cannot immediately throw it back!
+    const p1Card = state.hands['r1'][0].id;
+    const afterP1 = discardRummyCard(state, 'r1', p1Card);
+    expect(afterP1.ok).toBe(true);
+    if (!afterP1.ok) return;
+
+    const p2Draw = drawRummyCard(afterP1.state, 'r2', 'discard');
+    expect(p2Draw.ok).toBe(true);
+    if (!p2Draw.ok) return;
+
+    const illegalReturn = discardRummyCard(p2Draw.state, 'r2', p1Card);
+    expect(illegalReturn.ok).toBe(false);
+    if (!illegalReturn.ok) expect(illegalReturn.error).toBe('CANNOT_DISCARD_SAME_DRAWN_CARD');
   });
 });

@@ -559,6 +559,11 @@ export function discardRummyCard(
   const card = hand.find((c) => c.id === cardId);
   if (!card) return { ok: false, error: 'CARD_NOT_IN_HAND' };
 
+  // Official Arabic 51 / Jawaker rule: you cannot immediately discard the exact same card just picked from Discard Pile (unless it is your last card)
+  if (state.drawnFromDiscardId && card.id === state.drawnFromDiscardId && hand.length > 1) {
+    return { ok: false, error: 'CANNOT_DISCARD_SAME_DRAWN_CARD' };
+  }
+
   const remainingHand = hand.filter((c) => c.id !== cardId);
   const nextHands = { ...state.hands, [playerId]: remainingHand };
   const nextDiscard = [...state.discardPile, card];

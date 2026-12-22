@@ -271,72 +271,70 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
   const rollDisabled = !canRoll || animating || aiThinking || spectatorMode || state.status !== 'playing';
 
   return (
-    <div className="w-full max-w-3xl mx-auto flex flex-col gap-3">
-      {/* Players progress strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+    <div className="w-full max-w-[560px] mx-auto flex flex-col gap-3">
+      {/* ZONE 1 (Top): Compact Race Progress Tracker (Ludo King / Snakes King style) */}
+      <div className={`grid gap-2 ${state.players.length <= 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
         {state.players.map((p, idx) => {
           const pos = displayPositions[p.id] ?? 0;
           const isTurn = idx === state.currentPlayerIndex && state.status === 'playing';
           return (
             <div
               key={p.id}
-              className={`rounded-xl px-3 py-2 border-2 transition-all flex items-center justify-between gap-2 ${
+              className={`rounded-xl px-2.5 py-2 border-2 transition-all space-y-1.5 ${
                 isTurn
                   ? isChalk
-                    ? 'bg-slate-800 border-amber-400 shadow-md scale-[1.02]'
-                    : 'bg-white border-amber-500 shadow-md scale-[1.02]'
+                    ? 'bg-slate-800 border-amber-400 shadow-md'
+                    : 'bg-white border-amber-500 shadow-md'
                   : isChalk
                     ? 'bg-slate-800/70 border-slate-700'
                     : 'bg-white/85 border-slate-200'
               }`}
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-extrabold shadow-sm shrink-0"
-                  style={{ backgroundColor: p.color }}
-                >
-                  {p.isAI ? '🤖' : p.initial || p.name.slice(0, 1)}
-                </span>
-                <div className="min-w-0">
-                  <div
-                    className={`text-xs font-bold truncate ${
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="w-6 h-6 rounded-full flex items-center justify-center text-white text-[11px] font-extrabold shadow-xs shrink-0"
+                    style={{ backgroundColor: p.color }}
+                  >
+                    {p.isAI ? '🤖' : p.initial || p.name.slice(0, 1)}
+                  </span>
+                  <span
+                    className={`text-xs font-extrabold truncate ${
                       isChalk ? 'text-slate-100' : 'text-slate-800'
                     }`}
                   >
                     {p.name}
-                  </div>
-                  <div
-                    className={`text-[10px] font-semibold ${
-                      isChalk ? 'text-slate-400' : 'text-slate-500'
-                    }`}
-                  >
-                    🪜 {state.laddersClimbedByPlayer[p.id] ?? 0} · 🐍 {state.snakesHitByPlayer[p.id] ?? 0}
-                  </div>
+                  </span>
                 </div>
+                <span
+                  className={`text-xs font-black tabular-nums px-1.5 py-0.5 rounded-md ${
+                    pos === 100
+                      ? 'bg-emerald-500 text-white'
+                      : isChalk
+                        ? 'bg-slate-700 text-amber-300'
+                        : 'bg-slate-100 text-slate-800'
+                  }`}
+                >
+                  {pos}/100
+                </span>
               </div>
-              <span
-                className={`text-sm font-black tabular-nums px-2 py-0.5 rounded-lg ${
-                  pos === 100
-                    ? 'bg-emerald-500 text-white'
-                    : isChalk
-                      ? 'bg-slate-700 text-amber-300'
-                      : 'bg-slate-100 text-slate-800'
-                }`}
-              >
-                {pos}
-              </span>
+              {/* Visual Race Progress Bar */}
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-current/10">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{ width: `${Math.min(100, pos)}%`, backgroundColor: p.color }}
+                />
+              </div>
             </div>
           );
         })}
       </div>
 
-      {/* Main Board + Controls Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_210px] gap-3 items-start">
-        {/* 10x10 SVG Board inside carved timber frame (forced LTR so boustrophedon coordinates are exact) */}
-        <div
-          dir="ltr"
-          className="arena-snakes-wood relative rounded-2xl p-2.5 sm:p-3.5 border-2 border-amber-900/80 overflow-hidden"
-        >
+      {/* ZONE 2 (Center): Full-Width Centered 10x10 Timber Board */}
+      <div
+        dir="ltr"
+        className="arena-snakes-wood relative rounded-2xl p-2 sm:p-3 border-2 border-amber-900/80 overflow-hidden"
+      >
           <svg
             viewBox="0 0 1000 1000"
             className="w-full h-auto block select-none rounded-xl"
@@ -592,37 +590,21 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
           </svg>
         </div>
 
-        {/* Dice & Turn Control Side Card */}
+        {/* ZONE 3 (Bottom Thumb Dock): Sleek Horizontal 3D Dice & Live Event Bar */}
         <div
-          className={`rounded-2xl p-4 border-2 flex flex-col items-center gap-3 shadow-sm ${
+          className={`rounded-2xl p-3 border-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 shadow-sm ${
             isChalk
               ? 'bg-slate-800/90 border-slate-700 text-slate-100'
               : 'bg-white/95 border-slate-200 text-slate-800'
           }`}
         >
-          <div className="text-center">
-            <div className={`text-xs font-bold ${isChalk ? 'text-slate-400' : 'text-slate-500'}`}>
-              {lang === 'ar' ? 'الدور الحالي' : 'Current Turn'}
-            </div>
-            <div
-              className="text-base font-extrabold mt-0.5 flex items-center justify-center gap-1.5"
-              style={{ color: currentPlayer?.color }}
-            >
-              <span
-                className="w-3 h-3 rounded-full inline-block"
-                style={{ backgroundColor: currentPlayer?.color }}
-              />
-              {currentPlayer?.name}
-            </div>
-          </div>
-
-          {/* Interactive True 3D CSS Tumbling Cube Dice */}
+          {/* Interactive True 3D CSS Tumbling Cube Dice Button */}
           <button
             type="button"
             data-testid="snakes-roll-btn"
             disabled={rollDisabled}
             onClick={onRollDice}
-            className={`group relative flex flex-col items-center gap-3 p-3.5 rounded-2xl w-full transition-all border-2 ${
+            className={`group relative flex items-center justify-center gap-3 px-4 py-2.5 rounded-xl w-full sm:w-auto sm:min-w-[195px] transition-all border-2 shrink-0 ${
               rollDisabled
                 ? isChalk
                   ? 'bg-slate-700/60 border-slate-600 opacity-60 cursor-not-allowed'
@@ -630,7 +612,7 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
                 : 'bg-gradient-to-b from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 border-amber-600 text-white shadow-lg active:scale-95 cursor-pointer'
             }`}
           >
-            <div className="dice-scene my-1" aria-hidden="true">
+            <div className="dice-scene scale-75 -my-2" aria-hidden="true">
               <div
                 className={`dice-cube ${diceRolling ? 'rolling' : ''}`}
                 style={
@@ -646,82 +628,78 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
                 ))}
               </div>
             </div>
-            <span className="text-sm font-black tracking-wide">
-              {aiThinking
-                ? lang === 'ar'
-                  ? 'الكمبيوتر يرمي...'
-                  : 'Bot rolling...'
-                : animating
+            <div className="text-start">
+              <div className="text-sm font-black leading-tight">
+                {aiThinking
                   ? lang === 'ar'
-                    ? 'جاري التحرك...'
-                    : 'Moving...'
-                  : lang === 'ar'
-                    ? '🎲 ارمِ النرد'
-                    : '🎲 Roll Dice'}
-            </span>
+                    ? 'الكمبيوتر يرمي...'
+                    : 'Bot rolling...'
+                  : animating
+                    ? lang === 'ar'
+                      ? 'جاري التحرك...'
+                      : 'Moving...'
+                    : lang === 'ar'
+                      ? '🎲 ارمِ النرد'
+                      : '🎲 Roll Dice'}
+              </div>
+              <div className="text-[10px] font-bold opacity-85">
+                {currentPlayer?.name}
+              </div>
+            </div>
           </button>
 
-          {/* Last Event Feed */}
-          {eventBanner && (
-            <div
-              data-testid="snakes-event-banner"
-              className={`w-full rounded-xl p-2.5 text-xs font-bold text-center leading-relaxed border ${
-                lastEvent?.jumpType === 'ladder'
-                  ? isChalk
-                    ? 'bg-emerald-950/60 border-emerald-700 text-emerald-200'
-                    : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : lastEvent?.jumpType === 'snake'
+          {/* Right/Center Status: Last Event Feed + Off-Board Dock */}
+          <div className="flex-1 min-w-0 space-y-1.5">
+            {eventBanner ? (
+              <div
+                data-testid="snakes-event-banner"
+                className={`w-full rounded-xl px-3 py-2 text-xs font-bold leading-snug border ${
+                  lastEvent?.jumpType === 'ladder'
                     ? isChalk
-                      ? 'bg-rose-950/60 border-rose-700 text-rose-200'
-                      : 'bg-rose-50 border-rose-200 text-rose-800'
-                    : isChalk
-                      ? 'bg-slate-900 border-slate-700 text-slate-200'
-                      : 'bg-slate-50 border-slate-200 text-slate-700'
-              }`}
-            >
-              {eventBanner}
-            </div>
-          )}
-
-          {/* Off-board start dock */}
-          {state.players.some((p) => (displayPositions[p.id] ?? 0) === 0) && (
-            <div
-              className={`w-full rounded-xl p-2 text-center border ${
-                isChalk ? 'bg-slate-900/70 border-slate-700' : 'bg-slate-50 border-slate-200'
-              }`}
-            >
-              <div className={`text-[10px] font-bold mb-1.5 ${isChalk ? 'text-slate-400' : 'text-slate-500'}`}>
-                {lang === 'ar' ? 'نقطة البداية (خارج اللوحة)' : 'Start Dock (Square 0)'}
+                      ? 'bg-emerald-950/60 border-emerald-700 text-emerald-200'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : lastEvent?.jumpType === 'snake'
+                      ? isChalk
+                        ? 'bg-rose-950/60 border-rose-700 text-rose-200'
+                        : 'bg-rose-50 border-rose-200 text-rose-800'
+                      : isChalk
+                        ? 'bg-slate-900 border-slate-700 text-slate-200'
+                        : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+              >
+                {eventBanner}
               </div>
-              <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                {state.players
-                  .filter((p) => (displayPositions[p.id] ?? 0) === 0)
-                  .map((p) => (
-                    <span
-                      key={p.id}
-                      className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-black shadow"
-                      style={{ backgroundColor: p.color }}
-                      title={p.name}
-                    >
-                      {p.initial || p.name.slice(0, 1)}
-                    </span>
-                  ))}
+            ) : (
+              <div className={`text-xs font-semibold ${isChalk ? 'text-slate-300' : 'text-slate-600'}`}>
+                {lang === 'ar'
+                  ? 'ارمِ النرد لتبدأ السباق نحو المربع 100! (6 = دور إضافي)'
+                  : 'Roll the dice to begin the race to 100! (6 = bonus turn)'}
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Rules pills */}
-          <div className={`w-full text-[11px] space-y-1 pt-1 border-t ${isChalk ? 'border-slate-700 text-slate-400' : 'border-slate-200 text-slate-500'}`}>
-            <div>• {lang === 'ar' ? 'رمية 6 تمنح دوراً إضافياً' : 'Rolling 6 gives an extra turn'}</div>
-            {state.threeSixesPenalty && (
-              <div>• {lang === 'ar' ? '3 ستات متتالية تُلغي الرمية' : '3 consecutive 6s forfeit turn'}</div>
-            )}
-            {state.exactFinish && (
-              <div>• {lang === 'ar' ? 'ارتداد عند تجاوز مربع 100' : 'Exact 100 bounce rule on'}</div>
-            )}
+            <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold opacity-75">
+              {state.players.some((p) => (displayPositions[p.id] ?? 0) === 0) && (
+                <span className="inline-flex items-center gap-1">
+                  <span>{lang === 'ar' ? 'بالانتظار:' : 'Start:'}</span>
+                  {state.players
+                    .filter((p) => (displayPositions[p.id] ?? 0) === 0)
+                    .map((p) => (
+                      <span
+                        key={p.id}
+                        className="w-4 h-4 rounded-full inline-flex items-center justify-center text-white text-[9px] font-black"
+                        style={{ backgroundColor: p.color }}
+                      >
+                        {p.initial || p.name.slice(0, 1)}
+                      </span>
+                    ))}
+                </span>
+              )}
+              <span>🪜 8 • 🐍 8</span>
+              {state.exactFinish && <span>• {lang === 'ar' ? 'ارتداد 100' : 'Exact 100'}</span>}
+              {state.threeSixesPenalty && <span>• {lang === 'ar' ? 'قانون 3 ستات' : '3×6 rule'}</span>}
+            </div>
           </div>
         </div>
-      </div>
     </div>
   );
 };

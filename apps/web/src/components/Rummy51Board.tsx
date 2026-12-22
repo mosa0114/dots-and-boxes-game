@@ -220,11 +220,16 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
     combinedGroups.length > 0 &&
     (myOpened || combinedMeldPoints >= 51);
 
+  const isSameDrawnDiscard =
+    selectedIds.length === 1 &&
+    Boolean(state.drawnFromDiscardId && selectedIds[0] === state.drawnFromDiscardId && rawHand.length > 1);
+
   const canDiscard =
     isMyTurn &&
     state.turnPhase === 'play' &&
     selectedIds.length === 1 &&
-    stagedGroups.length === 0;
+    stagedGroups.length === 0 &&
+    !isSameDrawnDiscard;
 
   const topDiscard = state.discardPile[state.discardPile.length - 1] ?? null;
   const opponents = state.players.filter((p) => p.id !== effectiveViewerId);
@@ -749,6 +754,15 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
                 >
                   {lang === 'ar' ? 'إلغاء التحديد' : 'Clear'}
                 </button>
+              )}
+
+              {isSameDrawnDiscard && (
+                <span className="text-xs font-bold text-amber-500">
+                  ⚠️{' '}
+                  {lang === 'ar'
+                    ? 'قانون 51: لا يمكنك رمي نفس الورقة التي سحبتها للتو من الأرض!'
+                    : 'Rule: You cannot immediately discard the exact card just drawn from Discard!'}
+                </span>
               )}
 
               {selectedCards.length >= 3 && selectedValidation && !selectedValidation.valid && (

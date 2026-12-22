@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Home, CheckSquare, Square, Users, Lightbulb, Eye } from 'lucide-react';
+import { CheckSquare, Square, Users, Lightbulb, Eye } from 'lucide-react';
 import {
   applyChessMove,
   applyMove,
@@ -2187,6 +2187,9 @@ export const App: React.FC = () => {
       onOpenProfile={() => setProfileOpen(true)}
       onOpenRules={() => setRulesModalTab('rules')}
       onOpenLegal={() => setRulesModalTab('legal')}
+      onExitMatch={() =>
+        requestProtectedExit(onlineRoom ? handleLeaveOnlineRoom : handleExitLocal)
+      }
       onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
       onChangeTheme={setTheme}
       onToggleMute={toggleMute}
@@ -2723,21 +2726,8 @@ export const App: React.FC = () => {
             onMove={commitLocalMove}
           />
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 border-current/10">
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => requestProtectedExit(handleExitLocal)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                  isChalk
-                    ? 'border-white/20 bg-white/10 hover:bg-white/20'
-                    : 'border-slate-300 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <Home className="h-3.5 w-3.5" />
-                {t.backToMenu}
-              </button>
-
               {localState.players.some((p) => p.isAI) && canInteractLocalDots && (
                 <button
                   type="button"
@@ -2811,21 +2801,6 @@ export const App: React.FC = () => {
             onMove={commitLocalXOMove}
           />
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
-            <button
-              type="button"
-              onClick={() => requestProtectedExit(handleExitLocal)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                isChalk
-                  ? 'border-white/20 bg-white/10 hover:bg-white/20'
-                  : 'border-slate-300 bg-white hover:bg-slate-50'
-              }`}
-            >
-              <Home className="h-3.5 w-3.5" />
-              {t.backToMenu}
-            </button>
-          </div>
-
           {localXOState.status === 'finished' && (
             <GameOverModal
               state={xoToGameOverView(localXOState, localSeriesStats)}
@@ -2883,21 +2858,6 @@ export const App: React.FC = () => {
             onClockExpired={handleLocalChessClockExpired}
             onExitReplay={() => setChessReplayMode(false)}
           />
-
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
-            <button
-              type="button"
-              onClick={() => requestProtectedExit(handleExitLocal)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                isChalk
-                  ? 'border-white/20 bg-white/10 hover:bg-white/20'
-                  : 'border-slate-300 bg-white hover:bg-slate-50'
-              }`}
-            >
-              <Home className="h-3.5 w-3.5" />
-              {t.backToMenu}
-            </button>
-          </div>
 
           {localChessState.status === 'finished' && !chessReplayMode && (
             <GameOverModal
@@ -3215,21 +3175,6 @@ export const App: React.FC = () => {
             aiThinking={isAIThinking}
           />
 
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
-            <button
-              type="button"
-              onClick={() => requestProtectedExit(handleExitLocal)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                isChalk
-                  ? 'border-white/20 bg-white/10 hover:bg-white/20'
-                  : 'border-slate-300 bg-white hover:bg-slate-50'
-              }`}
-            >
-              <Home className="h-3.5 w-3.5" />
-              {t.backToMenu}
-            </button>
-          </div>
-
           {localSnakesState.status === 'finished' && (
             <GameOverModal
               state={genericToGameOverView(localSnakesState, localSeriesStats)}
@@ -3284,21 +3229,6 @@ export const App: React.FC = () => {
             lang={lang}
             aiThinking={isAIThinking}
           />
-
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
-            <button
-              type="button"
-              onClick={() => requestProtectedExit(handleExitLocal)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                isChalk
-                  ? 'border-white/20 bg-white/10 hover:bg-white/20'
-                  : 'border-slate-300 bg-white hover:bg-slate-50'
-              }`}
-            >
-              <Home className="h-3.5 w-3.5" />
-              {t.backToMenu}
-            </button>
-          </div>
 
           {localUnoState.status === 'finished' && (
             <GameOverModal
@@ -3355,21 +3285,6 @@ export const App: React.FC = () => {
             lang={lang}
             aiThinking={isAIThinking}
           />
-
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 border-current/10">
-            <button
-              type="button"
-              onClick={() => requestProtectedExit(handleExitLocal)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                isChalk
-                  ? 'border-white/20 bg-white/10 hover:bg-white/20'
-                  : 'border-slate-300 bg-white hover:bg-slate-50'
-              }`}
-            >
-              <Home className="h-3.5 w-3.5" />
-              {t.backToMenu}
-            </button>
-          </div>
 
           {localRummy51State.status === 'finished' && (
             <GameOverModal

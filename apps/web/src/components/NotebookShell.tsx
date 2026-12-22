@@ -19,6 +19,8 @@ import {
   Maximize2,
   Minimize2,
   Scale,
+  ArrowRight,
+  ArrowLeft,
 } from 'lucide-react';
 import type { GameType } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
@@ -37,6 +39,7 @@ interface NotebookShellProps {
   onOpenProfile?: () => void;
   onOpenRules?: () => void;
   onOpenLegal?: () => void;
+  onExitMatch?: () => void;
   onToggleLang: () => void;
   onChangeTheme: (theme: BoardTheme) => void;
   onToggleMute: () => void;
@@ -57,6 +60,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
   onOpenProfile,
   onOpenRules,
   onOpenLegal,
+  onExitMatch,
   onToggleLang,
   onChangeTheme,
   onToggleMute,
@@ -197,8 +201,8 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
           focusMode ? 'max-w-[1040px] pt-0' : 'max-w-[860px] pt-2.5 sm:pt-3'
         }`}
       >
-        {/* Realistic blue spiral wire coils for Notebook theme (hidden in Focus Mode for max board height) */}
-        {theme === 'notebook' && !focusMode && (
+        {/* Realistic blue spiral wire coils for Notebook theme (hidden during active match / Focus Mode for clean game framing) */}
+        {theme === 'notebook' && !focusMode && !inActiveMatch && (
           <div
             aria-hidden="true"
             className="pointer-events-none absolute top-0 left-5 right-5 z-20 flex items-center justify-between px-1"
@@ -214,17 +218,82 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
 
         <main
           className={`relative rounded-2xl transition-all duration-150 ${
-            focusMode
-              ? 'px-3 pb-4 pt-3 sm:px-6 sm:pb-6 sm:pt-4'
+            focusMode || inActiveMatch
+              ? 'px-3 pb-4 pt-3 sm:px-6 sm:pb-5 sm:pt-4'
               : 'px-3 pb-5 pt-6 sm:px-7 sm:pb-7 sm:pt-8'
           } ${sheetClass}`}
         >
-          {/* Top Bar: Title + Scalable Game Library Dropdown */}
-          <header
-            className={`${
-              inActiveMatch || focusMode ? 'mb-3 pb-2.5 space-y-2' : 'mb-4 pb-3 space-y-2.5'
-            } border-b border-current/15`}
-          >
+          {/* IN-GAME COMPACT COMPETITOR HUD BAR (Plato / Lichess / Jawaker Style) */}
+          {inActiveMatch ? (
+            <header
+              data-testid="match-top-bar"
+              className="mb-3 flex items-center justify-between gap-2 border-b pb-2.5 border-current/15"
+            >
+              <button
+                type="button"
+                data-testid="match-exit-btn"
+                onClick={onExitMatch}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-extrabold transition cursor-pointer ${btnBase}`}
+              >
+                {lang === 'ar' ? (
+                  <ArrowRight className="h-3.5 w-3.5" />
+                ) : (
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                )}
+                <span>{lang === 'ar' ? 'خروج' : 'Exit'}</span>
+              </button>
+
+              <div className="flex items-center gap-1.5 min-w-0">
+                <ActiveIcon
+                  className={`h-4 w-4 shrink-0 ${isChalk ? 'text-amber-300' : 'text-blue-600'}`}
+                />
+                <h1 className="truncate text-sm sm:text-base font-extrabold">
+                  {activeEntry.label}
+                </h1>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {onOpenRules && (
+                  <button
+                    type="button"
+                    data-testid="open-rules-btn"
+                    onClick={onOpenRules}
+                    aria-label={lang === 'ar' ? 'القوانين والقواعد' : 'Game Rules & Laws'}
+                    title={lang === 'ar' ? 'القوانين والقواعد' : 'Game Rules & Laws'}
+                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${btnBase}`}
+                  >
+                    <HelpCircle className="h-4 w-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="toggle-fullscreen-btn"
+                  onClick={handleToggleScreenFocus}
+                  aria-label={focusMode ? 'Exit Focus Screen' : 'Focus / Fullscreen'}
+                  title={focusMode ? 'Exit Focus Screen' : 'Focus / Fullscreen'}
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${
+                    focusMode ? activeThemeBtn : btnBase
+                  }`}
+                >
+                  {focusMode ? (
+                    <Minimize2 className="h-4 w-4" />
+                  ) : (
+                    <Maximize2 className="h-4 w-4" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleMute}
+                  aria-label="Toggle sound"
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${btnBase}`}
+                >
+                  {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                </button>
+              </div>
+            </header>
+          ) : (
+          /* OUT-OF-GAME BRANDED HEADER (Hub / Setup / Lobby) */
+          <header className="mb-4 pb-3 space-y-2.5 border-b border-current/15">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               {/* Title */}
               <div>
@@ -516,11 +585,12 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
               </div>
             </div>
           </header>
+          )}
 
           {children}
 
-          {/* Clean Legal & Fair-Play Footer */}
-          {onOpenLegal && !focusMode && (
+          {/* Clean Legal & Fair-Play Footer (shown outside active matches so game boards stay pure) */}
+          {onOpenLegal && !focusMode && !inActiveMatch && (
             <footer className="mt-5 flex flex-wrap items-center justify-center gap-2 border-t pt-3 border-current/10 text-[11px] font-semibold opacity-70">
               <button
                 type="button"

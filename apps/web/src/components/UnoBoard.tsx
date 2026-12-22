@@ -101,9 +101,9 @@ const UnoCardVisual: React.FC<{
       onClick={onClick}
       className={`relative shrink-0 ${dims} bg-gradient-to-br ${st.bg} border-2 border-white shadow-md select-none flex items-center justify-center overflow-hidden transition-all duration-150 ${
         playable
-          ? 'ring-3 ring-amber-300 -translate-y-2 hover:-translate-y-3.5 hover:shadow-xl cursor-pointer'
+          ? 'ring-3 ring-amber-300 -translate-y-2.5 hover:-translate-y-4 hover:shadow-xl cursor-pointer'
           : onClick
-            ? 'opacity-70 cursor-not-allowed'
+            ? 'opacity-55 saturate-75 cursor-not-allowed'
             : ''
       } ${selected ? 'ring-4 ring-white -translate-y-4 scale-105' : ''}`}
     >
@@ -439,13 +439,9 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
           </div>
         </div>
 
-        {/* Last Action Log */}
+        {/* Last Action Status Pill (subtle floating caption on felt, never button-like) */}
         {lastActionText && (
-          <div
-            className={`text-xs font-bold px-3 py-1 rounded-full ${
-              isChalk ? 'bg-slate-800 text-slate-200' : 'bg-white/90 text-slate-700 shadow-xs'
-            }`}
-          >
+          <div className="text-xs font-bold px-3 py-1 rounded-full bg-black/35 text-amber-100 border border-white/15 backdrop-blur-xs">
             {lastActionText}
           </div>
         )}

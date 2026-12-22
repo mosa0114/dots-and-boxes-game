@@ -944,28 +944,29 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         </div>
       </div>
 
-      {/* Compact SAN Move History */}
+      {/* Compact 1-Line Horizontal SAN Move Strip (Lichess style) */}
       {movePairs.length > 0 && (
         <div
           dir="ltr"
-          className={`rounded-xl border px-3 py-2 text-xs font-mono ${
+          className={`flex items-center gap-2 overflow-x-auto whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-mono ${
             isChalk
               ? 'border-white/15 bg-black/25 text-emerald-100/90'
-              : 'border-slate-300/70 bg-white/70 text-slate-700'
+              : 'border-slate-300/70 bg-white/75 text-slate-700'
           }`}
         >
-          <div className="mb-1 text-[10px] font-sans font-bold opacity-65">
-            {t.chessMovesHistory} ({state.moveCount})
-          </div>
-          <div className="flex flex-wrap gap-x-3 gap-y-1 max-h-20 overflow-y-auto">
-            {movePairs.map((pair) => (
-              <span key={pair.num} className="inline-flex items-center gap-1">
-                <span className="opacity-55">{pair.num}.</span>
-                <span className="font-bold">{pair.white}</span>
-                {pair.black && <span>{pair.black}</span>}
-              </span>
-            ))}
-          </div>
+          <span className="shrink-0 text-[10px] font-sans font-bold opacity-60">
+            {t.chessMovesHistory} ({state.moveCount}):
+          </span>
+          {movePairs.map((pair) => (
+            <span
+              key={pair.num}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-current/5 px-1.5 py-0.5"
+            >
+              <span className="opacity-55">{pair.num}.</span>
+              <span className="font-bold">{pair.white}</span>
+              {pair.black && <span>{pair.black}</span>}
+            </span>
+          ))}
         </div>
       )}
     </div>

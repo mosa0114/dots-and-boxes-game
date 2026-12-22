@@ -101,6 +101,9 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   const supportsMultiplayer = isDots || isSnakes || isUno || isRummy51;
 
   const [mode, setMode] = useState<SetupMode>('online');
+  const [onlineSubTab, setOnlineSubTab] = useState<'create' | 'join'>(() =>
+    initialRoomCode ? 'join' : 'create',
+  );
   const [validationError, setValidationError] = useState<string | null>(null);
   const [xoMode, setXoMode] = useState<XOMode>('classic-3');
 
@@ -113,7 +116,11 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   const [joinCode, setJoinCode] = useState(initialRoomCode);
 
   useEffect(() => {
-    if (initialRoomCode) setJoinCode(initialRoomCode);
+    if (initialRoomCode) {
+      setJoinCode(initialRoomCode);
+      setMode('online');
+      setOnlineSubTab('join');
+    }
   }, [initialRoomCode]);
 
   // Shared board settings
@@ -732,8 +739,58 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         </section>
       )}
 
-      {/* Join Existing Online Room Card */}
+      {/* Online Sub-Tabs: Clean Separation Between Create Room vs Join with Code */}
       {mode === 'online' && (
+        <div
+          className={`grid grid-cols-2 gap-1.5 rounded-xl border p-1 ${
+            isChalk ? 'border-white/15 bg-black/25' : 'border-slate-300/80 bg-slate-100/80'
+          }`}
+        >
+          <button
+            type="button"
+            data-testid="online-tab-create"
+            onClick={() => {
+              setOnlineSubTab('create');
+              setValidationError(null);
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
+              onlineSubTab === 'create'
+                ? isChalk
+                  ? 'bg-amber-300 text-slate-950 shadow-xs'
+                  : 'bg-blue-600 text-white shadow-xs'
+                : isChalk
+                  ? 'text-white/75 hover:bg-white/10'
+                  : 'text-slate-600 hover:bg-white/70'
+            }`}
+          >
+            <PlusCircle className="h-4 w-4" />
+            <span>{t.createRoom}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="online-tab-join"
+            onClick={() => {
+              setOnlineSubTab('join');
+              setValidationError(null);
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
+              onlineSubTab === 'join'
+                ? isChalk
+                  ? 'bg-emerald-400 text-slate-950 shadow-xs'
+                  : 'bg-emerald-600 text-white shadow-xs'
+                : isChalk
+                  ? 'text-white/75 hover:bg-white/10'
+                  : 'text-slate-600 hover:bg-white/70'
+            }`}
+          >
+            <LogIn className="h-4 w-4" />
+            <span>{t.joinRoomBtn}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Join Existing Online Room Card (Only shown on Join sub-tab!) */}
+      {mode === 'online' && onlineSubTab === 'join' && (
         <form
           onSubmit={handleJoinRoom}
           className={`rounded-xl border p-4 space-y-2.5 ${
@@ -949,7 +1006,8 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         </section>
       )}
 
-      {/* Board Settings */}
+      {/* Board Settings (hidden when merely Joining an existing room by code!) */}
+      {!(mode === 'online' && onlineSubTab === 'join') && (
       <section className={`rounded-xl border p-4 space-y-4 ${cardCls}`}>
         {isChess ? (
           <div className="space-y-2.5">
@@ -1181,18 +1239,21 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {/* Primary Action Button */}
       {mode === 'online' ? (
-        <button
-          type="button"
-          disabled={!serverConnected || isBusy}
-          onClick={handleCreateRoom}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-base font-extrabold text-white shadow-md transition hover:bg-blue-700 active:scale-[0.99] disabled:opacity-50"
-        >
-          <PlusCircle className="h-5 w-5" />
-          {isBusy ? t.connecting : t.createRoom}
-        </button>
+        onlineSubTab === 'create' ? (
+          <button
+            type="button"
+            disabled={!serverConnected || isBusy}
+            onClick={handleCreateRoom}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-base font-extrabold text-white shadow-md transition hover:bg-blue-700 active:scale-[0.99] disabled:opacity-50"
+          >
+            <PlusCircle className="h-5 w-5" />
+            {isBusy ? t.connecting : t.createRoom}
+          </button>
+        ) : null
       ) : (
         <button
           type="button"
