@@ -806,7 +806,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           {pendingPromotion && (
             <div
               data-testid="chess-promotion-modal"
-              className="absolute inset-0 z-30 flex items-center justify-center rounded-xl bg-black/55 backdrop-blur-[1px] p-4"
+              className="absolute inset-0 z-30 flex items-center justify-center rounded-xl bg-black/65 p-4"
             >
               <div
                 className={`rounded-2xl border p-4 shadow-xl text-center space-y-3 ${

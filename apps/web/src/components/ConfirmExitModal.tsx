@@ -21,7 +21,7 @@ export const ConfirmExitModal: React.FC<ConfirmExitModalProps> = ({
   return (
     <div
       data-testid="confirm-exit-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
       onClick={onCancel}
     >
       <div

@@ -247,7 +247,7 @@ export const GameHub: React.FC<GameHubProps> = ({
                 className={`relative flex h-24 w-full items-center justify-between bg-gradient-to-br ${card.gradient} px-4 text-white`}
               >
                 <div className="space-y-1 z-10 max-w-[62%]">
-                  <span className="inline-block rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-black backdrop-blur-xs">
+                  <span className="inline-block rounded-full bg-black/20 px-2 py-0.5 text-[10px] font-black">
                     {lang === 'ar' ? card.badgeAr : card.badgeEn}
                   </span>
                   <h3 className="text-base sm:text-lg font-extrabold leading-tight">

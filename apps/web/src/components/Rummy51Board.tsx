@@ -473,7 +473,7 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
           </div>
 
           {/* Turn Phase Instruction + Circular 51-Pt Gauge */}
-          <div className="max-w-xs rounded-2xl px-3.5 py-2.5 border border-amber-300/35 bg-black/30 backdrop-blur-xs flex items-center gap-3 text-xs font-bold leading-relaxed text-emerald-50">
+          <div className="max-w-xs rounded-2xl px-3.5 py-2.5 border border-amber-300/35 bg-black/40 flex items-center gap-3 text-xs font-bold leading-relaxed text-emerald-50">
             {!myOpened && (
               <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
                 <svg viewBox="0 0 44 44" className="h-12 w-12 -rotate-90">

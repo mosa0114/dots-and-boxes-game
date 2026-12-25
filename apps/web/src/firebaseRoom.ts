@@ -41,6 +41,7 @@ import {
   resignChessGame,
   respondChessDraw,
   rollSnakesDice,
+  sanitizeDisplayText,
   swapRummyJoker,
   timeoutChessGame,
   timeoutDotsGame,
@@ -185,14 +186,14 @@ export function normalizeRoomCode(raw: string): string {
 }
 
 function sanitizeName(name?: string, fallback = 'لاعب'): string {
-  const trimmed = (name ?? '').trim().slice(0, 18);
-  return trimmed || fallback;
+  const cleaned = sanitizeDisplayText(String(name ?? ''), 18);
+  return cleaned || fallback;
 }
 
 function sanitizeInitial(initial?: string, name?: string): string {
-  const trimmed = (initial ?? '').trim();
-  if (trimmed) return Array.from(trimmed).slice(0, 2).join('');
-  const fromName = (name ?? '').trim();
+  const cleaned = sanitizeDisplayText(String(initial ?? ''), 4);
+  if (cleaned) return Array.from(cleaned).slice(0, 2).join('');
+  const fromName = sanitizeDisplayText(String(name ?? ''), 18);
   if (fromName) return Array.from(fromName)[0] ?? '★';
   return '★';
 }
@@ -1876,7 +1877,7 @@ export class FirebaseRoomController {
 
   sendChat(rawText: string) {
     if (!this.activeCode || !this.myPlayerId || !this.myProfileCache) return;
-    const text = String(rawText ?? '').trim().slice(0, 240);
+    const text = sanitizeDisplayText(String(rawText ?? ''), 240);
     if (!text) return;
     const now = Date.now();
     const chatRef = ref(this.db, `rooms/${this.activeCode.toUpperCase()}/chat`);
