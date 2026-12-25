@@ -103,6 +103,7 @@ import { SnakesBoard } from './components/SnakesBoard';
 import { UnoBoard } from './components/UnoBoard';
 import { Rummy51Board } from './components/Rummy51Board';
 import { ProfileModal } from './components/ProfileModal';
+import { WelcomeProfileModal } from './components/WelcomeProfileModal';
 import { RulesModal, type RulesModalTab } from './components/RulesModal';
 
 const QUICK_EMOJIS = ['👏', '🔥', '😅', '🎯', '🧠'];
@@ -280,6 +281,7 @@ export const App: React.FC = () => {
   const [errorText, setErrorText] = useState<string | null>(null);
   const [canOfferSpectate, setCanOfferSpectate] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileEditMode, setProfileEditMode] = useState(false);
   const [rulesModalTab, setRulesModalTab] = useState<RulesModalTab | null>(null);
   const [hubQuickJoinError, setHubQuickJoinError] = useState<string | null>(null);
   const [hubQuickJoinBusy, setHubQuickJoinBusy] = useState(false);
@@ -2062,6 +2064,87 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [inPlayingMatch]);
 
+  // Phone & Browser Back-Button Navigation: always return to the Main Hub instead of exiting the app!
+  const logicalView: 'hub' | 'setup' | 'room' =
+    onlineRoom || inActiveMatch ? 'room' : showHub ? 'hub' : 'setup';
+  const prevLogicalViewRef = useRef<'hub' | 'setup' | 'room'>(logicalView);
+  const navSnapshotRef = useRef({
+    logicalView,
+    inPlayingMatch,
+    inActiveMatch,
+    hasOnlineRoom: Boolean(onlineRoom),
+    profileOpen,
+    rulesOpen: Boolean(rulesModalTab),
+    exitOpen: Boolean(pendingExitAction),
+    leaveOnline: handleLeaveOnlineRoom,
+    exitLocal: handleExitLocal,
+  });
+  navSnapshotRef.current = {
+    logicalView,
+    inPlayingMatch,
+    inActiveMatch,
+    hasOnlineRoom: Boolean(onlineRoom),
+    profileOpen,
+    rulesOpen: Boolean(rulesModalTab),
+    exitOpen: Boolean(pendingExitAction),
+    leaveOnline: handleLeaveOnlineRoom,
+    exitLocal: handleExitLocal,
+  };
+
+  // Seed initial history entry & push a history layer whenever moving deeper than the Main Hub
+  useEffect(() => {
+    if (!window.history.state || !window.history.state.agyView) {
+      window.history.replaceState({ agyView: logicalView }, '', window.location.href);
+    }
+    if (logicalView !== 'hub' && prevLogicalViewRef.current === 'hub') {
+      window.history.pushState({ agyView: logicalView }, '', window.location.href);
+    } else if (logicalView === 'room' && prevLogicalViewRef.current === 'setup') {
+      window.history.pushState({ agyView: 'room' }, '', window.location.href);
+    }
+    prevLogicalViewRef.current = logicalView;
+  }, [logicalView]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const snap = navSnapshotRef.current;
+      if (snap.exitOpen) {
+        setPendingExitAction(null);
+        window.history.pushState({ agyView: snap.logicalView }, '', window.location.href);
+        return;
+      }
+      if (snap.rulesOpen) {
+        setRulesModalTab(null);
+        window.history.pushState({ agyView: snap.logicalView }, '', window.location.href);
+        return;
+      }
+      if (snap.profileOpen) {
+        setProfileOpen(false);
+        setProfileEditMode(false);
+        window.history.pushState({ agyView: snap.logicalView }, '', window.location.href);
+        return;
+      }
+      if (snap.inPlayingMatch) {
+        window.history.pushState({ agyView: 'room' }, '', window.location.href);
+        setPendingExitAction(() => (snap.hasOnlineRoom ? snap.leaveOnline : snap.exitLocal));
+        return;
+      }
+      if (snap.hasOnlineRoom) {
+        snap.leaveOnline();
+        return;
+      }
+      if (snap.inActiveMatch) {
+        snap.exitLocal();
+        return;
+      }
+      if (snap.logicalView === 'setup') {
+        setShowHub(true);
+        setErrorText(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const requestProtectedExit = (action: () => void) => {
     if (inPlayingMatch) {
       setPendingExitAction(() => action);
@@ -2203,7 +2286,10 @@ export const App: React.FC = () => {
       disableTwoPlayerGames={disableTwoPlayerGames}
       badgesCount={guestProfile.stats.badges.length}
       onChangeGame={handleCornerGameSwitch}
-      onOpenProfile={() => setProfileOpen(true)}
+      onOpenProfile={() => {
+        setProfileEditMode(false);
+        setProfileOpen(true);
+      }}
       onOpenRules={() => setRulesModalTab('rules')}
       onOpenLegal={() => setRulesModalTab('legal')}
       onExitMatch={() =>
@@ -2280,7 +2366,10 @@ export const App: React.FC = () => {
                 setHubQuickJoinBusy(false);
               }
             }}
-            onOpenProfile={() => setProfileOpen(true)}
+            onOpenProfile={() => {
+              setProfileEditMode(false);
+              setProfileOpen(true);
+            }}
           />
         ) : (
         <SetupPanel
@@ -2308,7 +2397,16 @@ export const App: React.FC = () => {
           onStartLocalOrAISnakes={handleStartLocalOrAISnakes}
           onStartLocalOrAIUno={handleStartLocalOrAIUno}
           onStartLocalOrAIRummy51={handleStartLocalOrAIRummy51}
-          onBackToHub={() => setShowHub(true)}
+          onBackToHub={() => {
+            setShowHub(true);
+            setErrorText(null);
+            window.history.replaceState({ agyView: 'hub' }, '', window.location.pathname || '/');
+          }}
+          onOpenProfileEdit={() => {
+            setProfileEditMode(true);
+            setProfileOpen(true);
+          }}
+          onOpenRules={() => setRulesModalTab('rules')}
         />
       ))}
 
@@ -3334,13 +3432,28 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {/* First-Time Entry Onboarding Modal (asks for Name & Symbol once on fresh visit) */}
+      {!guestProfile.name.trim() && (
+        <WelcomeProfileModal
+          initialColor={guestProfile.color}
+          theme={theme}
+          lang={lang}
+          onComplete={(identity) => setGuestProfile(updateGuestIdentity(identity))}
+        />
+      )}
+
       {/* Global Modals: Profile/Stats & Exit Confirmation Guard */}
       {profileOpen && (
         <ProfileModal
           profile={guestProfile}
           theme={theme}
           lang={lang}
-          onClose={() => setProfileOpen(false)}
+          initialEditing={profileEditMode}
+          onUpdateProfile={(patch) => setGuestProfile(updateGuestIdentity(patch))}
+          onClose={() => {
+            setProfileOpen(false);
+            setProfileEditMode(false);
+          }}
         />
       )}
 

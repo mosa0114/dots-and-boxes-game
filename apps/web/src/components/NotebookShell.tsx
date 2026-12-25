@@ -318,27 +318,17 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                               ? t.rummy51Title
                               : t.appTitle}
                 </h1>
-                <p
-                  className={`mt-0.5 text-xs sm:text-sm ${
-                    isChalk ? 'text-emerald-100/75' : 'text-slate-500'
-                  }`}
-                >
-                  {isHubView
-                    ? lang === 'ar'
-                      ? 'صالة 6 ألعاب كلاسيكية وورق — أونلاين، ذكاء اصطناعي، ومحلي'
-                      : '6 Classic Board & Card Games — Online, AI & Pass-and-Play'
-                    : activeGame === 'chess'
-                      ? t.chessSubtitle
-                      : activeGame === 'xo'
-                        ? t.xoSubtitle
-                        : activeGame === 'snakes'
-                          ? t.snakesSubtitle
-                          : activeGame === 'uno'
-                            ? t.unoSubtitle
-                            : activeGame === 'rummy51'
-                              ? t.rummy51Subtitle
-                              : t.appSubtitle}
-                </p>
+                {isHubView && (
+                  <p
+                    className={`mt-0.5 text-xs ${
+                      isChalk ? 'text-emerald-100/75' : 'text-slate-500'
+                    }`}
+                  >
+                    {lang === 'ar'
+                      ? '6 ألعاب كلاسيكية وورق — أونلاين، كمبيوتر، ومحلي'
+                      : '6 Classic Board & Card Games — Online, AI & Local'}
+                  </p>
+                )}
               </div>
 
               {/* Scalable Corner Game Library Dropdown */}

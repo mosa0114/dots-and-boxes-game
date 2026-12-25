@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Award, LogIn, Play, ShieldCheck, Sparkles, Trophy, Users } from 'lucide-react';
+import { Award, LogIn, Play, Trophy, Users } from 'lucide-react';
 import { getRankTier, INITIAL_ELO, type GameType } from '@dots/engine';
 import type { GuestProfile } from '../guestProfile';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
@@ -295,43 +295,47 @@ export const GameHub: React.FC<GameHubProps> = ({
 
   return (
     <div data-testid="arcade-game-hub" className="space-y-5">
-      {/* Player Rank & Anti-Cheat Trust Hero */}
+      {/* Compact Player Rank Hero + Quick Join */}
       <div
-        className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${
+        className={`rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
           isChalk
             ? 'border-amber-300/25 bg-gradient-to-br from-emerald-950/70 to-black/35 text-white'
-            : 'border-blue-200/90 bg-gradient-to-br from-blue-50/90 via-white to-amber-50/70 text-slate-900'
+            : 'border-blue-200/90 bg-gradient-to-br from-blue-50/90 via-white to-amber-50/60 text-slate-900'
         }`}
       >
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={onOpenProfile}
-            className="flex h-12 w-12 items-center justify-center rounded-2xl text-xl font-extrabold text-white shadow-md transition hover:scale-105 cursor-pointer"
+        <button
+          type="button"
+          data-testid="hub-profile-btn"
+          onClick={onOpenProfile}
+          className="flex items-center gap-3 text-start group cursor-pointer"
+        >
+          <span
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-lg font-extrabold text-white shadow-sm transition-transform group-hover:scale-105 font-hand-ar"
             style={{ backgroundColor: guestProfile.color }}
           >
             {guestProfile.initial || (guestProfile.name ? Array.from(guestProfile.name)[0] : '★')}
-          </button>
+          </span>
           <div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-sm sm:text-base font-extrabold">
-                {guestProfile.name
-                  ? lang === 'ar'
-                    ? `أهلاً بك، ${guestProfile.name}!`
-                    : `Welcome back, ${guestProfile.name}!`
-                  : lang === 'ar'
-                    ? 'أهلاً بك في صالة الألعاب!'
-                    : 'Welcome to the Arcade Hub!'}
+                {guestProfile.name || (lang === 'ar' ? 'لاعب جديد' : 'New Player')}
               </span>
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-black ${
+                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                  isChalk ? 'bg-white/10 text-amber-200' : 'bg-blue-100/80 text-blue-700'
+                }`}
+              >
+                {lang === 'ar' ? 'تعديل ✎' : 'Edit ✎'}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black ${
                   isChalk ? 'bg-amber-300/20 text-amber-200' : 'bg-amber-100 text-amber-900'
                 }`}
               >
                 {topTier.icon} {lang === 'ar' ? topTier.labelAr : topTier.labelEn} · {topElo}
               </span>
             </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] font-semibold opacity-75">
+            <div className="mt-0.5 flex items-center gap-2 text-[11px] font-semibold opacity-75">
               <span className="inline-flex items-center gap-1">
                 <Trophy className="h-3 w-3 text-amber-500" />
                 {guestProfile.stats.wins} {t.guestStatsWins}
@@ -341,18 +345,9 @@ export const GameHub: React.FC<GameHubProps> = ({
                 <Award className="h-3 w-3 text-blue-500" />
                 {guestProfile.stats.badges.length} {lang === 'ar' ? 'أوسمة' : 'badges'}
               </span>
-              <span>•</span>
-              <span
-                className={`inline-flex items-center gap-1 ${
-                  isChalk ? 'text-emerald-300' : 'text-emerald-700'
-                }`}
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                {lang === 'ar' ? 'لعب عادل وآمن' : 'Fair Play Verified'}
-              </span>
             </div>
           </div>
-        </div>
+        </button>
 
         {/* Compact Quick Join Room by Code */}
         <div className="w-full sm:w-auto space-y-1.5">
@@ -410,24 +405,6 @@ export const GameHub: React.FC<GameHubProps> = ({
         lang === 'ar' ? '🃏 ألعاب الورق الكلاسيكية' : '🃏 Classic Card Games',
         HUB_CARDS.filter((c) => c.category === 'card'),
       )}
-
-      {/* Platform Highlights Footer */}
-      <div
-        className={`rounded-xl border px-3.5 py-2.5 text-[11px] font-semibold flex flex-wrap items-center justify-center gap-x-4 gap-y-1 ${
-          isChalk
-            ? 'border-white/15 bg-black/20 text-slate-300'
-            : 'border-slate-200 bg-slate-50/90 text-slate-600'
-        }`}
-      >
-        <span className="inline-flex items-center gap-1">
-          <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-          {lang === 'ar' ? 'بدون تسجيل دخول — حساب فوري' : 'Zero-login instant profile'}
-        </span>
-        <span>•</span>
-        <span>{lang === 'ar' ? 'غرف خاصة + QR + صوت + شات' : 'Private Rooms + QR + Voice + Chat'}</span>
-        <span>•</span>
-        <span>{lang === 'ar' ? 'تصنيف ELO لكل لعبة' : 'Per-Game ELO Rating'}</span>
-      </div>
     </div>
   );
 };

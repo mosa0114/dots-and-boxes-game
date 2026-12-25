@@ -1,5 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Globe, Bot, Users, Play, LogIn, PlusCircle, Sparkles, UserCheck, Eraser, Eye, ArrowRight, ArrowLeft } from 'lucide-react';
+import {
+  Globe,
+  Bot,
+  Users,
+  Play,
+  LogIn,
+  PlusCircle,
+  Eye,
+  ArrowRight,
+  ArrowLeft,
+  Pencil,
+  SlidersHorizontal,
+  ChevronDown,
+  HelpCircle,
+} from 'lucide-react';
 import {
   CHESS_CLOCK_PRESETS,
   PEN_COLORS,
@@ -59,6 +73,8 @@ interface SetupPanelProps {
   onStartLocalOrAIUno: (config: UnoConfig, seriesTargetWins: number | null) => void;
   onStartLocalOrAIRummy51: (config: Rummy51Config, seriesTargetWins: number | null) => void;
   onBackToHub?: () => void;
+  onOpenProfileEdit?: () => void;
+  onOpenRules?: () => void;
 }
 
 const BLITZ_OPTIONS: (number | null)[] = [null, 10, 15, 30];
@@ -89,6 +105,8 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   onStartLocalOrAIUno,
   onStartLocalOrAIRummy51,
   onBackToHub,
+  onOpenProfileEdit,
+  onOpenRules,
 }) => {
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
@@ -107,10 +125,17 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [xoMode, setXoMode] = useState<XOMode>('classic-3');
 
-  // Guest profile fields — empty by default until the user fills them in
+  // Guest profile fields — synced live with Welcome modal & ProfileModal edits
   const [myName, setMyName] = useState(guestProfile.name);
   const [myInitial, setMyInitial] = useState(guestProfile.initial);
   const [myColor, setMyColor] = useState<string>(guestProfile.color || PEN_COLORS[0].hex);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
+  useEffect(() => {
+    setMyName(guestProfile.name);
+    setMyInitial(guestProfile.initial);
+    setMyColor(guestProfile.color || PEN_COLORS[0].hex);
+  }, [guestProfile.name, guestProfile.initial, guestProfile.color]);
 
   // Room join code
   const [joinCode, setJoinCode] = useState(initialRoomCode);
@@ -537,14 +562,41 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
     onClearGuest();
     nameInputRef.current?.focus();
   };
+  void handleClearFields;
 
   const shownError = validationError || errorText;
+  const hasRegisteredIdentity = Boolean(myName.trim() && (!isDots || myInitial.trim()));
+  const displayInitial =
+    Array.from(myInitial.trim()).slice(0, 2).join('') ||
+    (myName.trim() ? Array.from(myName.trim())[0] : '★');
+
+  const advancedSummaryChips: string[] = [];
+  if (isDots && variant === 'random-start') advancedSummaryChips.push(t.variantRandom);
+  if ((isDots || isXO) && blitzSeconds) advancedSummaryChips.push(`${blitzSeconds}s`);
+  if (isDots && dotsTotalClockSec) advancedSummaryChips.push(`${dotsTotalClockSec / 60}m`);
+  if (seriesTargetWins) {
+    advancedSummaryChips.push(seriesTargetWins === 2 ? 'Bo3' : 'Bo5');
+  }
+  if (isSnakes) {
+    advancedSummaryChips.push(
+      snakesExtraTurnOnSix
+        ? lang === 'ar'
+          ? '6=إضافي'
+          : '6=Bonus'
+        : lang === 'ar'
+          ? 'أدوار متبادلة'
+          : 'Alternating',
+    );
+  }
+  if (isUno && unoAllowStacking) {
+    advancedSummaryChips.push(lang === 'ar' ? 'تكديس +2/+4' : '+2/+4 Stack');
+  }
 
   return (
-    <div className="space-y-5">
-      {/* Back to Arcade Hub Bar */}
-      {onBackToHub && (
-        <div className="flex items-center justify-between gap-2">
+    <div className="space-y-3.5" data-testid="setup-panel">
+      {/* Slim Top Navigation Bar: Back to Hub + Quick Rules */}
+      <div className="flex items-center justify-between gap-2">
+        {onBackToHub ? (
           <button
             type="button"
             data-testid="back-to-hub-btn"
@@ -556,34 +608,29 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             }`}
           >
             {lang === 'ar' ? <ArrowRight className="h-3.5 w-3.5" /> : <ArrowLeft className="h-3.5 w-3.5" />}
-            {lang === 'ar' ? 'صالة الألعاب (6 ألعاب)' : 'All Games Hub'}
+            <span>{lang === 'ar' ? 'صالة الألعاب' : 'All Games'}</span>
           </button>
-        </div>
-      )}
+        ) : (
+          <div />
+        )}
 
-      {/* Compact Rules Banner */}
-      <p
-        className={`rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed ${
-          isChalk
-            ? 'border-amber-200/20 bg-amber-300/10 text-amber-100'
-            : 'border-blue-200/80 bg-blue-50/70 text-slate-700'
-        }`}
-      >
-        <Sparkles className="inline h-4 w-4 me-1.5 text-amber-500" />
-        {isChess
-          ? t.chessRulesHint
-          : isXO
-            ? t.xoRulesHint
-            : isSnakes
-              ? t.snakesRulesHint
-              : isUno
-                ? t.unoRulesHint
-                : isRummy51
-                  ? t.rummy51RulesHint
-                  : t.rulesHint}
-      </p>
+        {onOpenRules && (
+          <button
+            type="button"
+            onClick={onOpenRules}
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+              isChalk
+                ? 'border-white/15 bg-white/10 text-amber-100 hover:bg-white/20'
+                : 'border-slate-200 bg-white/80 text-slate-600 hover:bg-white'
+            }`}
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+            <span>{lang === 'ar' ? 'القواعد' : 'Rules'}</span>
+          </button>
+        )}
+      </div>
 
-      {/* Mode Tabs */}
+      {/* Mode Tabs (Clean 3-segment strip) */}
       <div className="grid grid-cols-3 gap-2">
         {(
           [
@@ -601,11 +648,11 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                 setMode(id);
                 setValidationError(null);
               }}
-              className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs sm:text-sm transition ${
+              className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs sm:text-sm transition cursor-pointer ${
                 active ? chipActive : chipInactive
               }`}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="h-4 w-4 shrink-0" />
               <span>{label}</span>
             </button>
           );
@@ -615,7 +662,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       {shownError && (
         <div
           role="alert"
-          className={`rounded-xl border px-3.5 py-2.5 text-sm font-semibold space-y-2 ${
+          className={`rounded-xl border px-3.5 py-2.5 text-xs sm:text-sm font-semibold space-y-2 ${
             isChalk
               ? 'border-rose-400/60 bg-rose-500/20 text-rose-200'
               : 'border-rose-300 bg-rose-50 text-rose-700'
@@ -634,7 +681,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                   color: myColor,
                 });
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-blue-700"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-blue-700 cursor-pointer"
             >
               <Eye className="h-4 w-4" />
               {t.spectatorJoinBtn}
@@ -643,49 +690,48 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         </div>
       )}
 
-      {/* Zero-Login Guest Account + Identity Section (for Online & AI) */}
+      {/* ISOLATED COMPACT IDENTITY STRIP (Line 1: Slim Name + Symbol pill | Line 2: Compact Color Dots below!) */}
       {mode !== 'local' && (
-        <section className={`rounded-xl border p-4 space-y-3 ${cardCls}`}>
-          {/* Guest Account Status Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5 border-current/10 text-xs">
-            <div className="flex items-center gap-1.5 font-bold opacity-85">
-              <UserCheck
-                className={`h-4 w-4 ${isChalk ? 'text-emerald-300' : 'text-emerald-600'}`}
-              />
-              <span>{t.guestAccountLabel}</span>
-              <code
-                dir="ltr"
-                className={`rounded px-1.5 py-0.5 font-mono text-[11px] ${
-                  isChalk ? 'bg-white/10 text-amber-200' : 'bg-slate-200/80 text-slate-700'
-                }`}
+        <div className="space-y-2" data-testid="setup-identity-compact">
+          {/* Top Isolated Line: Name & Symbol (compact, clean, editable in Profile!) */}
+          {hasRegisteredIdentity ? (
+            <div
+              className={`inline-flex flex-wrap items-center gap-2 rounded-xl border px-3 py-1.5 ${cardCls}`}
+            >
+              <span
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-sm font-extrabold text-white font-hand-ar"
+                style={{ backgroundColor: myColor }}
               >
-                {guestProfile.guestId}
-              </code>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {guestProfile.stats.gamesPlayed > 0 && (
-                <span className="text-[11px] font-semibold opacity-75">
-                  {guestProfile.stats.wins} {t.guestStatsWins} • {guestProfile.stats.gamesPlayed}{' '}
-                  {t.guestStatsGames} • {guestProfile.stats.boxesClosed} {t.guestStatsBoxes}
+                {displayInitial}
+              </span>
+              <span className="text-sm font-extrabold">{myName}</span>
+              {isDots && (
+                <span
+                  className={`rounded-md px-1.5 py-0.5 text-xs font-black font-hand-ar ${
+                    isChalk ? 'bg-white/10 text-amber-200' : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {myInitial}
                 </span>
               )}
-              {(myName || myInitial) && (
+              {onOpenProfileEdit && (
                 <button
                   type="button"
-                  onClick={handleClearFields}
-                  className="inline-flex items-center gap-1 rounded-md border border-current/20 px-2 py-0.5 text-[11px] font-semibold opacity-80 hover:opacity-100"
+                  data-testid="setup-edit-identity-btn"
+                  onClick={onOpenProfileEdit}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition cursor-pointer ${
+                    isChalk
+                      ? 'bg-white/10 text-amber-200 hover:bg-white/20'
+                      : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+                  }`}
                 >
-                  <Eraser className="h-3 w-3" />
-                  {t.clearIdentity}
+                  <Pencil className="h-3 w-3" />
+                  <span>{lang === 'ar' ? 'تعديل' : 'Edit'}</span>
                 </button>
               )}
             </div>
-          </div>
-
-          <div className={`grid grid-cols-1 ${isDots ? 'sm:grid-cols-3' : ''} gap-3`}>
-            <div className={isDots ? 'sm:col-span-2' : ''}>
-              <label className="mb-1 block text-xs font-bold opacity-80">{t.yourName}</label>
+          ) : (
+            <div className={`inline-flex flex-wrap items-center gap-2 rounded-xl border p-2 ${cardCls}`}>
               <input
                 ref={nameInputRef}
                 type="text"
@@ -696,31 +742,32 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                   setMyName(e.target.value);
                   setValidationError(null);
                 }}
-                className={`w-full rounded-lg border px-3 py-2 text-sm outline-none transition ${inputCls}`}
+                className={`w-40 sm:w-48 rounded-lg border px-2.5 py-1.5 text-xs sm:text-sm font-semibold outline-none ${inputCls}`}
               />
-            </div>
-            {isDots && (
-              <div>
-                <label className="mb-1 block text-xs font-bold opacity-80">{t.yourInitial}</label>
+              {isDots && (
                 <input
                   ref={initialInputRef}
                   type="text"
                   maxLength={2}
                   value={myInitial}
-                  placeholder={t.yourInitialPlaceholder}
+                  placeholder={lang === 'ar' ? 'الرمز' : 'M'}
                   onChange={(e) => {
                     setMyInitial(e.target.value);
                     setValidationError(null);
                   }}
-                  className={`w-full rounded-lg border px-3 py-2 text-center text-lg font-bold font-hand-ar outline-none transition ${inputCls}`}
+                  className={`w-16 rounded-lg border px-2 py-1.5 text-center text-sm font-bold font-hand-ar outline-none ${inputCls}`}
                 />
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
-          <div>
-            <label className="mb-1.5 block text-xs font-bold opacity-80">{t.penColor}</label>
-            <div className="grid grid-cols-8 sm:flex sm:flex-wrap gap-1.5 sm:gap-2">
+          {/* Compact Color Row Below (Small neat pill — NOT stretched wide!) */}
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-bold opacity-70">{lang === 'ar' ? 'اللون:' : 'Color:'}</span>
+            <div
+              data-testid="setup-color-strip"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 ${cardCls}`}
+            >
               {PEN_COLORS.map((c) => (
                 <button
                   key={c.id}
@@ -730,7 +777,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                     setMyColor(c.hex);
                     onUpdateGuest({ color: c.hex });
                   }}
-                  className={`h-7 w-7 sm:h-8 sm:w-8 justify-self-center rounded-full transition ${
+                  className={`h-5 w-5 sm:h-6 sm:w-6 rounded-full transition-transform cursor-pointer ${
                     myColor === c.hex
                       ? 'ring-2 ring-offset-2 ring-blue-500 scale-110'
                       : 'opacity-80 hover:opacity-100'
@@ -740,7 +787,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
               ))}
             </div>
           </div>
-        </section>
+        </div>
       )}
 
       {/* Online Sub-Tabs: Clean Separation Between Create Room vs Join with Code */}
@@ -1010,43 +1057,41 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         </section>
       )}
 
-      {/* Board Settings (hidden when merely Joining an existing room by code!) */}
+      {/* Board Settings: Clean Essential Controls + Collapsible Advanced Options */}
       {!(mode === 'online' && onlineSubTab === 'join') && (
-      <section className={`rounded-xl border p-4 space-y-4 ${cardCls}`}>
+      <section className={`rounded-xl border p-3.5 space-y-3 ${cardCls}`}>
+        {/* PRIMARY ESSENTIAL SETTING (1 concise row per game) */}
         {isChess ? (
-          <div className="space-y-2.5">
-            <p className="text-xs font-semibold opacity-80">{t.chessLobbyHint}</p>
-            <div>
-              <label className="mb-1.5 block text-xs font-bold opacity-80">{t.chessClockLabel}</label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                {CHESS_CLOCK_PRESETS.map((preset) => {
-                  const active =
-                    (chessClock === null && preset.clock === null) ||
-                    (chessClock !== null &&
-                      preset.clock !== null &&
-                      chessClock.initialSec === preset.clock.initialSec &&
-                      chessClock.incrementSec === preset.clock.incrementSec);
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      data-testid={`chess-clock-preset-${preset.id}`}
-                      onClick={() => setChessClock(preset.clock)}
-                      className={`rounded-lg border px-2 py-1.5 text-xs transition ${
-                        active ? chipActive : chipInactive
-                      }`}
-                    >
-                      {lang === 'ar' ? preset.labelAr : preset.labelEn}
-                    </button>
-                  );
-                })}
-              </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-bold opacity-80">{t.chessClockLabel}</label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {CHESS_CLOCK_PRESETS.map((preset) => {
+                const active =
+                  (chessClock === null && preset.clock === null) ||
+                  (chessClock !== null &&
+                    preset.clock !== null &&
+                    chessClock.initialSec === preset.clock.initialSec &&
+                    chessClock.incrementSec === preset.clock.incrementSec);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    data-testid={`chess-clock-preset-${preset.id}`}
+                    onClick={() => setChessClock(preset.clock)}
+                    className={`rounded-lg border px-2 py-1.5 text-xs transition cursor-pointer ${
+                      active ? chipActive : chipInactive
+                    }`}
+                  >
+                    {lang === 'ar' ? preset.labelAr : preset.labelEn}
+                  </button>
+                );
+              })}
             </div>
           </div>
         ) : isXO ? (
           <div>
             <label className="mb-1.5 block text-xs font-bold opacity-80">{t.xoModeLabel}</label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               {XO_MODE_PRESETS.map((preset) => {
                 const active = xoMode === preset.id;
                 return (
@@ -1055,70 +1100,20 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                     type="button"
                     data-testid={`xo-mode-${preset.id}`}
                     onClick={() => setXoMode(preset.id)}
-                    className={`flex flex-col items-start rounded-lg border px-3 py-2 text-start transition ${
+                    className={`rounded-lg border px-2.5 py-2 text-start text-xs font-bold transition cursor-pointer ${
                       active ? chipActive : chipInactive
                     }`}
                   >
-                    <span className="text-xs font-bold">
-                      {lang === 'ar' ? preset.labelAr : preset.labelEn}
-                    </span>
-                    <span className="mt-0.5 text-[10px] opacity-75">
-                      {lang === 'ar' ? preset.descAr : preset.descEn}
-                    </span>
+                    {lang === 'ar' ? preset.labelAr : preset.labelEn}
                   </button>
                 );
               })}
             </div>
           </div>
-        ) : isSnakes ? (
-          <div className="space-y-2.5">
-            <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
-              <span>{t.snakesExtraTurnOnSixLabel}</span>
-              <input
-                type="checkbox"
-                data-testid="snakes-extra-six-toggle"
-                checked={snakesExtraTurnOnSix}
-                onChange={(e) => setSnakesExtraTurnOnSix(e.target.checked)}
-                className="h-4 w-4 accent-blue-600"
-              />
-            </label>
-            <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
-              <span>{t.snakesExactFinishLabel}</span>
-              <input
-                type="checkbox"
-                checked={snakesExactFinish}
-                onChange={(e) => setSnakesExactFinish(e.target.checked)}
-                className="h-4 w-4 accent-blue-600"
-              />
-            </label>
-            {snakesExtraTurnOnSix && (
-              <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
-                <span>{t.snakesTripleSixLabel}</span>
-                <input
-                  type="checkbox"
-                  checked={snakesTripleSixPenalty}
-                  onChange={(e) => setSnakesTripleSixPenalty(e.target.checked)}
-                  className="h-4 w-4 accent-blue-600"
-                />
-              </label>
-            )}
-          </div>
-        ) : isUno ? (
-          <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
-            <span>{t.unoStackingLabel}</span>
-            <input
-              type="checkbox"
-              checked={unoAllowStacking}
-              onChange={(e) => setUnoAllowStacking(e.target.checked)}
-              className="h-4 w-4 accent-blue-600"
-            />
-          </label>
-        ) : isRummy51 ? (
-          <p className="text-xs font-semibold opacity-80">{t.rummy51RulesHint}</p>
-        ) : (
+        ) : isDots ? (
           <div>
             <label className="mb-1.5 block text-xs font-bold opacity-80">{t.gridSize}</label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {PRESET_GRIDS.map((g) => {
                 const active = boxRows === g.boxRows && boxCols === g.boxCols;
                 return (
@@ -1129,7 +1124,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                       setBoxRows(g.boxRows);
                       setBoxCols(g.boxCols);
                     }}
-                    className={`rounded-lg border px-2.5 py-2 text-xs transition ${
+                    className={`rounded-lg border px-2 py-1.5 text-xs transition cursor-pointer ${
                       active ? chipActive : chipInactive
                     }`}
                   >
@@ -1139,104 +1134,10 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
               })}
             </div>
           </div>
-        )}
-
-        {(isDots || isXO) && (
-          <div className={`grid grid-cols-1 ${isDots ? 'sm:grid-cols-2' : ''} gap-3`}>
-            {isDots && (
-              <div>
-                <label className="mb-1.5 block text-xs font-bold opacity-80">{t.variant}</label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setVariant('classic')}
-                    className={`rounded-lg border px-2 py-1.5 text-xs transition ${
-                      variant === 'classic' ? chipActive : chipInactive
-                    }`}
-                  >
-                    {t.variantClassic}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVariant('random-start')}
-                    className={`rounded-lg border px-2 py-1.5 text-xs transition ${
-                      variant === 'random-start' ? chipActive : chipInactive
-                    }`}
-                  >
-                    {t.variantRandom}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label className="mb-1.5 block text-xs font-bold opacity-80">{t.blitzTimer}</label>
-              <div className="grid grid-cols-4 gap-1">
-                {BLITZ_OPTIONS.map((sec) => (
-                  <button
-                    key={String(sec)}
-                    type="button"
-                    onClick={() => setBlitzSeconds(sec)}
-                    className={`rounded-lg border px-1.5 py-1.5 text-xs transition ${
-                      blitzSeconds === sec ? chipActive : chipInactive
-                    }`}
-                  >
-                    {sec === null ? t.blitzOff : `${sec}s`}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {isDots && (
-          <div>
-            <label className="mb-1.5 block text-xs font-bold opacity-80">
-              {t.dotsTotalClockLabel}
-            </label>
-            <div className="grid grid-cols-4 gap-1.5">
-              {DOTS_TOTAL_CLOCK_OPTIONS.map((sec) => (
-                <button
-                  key={String(sec)}
-                  type="button"
-                  onClick={() => setDotsTotalClockSec(sec)}
-                  className={`rounded-lg border px-1.5 py-1.5 text-xs transition ${
-                    dotsTotalClockSec === sec ? chipActive : chipInactive
-                  }`}
-                >
-                  {sec === null ? t.dotsTotalClockOff : `${sec / 60}m`}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Mini-Tournament Selector (Best of 3 / Best of 5) */}
-        <div>
-          <label className="mb-1.5 block text-xs font-bold opacity-80">{t.tournamentLabel}</label>
-          <div className="grid grid-cols-3 gap-1.5">
-            {TOURNAMENT_OPTIONS.map((target) => (
-              <button
-                key={String(target)}
-                type="button"
-                data-testid={`tournament-target-${target ?? 'open'}`}
-                onClick={() => setSeriesTargetWins(target)}
-                className={`rounded-lg border px-2 py-1.5 text-xs transition ${
-                  seriesTargetWins === target ? chipActive : chipInactive
-                }`}
-              >
-                {target === null
-                  ? t.tournamentOpen
-                  : target === 2
-                    ? t.tournamentBo3
-                    : t.tournamentBo5}
-              </button>
-            ))}
-          </div>
-        </div>
+        ) : null}
 
         {mode === 'online' && supportsMultiplayer && (
-          <div className="flex items-center justify-between pt-1">
+          <div className="flex items-center justify-between">
             <span className="text-xs font-bold opacity-80">{t.maxPlayers}</span>
             <div className="flex gap-1.5">
               {[2, 3, 4].map((n) => (
@@ -1244,7 +1145,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                   key={n}
                   type="button"
                   onClick={() => setMaxPlayers(n)}
-                  className={`rounded-lg border px-3 py-1 text-xs transition ${
+                  className={`rounded-lg border px-3 py-1 text-xs transition cursor-pointer ${
                     maxPlayers === n ? chipActive : chipInactive
                   }`}
                 >
@@ -1254,6 +1155,174 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             </div>
           </div>
         )}
+
+        {/* COLLAPSIBLE ADVANCED OPTIONS (keeps primary Create/Start button above the fold!) */}
+        <div className="border-t pt-2.5 border-current/10">
+          <button
+            type="button"
+            data-testid="setup-advanced-toggle"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 text-xs font-bold opacity-85 hover:opacity-100 cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{lang === 'ar' ? 'خيارات إضافية' : 'More Options'}</span>
+              {!showAdvanced && advancedSummaryChips.length > 0 && (
+                <span className="text-[10px] font-semibold opacity-70">
+                  ({advancedSummaryChips.join(' · ')})
+                </span>
+              )}
+            </span>
+            <ChevronDown
+              className={`h-4 w-4 transition-transform ${showAdvanced ? 'rotate-180' : ''}`}
+            />
+          </button>
+
+          {showAdvanced && (
+            <div className="mt-3 space-y-3">
+              {isSnakes && (
+                <div className="space-y-2">
+                  <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+                    <span>{t.snakesExtraTurnOnSixLabel}</span>
+                    <input
+                      type="checkbox"
+                      data-testid="snakes-extra-six-toggle"
+                      checked={snakesExtraTurnOnSix}
+                      onChange={(e) => setSnakesExtraTurnOnSix(e.target.checked)}
+                      className="h-4 w-4 accent-blue-600"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+                    <span>{t.snakesExactFinishLabel}</span>
+                    <input
+                      type="checkbox"
+                      checked={snakesExactFinish}
+                      onChange={(e) => setSnakesExactFinish(e.target.checked)}
+                      className="h-4 w-4 accent-blue-600"
+                    />
+                  </label>
+                  {snakesExtraTurnOnSix && (
+                    <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+                      <span>{t.snakesTripleSixLabel}</span>
+                      <input
+                        type="checkbox"
+                        checked={snakesTripleSixPenalty}
+                        onChange={(e) => setSnakesTripleSixPenalty(e.target.checked)}
+                        className="h-4 w-4 accent-blue-600"
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {isUno && (
+                <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+                  <span>{t.unoStackingLabel}</span>
+                  <input
+                    type="checkbox"
+                    checked={unoAllowStacking}
+                    onChange={(e) => setUnoAllowStacking(e.target.checked)}
+                    className="h-4 w-4 accent-blue-600"
+                  />
+                </label>
+              )}
+
+              {(isDots || isXO) && (
+                <div className={`grid grid-cols-1 ${isDots ? 'sm:grid-cols-2' : ''} gap-3`}>
+                  {isDots && (
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold opacity-80">{t.variant}</label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setVariant('classic')}
+                          className={`rounded-lg border px-2 py-1.5 text-xs transition cursor-pointer ${
+                            variant === 'classic' ? chipActive : chipInactive
+                          }`}
+                        >
+                          {t.variantClassic}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVariant('random-start')}
+                          className={`rounded-lg border px-2 py-1.5 text-xs transition cursor-pointer ${
+                            variant === 'random-start' ? chipActive : chipInactive
+                          }`}
+                        >
+                          {t.variantRandom}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold opacity-80">{t.blitzTimer}</label>
+                    <div className="grid grid-cols-4 gap-1">
+                      {BLITZ_OPTIONS.map((sec) => (
+                        <button
+                          key={String(sec)}
+                          type="button"
+                          onClick={() => setBlitzSeconds(sec)}
+                          className={`rounded-lg border px-1.5 py-1.5 text-xs transition cursor-pointer ${
+                            blitzSeconds === sec ? chipActive : chipInactive
+                          }`}
+                        >
+                          {sec === null ? t.blitzOff : `${sec}s`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {isDots && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold opacity-80">
+                    {t.dotsTotalClockLabel}
+                  </label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {DOTS_TOTAL_CLOCK_OPTIONS.map((sec) => (
+                      <button
+                        key={String(sec)}
+                        type="button"
+                        onClick={() => setDotsTotalClockSec(sec)}
+                        className={`rounded-lg border px-1.5 py-1.5 text-xs transition cursor-pointer ${
+                          dotsTotalClockSec === sec ? chipActive : chipInactive
+                        }`}
+                      >
+                        {sec === null ? t.dotsTotalClockOff : `${sec / 60}m`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Mini-Tournament Selector (Best of 3 / Best of 5) */}
+              <div>
+                <label className="mb-1.5 block text-xs font-bold opacity-80">{t.tournamentLabel}</label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {TOURNAMENT_OPTIONS.map((target) => (
+                    <button
+                      key={String(target)}
+                      type="button"
+                      data-testid={`tournament-target-${target ?? 'open'}`}
+                      onClick={() => setSeriesTargetWins(target)}
+                      className={`rounded-lg border px-2 py-1.5 text-xs transition cursor-pointer ${
+                        seriesTargetWins === target ? chipActive : chipInactive
+                      }`}
+                    >
+                      {target === null
+                        ? t.tournamentOpen
+                        : target === 2
+                          ? t.tournamentBo3
+                          : t.tournamentBo5}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
       </section>
       )}
 
