@@ -105,6 +105,8 @@ import { Rummy51Board } from './components/Rummy51Board';
 import { ProfileModal } from './components/ProfileModal';
 import { WelcomeProfileModal } from './components/WelcomeProfileModal';
 import { RulesModal, type RulesModalTab } from './components/RulesModal';
+import { InstallAppModal } from './components/InstallAppModal';
+import { usePwaInstall } from './hooks/usePwaInstall';
 
 const QUICK_EMOJIS = ['👏', '🔥', '😅', '🎯', '🧠'];
 
@@ -283,6 +285,7 @@ export const App: React.FC = () => {
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileEditMode, setProfileEditMode] = useState(false);
   const [rulesModalTab, setRulesModalTab] = useState<RulesModalTab | null>(null);
+  const pwaInstall = usePwaInstall();
   const [hubQuickJoinError, setHubQuickJoinError] = useState<string | null>(null);
   const [hubQuickJoinBusy, setHubQuickJoinBusy] = useState(false);
   const [pendingExitAction, setPendingExitAction] = useState<(() => void) | null>(null);
@@ -2075,6 +2078,7 @@ export const App: React.FC = () => {
     hasOnlineRoom: Boolean(onlineRoom),
     profileOpen,
     rulesOpen: Boolean(rulesModalTab),
+    installOpen: pwaInstall.showGuideModal,
     exitOpen: Boolean(pendingExitAction),
     leaveOnline: handleLeaveOnlineRoom,
     exitLocal: handleExitLocal,
@@ -2086,6 +2090,7 @@ export const App: React.FC = () => {
     hasOnlineRoom: Boolean(onlineRoom),
     profileOpen,
     rulesOpen: Boolean(rulesModalTab),
+    installOpen: pwaInstall.showGuideModal,
     exitOpen: Boolean(pendingExitAction),
     leaveOnline: handleLeaveOnlineRoom,
     exitLocal: handleExitLocal,
@@ -2114,6 +2119,11 @@ export const App: React.FC = () => {
       }
       if (snap.rulesOpen) {
         setRulesModalTab(null);
+        window.history.pushState({ agyView: snap.logicalView }, '', window.location.href);
+        return;
+      }
+      if (snap.installOpen) {
+        pwaInstall.setShowGuideModal(false);
         window.history.pushState({ agyView: snap.logicalView }, '', window.location.href);
         return;
       }
@@ -2292,6 +2302,8 @@ export const App: React.FC = () => {
       }}
       onOpenRules={() => setRulesModalTab('rules')}
       onOpenLegal={() => setRulesModalTab('legal')}
+      showInstallBtn={!pwaInstall.isInstalled}
+      onInstallApp={pwaInstall.triggerInstall}
       onExitMatch={() =>
         requestProtectedExit(onlineRoom ? handleLeaveOnlineRoom : handleExitLocal)
       }
@@ -3464,6 +3476,15 @@ export const App: React.FC = () => {
           theme={theme}
           lang={lang}
           onClose={() => setRulesModalTab(null)}
+        />
+      )}
+
+      {pwaInstall.showGuideModal && (
+        <InstallAppModal
+          platform={pwaInstall.platform}
+          theme={theme}
+          lang={lang}
+          onClose={() => pwaInstall.setShowGuideModal(false)}
         />
       )}
 

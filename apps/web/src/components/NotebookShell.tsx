@@ -21,6 +21,7 @@ import {
   Scale,
   ArrowRight,
   ArrowLeft,
+  Download,
 } from 'lucide-react';
 import type { GameType } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
@@ -39,6 +40,8 @@ interface NotebookShellProps {
   onOpenProfile?: () => void;
   onOpenRules?: () => void;
   onOpenLegal?: () => void;
+  onInstallApp?: () => void;
+  showInstallBtn?: boolean;
   onExitMatch?: () => void;
   onToggleLang: () => void;
   onChangeTheme: (theme: BoardTheme) => void;
@@ -60,6 +63,8 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
   onOpenProfile,
   onOpenRules,
   onOpenLegal,
+  onInstallApp,
+  showInstallBtn = false,
   onExitMatch,
   onToggleLang,
   onChangeTheme,
@@ -427,32 +432,50 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
               </div>
             </div>
 
-            {/* Secondary Controls Row: Profile + Theme + Sound + Language */}
+            {/* Secondary Controls Row: Profile + Install + Theme + Sound + Language */}
             <div className="flex flex-wrap items-center justify-between gap-1.5">
-              {onOpenProfile ? (
-                <button
-                  type="button"
-                  data-testid="open-profile-btn"
-                  onClick={onOpenProfile}
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition ${btnBase}`}
-                >
-                  <Award className={`h-3.5 w-3.5 ${isChalk ? 'text-amber-300' : 'text-amber-600'}`} />
-                  <span>{t.profileTitle}</span>
-                  {badgesCount > 0 && (
-                    <span
-                      className={`rounded-full px-1.5 text-[10px] font-extrabold ${
-                        isChalk
-                          ? 'bg-amber-300 text-slate-950'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {badgesCount}
-                    </span>
-                  )}
-                </button>
-              ) : (
-                <span />
-              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {onOpenProfile && (
+                  <button
+                    type="button"
+                    data-testid="open-profile-btn"
+                    onClick={onOpenProfile}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition cursor-pointer ${btnBase}`}
+                  >
+                    <Award className={`h-3.5 w-3.5 ${isChalk ? 'text-amber-300' : 'text-amber-600'}`} />
+                    <span>{t.profileTitle}</span>
+                    {badgesCount > 0 && (
+                      <span
+                        className={`rounded-full px-1.5 text-[10px] font-extrabold ${
+                          isChalk
+                            ? 'bg-amber-300 text-slate-950'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {badgesCount}
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                {showInstallBtn && onInstallApp && (
+                  <button
+                    type="button"
+                    data-testid="install-app-btn"
+                    onClick={onInstallApp}
+                    aria-label={lang === 'ar' ? 'تثبيت التطبيق' : 'Install App'}
+                    title={lang === 'ar' ? 'تثبيت التطبيق على جهازك' : 'Install App'}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-extrabold transition cursor-pointer ${
+                      isChalk
+                        ? 'border-emerald-300/45 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
+                        : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                    }`}
+                  >
+                    <Download className="h-3.5 w-3.5 shrink-0" />
+                    <span>{lang === 'ar' ? 'تثبيت التطبيق' : 'Install App'}</span>
+                  </button>
+                )}
+              </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
                 <div

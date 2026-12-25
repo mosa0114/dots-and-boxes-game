@@ -1,8 +1,17 @@
-const CACHE_NAME = 'dots-and-boxes-v23';
+const CACHE_NAME = 'dots-and-boxes-v24';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['./manifest.json', './icon.svg'])),
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        cache.addAll([
+          './manifest.json',
+          './icon.svg',
+          './apple-touch-icon.png',
+          './icon-192.png',
+        ]),
+      ),
   );
   self.skipWaiting();
 });
