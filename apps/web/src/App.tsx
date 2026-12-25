@@ -637,8 +637,6 @@ export const App: React.FC = () => {
           const mc = room.unoState.moveCount;
           if (mc > prevMoveCountRef.current) {
             if (room.unoState.status === 'finished') playWinFanfare();
-            else if (room.unoState.lastAction?.type === 'uno-call') playUnoShout();
-            else playCardFlip();
             prevMoveCountRef.current = mc;
           }
         } else if (room.rummy51State) {
@@ -1365,6 +1363,18 @@ export const App: React.FC = () => {
     const reqId = ++aiReqIdRef.current;
     const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
     let cancelled = false;
+    const lastAct = localUnoState.lastAction;
+    const wasDramaticAction = Boolean(
+      lastAct &&
+        (lastAct.type === 'accept-draw' ||
+          lastAct.type === 'uno-catch' ||
+          lastAct.type === 'challenge-guilty' ||
+          lastAct.type === 'challenge-innocent' ||
+          (lastAct.type === 'play' &&
+            lastAct.card &&
+            ['skip', 'reverse', 'draw2', 'wild4', 'wild'].includes(lastAct.card.value))),
+    );
+    const aiPaceMs = wasDramaticAction ? 1150 : 860;
     const timer = window.setTimeout(() => {
       if (cancelled || !worker) return;
       const handleMsg = (ev: MessageEvent<{ requestId: number; move: UnoAIDecision | null }>) => {
@@ -1374,18 +1384,14 @@ export const App: React.FC = () => {
         const m = ev.data.move;
         if (m.kind === 'play') {
           if (m.shouldCallUno) {
-            playUnoShout();
             commitLocalUnoAction({ type: 'call-uno' }, current.id);
           }
-          playCardFlip();
           commitLocalUnoAction({ type: 'play', cardId: m.cardId, chosenColor: m.chosenColor }, current.id);
         } else if (m.kind === 'draw') {
-          playCardFlip();
           commitLocalUnoAction({ type: 'draw' }, current.id);
         } else if (m.kind === 'pass') {
           commitLocalUnoAction({ type: 'pass' }, current.id);
         } else if (m.kind === 'catch') {
-          playUnoShout();
           commitLocalUnoAction({ type: 'catch-uno' }, current.id);
         } else if (m.kind === 'challenge') {
           commitLocalUnoAction({ type: 'challenge', doChallenge: m.acceptChallenge }, current.id);
@@ -1393,7 +1399,7 @@ export const App: React.FC = () => {
       };
       worker.addEventListener('message', handleMsg);
       worker.postMessage({ kind: 'uno', requestId: reqId, state: localUnoState, difficulty });
-    }, 520);
+    }, aiPaceMs);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -3115,21 +3121,6 @@ export const App: React.FC = () => {
             </button>
           </div>
 
-          <ScoreBar
-            state={genericToScoreView(onlineRoom.unoState, onlineRoom.seriesStats)}
-            gameType="uno"
-            compactMode
-            hideTurnBar
-            theme={theme}
-            lang={lang}
-            isOnline
-            myPlayerId={myPlayerId ?? undefined}
-            toastText={toastText}
-            seriesStats={onlineRoom.seriesStats}
-            seriesTargetWins={onlineRoom.settings.seriesTargetWins ?? null}
-            roundNumber={onlineRoom.roundNumber}
-          />
-
           <UnoBoard
             state={onlineRoom.unoState}
             viewerPlayerId={isSpectator ? null : myPlayerId}
@@ -3139,6 +3130,9 @@ export const App: React.FC = () => {
             theme={theme}
             lang={lang}
             spectatorMode={isSpectator}
+            roundNumber={onlineRoom.roundNumber}
+            seriesStats={onlineRoom.seriesStats}
+            seriesTargetWins={onlineRoom.settings.seriesTargetWins ?? null}
           />
 
           <div className="mt-4 flex flex-wrap items-center gap-1 border-t pt-3 border-current/10">
@@ -3331,21 +3325,6 @@ export const App: React.FC = () => {
       {/* VIEW 4E: Active Local / AI UNO Match */}
       {localUnoState && (
         <div>
-          <ScoreBar
-            state={genericToScoreView(localUnoState, localSeriesStats)}
-            gameType="uno"
-            compactMode
-            hideTurnBar
-            theme={theme}
-            lang={lang}
-            myPlayerId={localUnoState.players.some((p) => p.isAI) ? 'human' : undefined}
-            isAIThinking={isAIThinking}
-            toastText={toastText}
-            seriesStats={localSeriesStats}
-            seriesTargetWins={localSeriesTargetWins}
-            roundNumber={localRoundNumber}
-          />
-
           <UnoBoard
             state={localUnoState}
             viewerPlayerId={
@@ -3366,6 +3345,9 @@ export const App: React.FC = () => {
             theme={theme}
             lang={lang}
             aiThinking={isAIThinking}
+            roundNumber={localRoundNumber}
+            seriesStats={localSeriesStats}
+            seriesTargetWins={localSeriesTargetWins}
           />
 
           {localUnoState.status === 'finished' && (

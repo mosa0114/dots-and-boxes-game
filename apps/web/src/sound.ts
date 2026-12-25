@@ -264,3 +264,107 @@ export function playUnoShout() {
     osc.stop(now + i * 0.065 + 0.27);
   });
 }
+
+/** Punchy UNO card slap onto the discard stack */
+export function playUnoCardSlap() {
+  playCardFlip();
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(220, now);
+  osc.frequency.exponentialRampToValueAtTime(95, now + 0.06);
+  gain.gain.setValueAtTime(0.12, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.08);
+}
+
+/** Crisp double-block tone for UNO Skip (⊘) */
+export function playUnoSkip() {
+  triggerHaptic('check');
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  [440, 311.13].forEach((f, i) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(f, now + i * 0.08);
+    gain.gain.setValueAtTime(0.001, now + i * 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.07, now + i * 0.08 + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.09);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + i * 0.08);
+    osc.stop(now + i * 0.08 + 0.1);
+  });
+}
+
+/** Swirling pitch bend for UNO Reverse (⇄) */
+export function playUnoReverse() {
+  triggerHaptic('tap');
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(340, now);
+  osc.frequency.exponentialRampToValueAtTime(680, now + 0.11);
+  osc.frequency.exponentialRampToValueAtTime(420, now + 0.22);
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.exponentialRampToValueAtTime(0.11, now + 0.04);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.26);
+}
+
+/** Rapid cascading flips when hit with +2 / +4 / +6 penalty */
+export function playUnoPenalty(count = 2) {
+  triggerHaptic('check');
+  const ctx = getCtx();
+  if (!ctx) return;
+  const steps = Math.min(6, Math.max(2, count));
+  const now = ctx.currentTime;
+  for (let i = 0; i < steps; i++) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(310 - i * 24, now + i * 0.065);
+    gain.gain.setValueAtTime(0.001, now + i * 0.065);
+    gain.gain.exponentialRampToValueAtTime(0.11, now + i * 0.065 + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.065 + 0.07);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + i * 0.065);
+    osc.stop(now + i * 0.065 + 0.08);
+  }
+}
+
+/** Shimmering chord on Wild color selection */
+export function playUnoWildColor() {
+  triggerHaptic('combo');
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(f, now + i * 0.04);
+    gain.gain.setValueAtTime(0.001, now + i * 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.09, now + i * 0.04 + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.04 + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + i * 0.04);
+    osc.stop(now + i * 0.04 + 0.24);
+  });
+}

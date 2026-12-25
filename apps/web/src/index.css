@@ -204,11 +204,84 @@ body {
   contain: layout style;
 }
 
-/* UNO: Dynamic felt tabletop with ambient color halo */
-.arena-uno-felt {
-  background: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0.12), rgba(15, 23, 42, 0.94) 78%);
-  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.24);
+/* UNO: Vibrant Mattel163-inspired arcade tabletop (pure GPU gradient, zero backdrop-blur) */
+.arena-uno-pro {
+  background: radial-gradient(ellipse at 50% 42%, #1d3a7a 0%, #0f2049 52%, #071026 100%);
+  box-shadow: 0 12px 28px rgba(7, 16, 38, 0.42);
   contain: layout style;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes uno-orbit-cw {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes uno-orbit-ccw {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+.animate-uno-orbit-cw {
+  animation: uno-orbit-cw 18s linear infinite;
+  will-change: transform;
+}
+
+.animate-uno-orbit-ccw {
+  animation: uno-orbit-ccw 18s linear infinite;
+  will-change: transform;
+}
+
+@keyframes uno-fly-bottom {
+  0% { opacity: 0.5; transform: translate3d(0, 76px, 0) scale(0.82) rotate(-10deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(var(--uno-rot, 0deg)); }
+}
+
+@keyframes uno-fly-top {
+  0% { opacity: 0.5; transform: translate3d(0, -72px, 0) scale(0.76) rotate(10deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(var(--uno-rot, 0deg)); }
+}
+
+@keyframes uno-fly-left {
+  0% { opacity: 0.5; transform: translate3d(-86px, -16px, 0) scale(0.76) rotate(-14deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(var(--uno-rot, 0deg)); }
+}
+
+@keyframes uno-fly-right {
+  0% { opacity: 0.5; transform: translate3d(86px, -16px, 0) scale(0.76) rotate(14deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(var(--uno-rot, 0deg)); }
+}
+
+.animate-uno-fly-bottom { animation: uno-fly-bottom 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-uno-fly-top { animation: uno-fly-top 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-uno-fly-left { animation: uno-fly-left 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-uno-fly-right { animation: uno-fly-right 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@keyframes uno-callout-pop {
+  0% { opacity: 0; transform: scale(0.55) translateY(10px); }
+  20% { opacity: 1; transform: scale(1.08) translateY(0); }
+  80% { opacity: 1; transform: scale(1) translateY(-4px); }
+  100% { opacity: 0; transform: scale(0.92) translateY(-14px); }
+}
+
+.animate-uno-callout {
+  animation: uno-callout-pop 850ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes uno-wheel-bloom {
+  0% { opacity: 0; transform: scale(0.72); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+.animate-uno-wheel-bloom {
+  animation: uno-wheel-bloom 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /* True 3D CSS Tumbling Cube Dice for Snakes & Ladders */
