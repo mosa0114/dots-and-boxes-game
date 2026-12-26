@@ -104,7 +104,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-md rounded-2xl border p-4 sm:p-5 shadow-2xl space-y-4 ${cardBg}`}
+        className={`animate-modal-in w-full max-w-md rounded-2xl border p-4 sm:p-5 shadow-2xl space-y-4 ${cardBg}`}
       >
         {/* Header with Real App Icon */}
         <div className="flex items-center justify-between gap-3 border-b border-current/10 pb-3">

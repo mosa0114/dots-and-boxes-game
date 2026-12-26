@@ -81,7 +81,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-2xl border p-5 shadow-2xl space-y-4 ${
+        className={`animate-modal-in w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-2xl border p-5 shadow-2xl space-y-4 ${
           isChalk
             ? 'border-amber-200/30 bg-[#1c3129] text-white'
             : 'border-slate-300 bg-[#fcfdfd] text-slate-900'

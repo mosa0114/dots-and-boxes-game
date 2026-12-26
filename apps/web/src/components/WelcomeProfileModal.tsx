@@ -49,7 +49,7 @@ export const WelcomeProfileModal: React.FC<WelcomeProfileModalProps> = ({
     >
       <form
         onSubmit={handleSubmit}
-        className={`w-full max-w-sm rounded-2xl border p-5 shadow-2xl space-y-4 ${
+        className={`animate-modal-in w-full max-w-sm rounded-2xl border p-5 shadow-2xl space-y-4 ${
           isChalk
             ? 'border-amber-200/30 bg-[#1c3129] text-white'
             : 'border-slate-200 bg-[#fcfdfd] text-slate-900'
@@ -148,7 +148,7 @@ export const WelcomeProfileModal: React.FC<WelcomeProfileModalProps> = ({
         <button
           type="submit"
           data-testid="welcome-submit-btn"
-          className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-extrabold text-white shadow-md transition hover:bg-blue-700 cursor-pointer"
+          className="btn-game-primary flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-extrabold cursor-pointer"
         >
           <Check className="h-4 w-4" />
           <span>{lang === 'ar' ? 'حفظ والدخول للألعاب' : 'Save & Enter Arcade'}</span>

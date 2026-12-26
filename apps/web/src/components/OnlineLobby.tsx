@@ -635,7 +635,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             type="button"
             disabled={room.players.length < 2}
             onClick={onStartGame}
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm sm:text-base font-extrabold text-white shadow-md transition hover:bg-blue-700 disabled:opacity-50"
+            className="btn-game-primary flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm sm:text-base font-extrabold disabled:opacity-50 cursor-pointer"
           >
             <Play className="h-5 w-5" />
             {room.players.length < 2 ? t.needTwoPlayers : t.startMatch}

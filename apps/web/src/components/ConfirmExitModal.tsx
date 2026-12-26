@@ -26,7 +26,7 @@ export const ConfirmExitModal: React.FC<ConfirmExitModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-sm rounded-2xl border p-5 shadow-2xl space-y-4 text-center ${
+        className={`animate-modal-in w-full max-w-sm rounded-2xl border p-5 shadow-2xl space-y-4 text-center ${
           isChalk
             ? 'border-amber-200/30 bg-[#1c3129] text-white'
             : 'border-slate-300 bg-[#fcfdfd] text-slate-900'

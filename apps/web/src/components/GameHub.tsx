@@ -225,7 +225,7 @@ export const GameHub: React.FC<GameHubProps> = ({
           {items.length} {lang === 'ar' ? 'ألعاب' : 'Games'}
         </span>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="@container grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         {items.map((card) => {
           const gStats = guestProfile.stats.perGame[card.id];
           const elo = gStats?.elo || INITIAL_ELO;
@@ -236,10 +236,10 @@ export const GameHub: React.FC<GameHubProps> = ({
               type="button"
               data-testid={`hub-card-${card.id}`}
               onClick={() => onSelectGame(card.id)}
-              className={`group relative flex flex-col overflow-hidden rounded-2xl border-2 text-start transition-all duration-200 hover:-translate-y-1 hover:shadow-xl active:scale-[0.99] cursor-pointer ${
+              className={`game-hub-card group relative flex flex-col overflow-hidden rounded-[18px] border-2 text-start cursor-pointer ${
                 isChalk
                   ? 'border-white/15 bg-black/25 text-white'
-                  : 'border-slate-200/90 bg-white text-slate-900 shadow-xs'
+                  : 'border-slate-200/90 bg-white text-slate-900'
               } ${card.borderAccent}`}
             >
               {/* Visual Artwork Header */}
@@ -272,7 +272,7 @@ export const GameHub: React.FC<GameHubProps> = ({
                       {lang === 'ar' ? card.playersAr : card.playersEn}
                     </span>
                     <span
-                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-black ${
+                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
                         isChalk ? 'bg-amber-300/20 text-amber-200' : 'bg-amber-100 text-amber-800'
                       }`}
                     >
@@ -280,7 +280,7 @@ export const GameHub: React.FC<GameHubProps> = ({
                     </span>
                   </div>
 
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-extrabold text-white transition group-hover:bg-blue-700">
+                  <span className="btn-game-primary inline-flex items-center gap-1 rounded-lg px-3 py-1 text-[11px] font-extrabold">
                     <Play className="h-3 w-3" />
                     {lang === 'ar' ? 'العب' : 'Play'}
                   </span>
@@ -294,13 +294,13 @@ export const GameHub: React.FC<GameHubProps> = ({
   );
 
   return (
-    <div data-testid="arcade-game-hub" className="space-y-5">
+    <div data-testid="arcade-game-hub" className="@container animate-view-in space-y-5">
       {/* Compact Player Rank Hero + Quick Join */}
       <div
-        className={`rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
+        className={`rounded-[18px] border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
           isChalk
-            ? 'border-amber-300/25 bg-gradient-to-br from-emerald-950/70 to-black/35 text-white'
-            : 'border-blue-200/90 bg-gradient-to-br from-blue-50/90 via-white to-amber-50/60 text-slate-900'
+            ? 'border-amber-300/25 bg-gradient-to-br from-emerald-950/70 to-black/35 text-white shadow-md'
+            : 'border-blue-200/90 bg-gradient-to-br from-blue-50/90 via-white to-amber-50/60 text-slate-900 shadow-xs'
         }`}
       >
         <button
@@ -374,7 +374,7 @@ export const GameHub: React.FC<GameHubProps> = ({
             <button
               type="submit"
               disabled={!serverConnected || quickJoinBusy || normalizeRoomCode(quickCode).length < 4}
-              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-extrabold text-white transition hover:bg-emerald-700 disabled:opacity-45 cursor-pointer"
+              className="btn-game-success inline-flex shrink-0 items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-extrabold disabled:opacity-45 cursor-pointer"
             >
               <LogIn className="h-3.5 w-3.5" />
               {quickJoinBusy ? '...' : lang === 'ar' ? 'انضم' : 'Join'}

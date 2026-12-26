@@ -196,6 +196,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
   return (
     <div
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
+      data-theme={theme}
       data-focus-mode={focusMode ? 'true' : 'false'}
       className={`min-h-dvh w-full safe-viewport-pad ${
         focusMode ? 'sm:px-2 sm:py-2' : 'sm:px-4 sm:py-5'

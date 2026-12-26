@@ -593,7 +593,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   }
 
   return (
-    <div className="space-y-3.5" data-testid="setup-panel">
+    <div className="@container animate-view-in space-y-3.5" data-testid="setup-panel">
       {/* Slim Top Navigation Bar: Back to Hub + Quick Rules */}
       <div className="flex items-center justify-between gap-2">
         {onBackToHub ? (
@@ -897,7 +897,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             <button
               type="submit"
               disabled={!serverConnected || isBusy}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+              className="btn-game-success inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-extrabold disabled:opacity-50 cursor-pointer"
             >
               <LogIn className="h-4 w-4" />
               {isBusy ? t.connecting : t.joinRoomBtn}
@@ -1333,7 +1333,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             type="button"
             disabled={!serverConnected || isBusy}
             onClick={handleCreateRoom}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-base font-extrabold text-white shadow-md transition hover:bg-blue-700 active:scale-[0.99] disabled:opacity-50"
+            className="btn-game-primary flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3.5 text-base font-extrabold disabled:opacity-50 cursor-pointer"
           >
             <PlusCircle className="h-5 w-5" />
             {isBusy ? t.connecting : t.createRoom}
@@ -1343,7 +1343,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         <button
           type="button"
           onClick={mode === 'ai' ? handleStartAI : handleStartLocal}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-base font-extrabold text-white shadow-md transition hover:bg-blue-700 active:scale-[0.99]"
+          className="btn-game-primary flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3.5 text-base font-extrabold cursor-pointer"
         >
           <Play className="h-5 w-5" />
           {t.startGame}
