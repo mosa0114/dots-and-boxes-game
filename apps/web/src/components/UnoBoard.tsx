@@ -28,9 +28,7 @@ import {
 
 interface UnoBoardProps {
   state: UnoState;
-  /** The player whose hand is shown face-up (null if spectator) */
   viewerPlayerId: string | null;
-  /** True in local Pass & Play when multiple humans share one device */
   isLocalPassAndPlay?: boolean;
   onAction: (action: UnoPlayerAction) => void;
   theme: BoardTheme;
@@ -50,7 +48,6 @@ const COLOR_SORT_ORDER: Record<UnoColor | 'wild', number> = {
   wild: 4,
 };
 
-/** Deterministic slight tilt (-8deg..+8deg) for realistic messy UNO discard pile */
 function cardTiltDeg(cardId: string): number {
   let hash = 0;
   for (let i = 0; i < cardId.length; i++) {
@@ -67,16 +64,16 @@ interface ActionBurst {
 }
 
 const BURST_CLASSES: Record<ActionBurst['tone'], string> = {
-  red: 'bg-rose-600 border-rose-200 text-white',
-  blue: 'bg-sky-600 border-sky-200 text-white',
-  green: 'bg-emerald-600 border-emerald-200 text-white',
+  red: 'bg-rose-600 border-rose-100 text-white',
+  blue: 'bg-sky-600 border-sky-100 text-white',
+  green: 'bg-emerald-600 border-emerald-100 text-white',
   yellow: 'bg-amber-400 border-white text-slate-950',
-  fire: 'bg-gradient-to-r from-rose-600 to-amber-500 border-amber-200 text-white',
+  fire: 'bg-gradient-to-r from-rose-600 to-amber-500 border-amber-100 text-white',
   gold: 'bg-gradient-to-r from-amber-400 to-yellow-300 border-white text-slate-950',
-  neutral: 'bg-slate-900/95 border-white/40 text-white',
+  neutral: 'bg-slate-900 border-white/50 text-white',
 };
 
-/** Interactive Playable UNO Card Wrapper (using authentic UnoCardSvg artwork) */
+/** 100% Opaque Solid Physical UNO Card (uses brightness filter instead of opacity so cards NEVER ghost-bleed!) */
 const PlayableUnoCard = React.memo<{
   card: UnoCard;
   playable: boolean;
@@ -95,12 +92,12 @@ const PlayableUnoCard = React.memo<{
       aria-label={label}
       disabled={disabled || !onClick}
       onClick={onClick}
-      className={`relative shrink-0 w-[64px] h-[96px] sm:w-[76px] sm:h-[114px] rounded-[11px] select-none transition-transform duration-150 focus:outline-none ${
+      className={`relative shrink-0 w-[72px] h-[108px] sm:w-[86px] sm:h-[129px] rounded-[12px] select-none transition-transform duration-150 focus:outline-none ${
         playable
-          ? 'cursor-pointer -translate-y-3 hover:-translate-y-5 active:scale-95 ring-2 ring-amber-300 shadow-[0_8px_18px_rgba(0,0,0,0.45)]'
-          : 'opacity-50 translate-y-1 cursor-not-allowed shadow-sm'
-      } ${highlighted ? 'ring-3 ring-emerald-400 -translate-y-4 shadow-[0_0_20px_rgba(52,211,153,0.65)]' : ''} ${
-        selected ? 'ring-4 ring-white -translate-y-5 scale-105' : ''
+          ? 'cursor-pointer -translate-y-4 hover:-translate-y-6 active:scale-95 ring-3 ring-amber-300 shadow-[0_12px_22px_rgba(0,0,0,0.52)]'
+          : 'uno-card-dimmed translate-y-1.5 cursor-not-allowed shadow-[0_6px_12px_rgba(0,0,0,0.42)]'
+      } ${highlighted ? 'ring-4 ring-emerald-300 -translate-y-6 shadow-[0_0_26px_rgba(52,211,153,0.75)]' : ''} ${
+        selected ? 'ring-4 ring-white -translate-y-7 scale-105' : ''
       }`}
     >
       <UnoCardSvg card={card} />
@@ -108,7 +105,7 @@ const PlayableUnoCard = React.memo<{
   );
 });
 
-/** Mattel163-style Opponent Seat with Avatar Turn Ring, Authentic Mini UNO Card Fan & Floating Event Badge */
+/** Frameless Mattel163 Floating Circular Avatar Seat (no heavy dashboard boxes!) */
 const OpponentUnoSeat = React.memo<{
   opp: PlayerInfo;
   count: number;
@@ -132,105 +129,98 @@ const OpponentUnoSeat = React.memo<{
   compact = false,
   lang,
 }) => {
-  const visibleCards = Math.max(0, Math.min(count, compact ? 5 : 7));
+  const visibleCards = Math.max(0, Math.min(count, compact ? 5 : 6));
   const mid = (visibleCards - 1) / 2;
 
   return (
     <div
       data-testid={`uno-opponent-${opp.id}`}
       data-card-count={count}
-      className={`relative flex flex-col items-center gap-1 rounded-2xl px-2 py-1.5 sm:px-3 sm:py-2 border transition-all duration-200 ${
-        isTurn
-          ? 'bg-slate-950/90 border-amber-400 shadow-[0_0_22px_rgba(251,191,36,0.45)] scale-[1.04]'
-          : 'bg-slate-950/55 border-white/15'
+      className={`relative flex flex-col items-center gap-1 px-1.5 py-1 transition-transform duration-200 ${
+        isTurn ? 'scale-105' : 'scale-100'
       }`}
     >
-      {/* Floating Seat Event Badge (e.g. "+4!", "⊘ تخطي!", "+1") */}
+      {/* Floating Event Pill ("+4!", "⊘ تخطّى!", "+1") */}
       {seatEventText && (
-        <span className="pointer-events-none absolute -top-3 z-30 px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black shadow-md border border-white whitespace-nowrap animate-uno-callout">
+        <span className="pointer-events-none absolute -top-3 z-30 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black shadow-lg border-2 border-white whitespace-nowrap animate-uno-callout">
           {seatEventText}
         </span>
       )}
 
-      {/* Avatar + Name + Turn Pulse */}
-      <div className="flex items-center gap-1.5 max-w-[112px] sm:max-w-[130px]">
+      {/* Glossy Circular Portrait + Fanned Mini UNO Cards */}
+      <div className="relative flex items-center gap-1.5">
+        {/* Circular Avatar Medallion with Glowing Turn Halo */}
         <div className="relative shrink-0">
-          <span
-            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-white text-xs font-black border-2 shadow ${
-              isTurn ? 'border-amber-300 ring-2 ring-amber-400/50' : 'border-white/50'
+          <div
+            className={`w-11 h-11 sm:w-13 sm:h-13 rounded-full flex items-center justify-center text-white text-base sm:text-lg font-black border-3 shadow-lg transition-all ${
+              isTurn
+                ? 'border-amber-300 ring-4 ring-amber-400/55 shadow-[0_0_22px_rgba(251,191,36,0.75)]'
+                : 'border-white/75'
             }`}
             style={{ backgroundColor: opp.color }}
           >
             {opp.isAI ? '🤖' : opp.initial || opp.name.slice(0, 1)}
-          </span>
-          {isTurn && (
-            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-slate-950 animate-ping" />
-          )}
-        </div>
-        <div className="min-w-0 leading-tight">
-          <div className="text-[11px] font-extrabold text-white truncate">{opp.name}</div>
-          <div className="text-[9px] font-bold text-sky-200/80 truncate">
-            {isTurn
-              ? lang === 'ar'
-                ? 'يفكر...'
-                : 'Playing...'
-              : wins > 0
-                ? `🏆 ${wins}`
-                : opp.connected === false
-                  ? lang === 'ar'
-                    ? 'غير متصل'
-                    : 'Offline'
-                  : lang === 'ar'
-                    ? 'جاهز'
-                    : 'Ready'}
           </div>
+
+          {/* Crisp Card-Count Badge pinned to Avatar rim */}
+          <span
+            data-testid={`uno-opponent-count-${opp.id}`}
+            className={`absolute -bottom-1 -end-1 min-w-[23px] h-[23px] px-1 rounded-full flex items-center justify-center text-[11px] font-black tabular-nums border-2 border-white shadow-md ${
+              count <= 1
+                ? 'bg-rose-600 text-white animate-pulse'
+                : count <= 2
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'bg-slate-950 text-white'
+            }`}
+          >
+            {count}
+          </span>
+        </div>
+
+        {/* Mini Fanned UNO Card Silhouette beside Avatar */}
+        <div
+          dir="ltr"
+          className="relative flex items-end justify-center pt-1 min-h-[34px]"
+          aria-label={`${opp.name}: ${count}`}
+        >
+          {Array.from({ length: visibleCards }).map((_, idx) => {
+            const offset = idx - mid;
+            const rot = visibleCards === 1 ? 0 : offset * (compact ? 9 : 8);
+            const liftY = Math.abs(offset) * 1.4;
+            return (
+              <span
+                key={idx}
+                style={{
+                  transform: `rotate(${rot}deg) translateY(${liftY}px)`,
+                  marginLeft: idx === 0 ? 0 : compact ? -12 : -10,
+                }}
+                className={`relative inline-block ${
+                  compact ? 'w-[19px] h-[28px]' : 'w-[22px] h-[33px]'
+                } rounded-[4px] shadow-md overflow-hidden ${
+                  count === 1 ? 'ring-2 ring-rose-500' : ''
+                }`}
+              >
+                <UnoCardBackSvg />
+              </span>
+            );
+          })}
         </div>
       </div>
 
-      {/* Authentic Fanned Mini UNO Card Backs + Crisp Count Badge */}
+      {/* Sleek Floating Nameplate Pill */}
       <div
-        dir="ltr"
-        className="relative flex items-end justify-center pt-0.5 pb-0.5 px-2 min-h-[34px]"
-        aria-label={`${opp.name}: ${count}`}
+        className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] sm:text-[11px] font-extrabold shadow border ${
+          isTurn
+            ? 'bg-amber-400 text-slate-950 border-white'
+            : 'bg-slate-950/75 text-white border-white/20'
+        }`}
       >
-        {Array.from({ length: visibleCards }).map((_, idx) => {
-          const offset = idx - mid;
-          const rot = visibleCards === 1 ? 0 : offset * (compact ? 8 : 7);
-          const liftY = Math.abs(offset) * 1.4;
-          return (
-            <span
-              key={idx}
-              style={{
-                transform: `rotate(${rot}deg) translateY(${liftY}px)`,
-                marginLeft: idx === 0 ? 0 : compact ? -10 : -9,
-              }}
-              className={`relative inline-block ${
-                compact ? 'w-[20px] h-[30px]' : 'w-[24px] h-[36px]'
-              } rounded-[4px] shadow-sm overflow-hidden ${
-                count === 1 ? 'ring-2 ring-rose-500' : ''
-              }`}
-            >
-              <UnoCardBackSvg />
-            </span>
-          );
-        })}
-
-        <span
-          data-testid={`uno-opponent-count-${opp.id}`}
-          className={`absolute -top-1 -right-1.5 min-w-[21px] h-[21px] px-1 rounded-full flex items-center justify-center text-[10px] font-black tabular-nums border-2 border-slate-950 shadow ${
-            count <= 1
-              ? 'bg-rose-600 text-white animate-pulse'
-              : count <= 2
-                ? 'bg-amber-400 text-slate-950'
-                : 'bg-white text-slate-900'
-          }`}
-        >
-          {count}
-        </span>
+        <span className="truncate max-w-[78px] sm:max-w-[100px]">{opp.name}</span>
+        {wins > 0 && <span className="text-[9px] opacity-90">🏆{wins}</span>}
       </div>
 
       {isUnoSafe && (
-        <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 text-[9px] font-black tracking-wide shadow">
+        <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-rose-500 to-amber-400 text-white text-[9px] font-black tracking-wide shadow border border-white/80">
           UNO!
         </span>
       )}
@@ -240,7 +230,7 @@ const OpponentUnoSeat = React.memo<{
           type="button"
           data-testid="uno-catch-btn"
           onClick={onCatch}
-          className="px-2.5 py-0.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black shadow-lg animate-bounce cursor-pointer border border-white/60"
+          className="px-2.5 py-0.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black shadow-lg animate-bounce cursor-pointer border-2 border-white"
         >
           🚨 {lang === 'ar' ? 'اصده! +2' : 'CATCH +2'}
         </button>
@@ -274,7 +264,6 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
   const pendingTimerRef = useRef<number | null>(null);
   const lastProcessedMoveRef = useRef<number>(state.moveCount);
 
-  // Release click-lock whenever game state advances
   useEffect(() => {
     actionPendingRef.current = false;
     setActionPending(false);
@@ -309,7 +298,6 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
     state.status === 'playing' &&
     Boolean(effectiveViewerId && currentPlayer?.id === effectiveViewerId);
 
-  // Privacy curtain reset for local Pass & Play
   useEffect(() => {
     if (!isLocalPassAndPlay) {
       setRevealedForPlayerId(viewerPlayerId);
@@ -327,7 +315,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
       revealedForPlayerId !== currentPlayer.id,
   );
 
-  // Trigger Mattel163-style Action Callouts, Seat Badges, and Dedicated Sound FX on every move!
+  // Trigger Action Callouts, Seat Badges & Dedicated Sound FX
   useEffect(() => {
     if (state.moveCount <= lastProcessedMoveRef.current) {
       lastProcessedMoveRef.current = state.moveCount;
@@ -369,12 +357,11 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
         playUnoPenalty(amt);
         nextBurst = {
           id: state.moveCount,
-          text:
-            la.stackedTotal
-              ? lang === 'ar'
-                ? `🔥 تكديس +${amt}!`
-                : `🔥 STACK +${amt}!`
-              : `🔥 +${amt}!`,
+          text: la.stackedTotal
+            ? lang === 'ar'
+              ? `🔥 تكديس +${amt}!`
+              : `🔥 STACK +${amt}!`
+            : `🔥 +${amt}!`,
           tone: 'fire',
         };
       } else if (val === 'wild') {
@@ -406,11 +393,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
       };
     } else if (la.type === 'uno-call') {
       playUnoShout();
-      nextBurst = {
-        id: state.moveCount,
-        text: `📣 UNO! — ${actorName}`,
-        tone: 'gold',
-      };
+      nextBurst = { id: state.moveCount, text: `📣 UNO! — ${actorName}`, tone: 'gold' };
     } else if (la.type === 'uno-catch') {
       playUnoPenalty(2);
       nextBurst = {
@@ -458,7 +441,6 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
     );
   }, [rawMyHand, sortByColor]);
 
-  // Arrange opponents in true clockwise seating order starting to the left of the viewer
   const seatedOpponents = useMemo(() => {
     if (!effectiveViewerId) return state.players;
     const myIdx = state.players.findIndex((p) => p.id === effectiveViewerId);
@@ -517,7 +499,6 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
 
   const activeColorMeta = UNO_COLOR_PALETTE[state.activeColor];
 
-  // Determine directional flight animation class for the latest discarded card based on WHO played it!
   const flyAnimClass = useMemo(() => {
     const actorId = state.lastAction?.type === 'play' ? state.lastAction.playerId : null;
     if (!actorId) return 'animate-card-land';
@@ -529,7 +510,6 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
     return 'animate-uno-fly-top';
   }, [state.lastAction, effectiveViewerId, seatedOpponents]);
 
-  // Last 4 cards for authentic stacked messy discard pile
   const visibleDiscardStack = useMemo(() => {
     const start = Math.max(0, state.discardPile.length - 4);
     return state.discardPile.slice(start);
@@ -549,16 +529,16 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
     if (isMyTurn && !needsPrivacyReveal && !drawnCard && !myWild4Challenge) {
       return playableCards.length > 0
         ? lang === 'ar'
-          ? '✨ دورك! اختر ورقة مضيئة للعب'
-          : '✨ Your turn! Tap a highlighted card'
+          ? 'دورك — العب ورقة مضيئة'
+          : 'Your turn — play a glowing card'
         : lang === 'ar'
-          ? '🃏 لا توجد ورقة مطابقة — اضغط كومة السحب'
-          : '🃏 No matching card — tap Draw deck';
+          ? 'لا توجد ورقة مطابقة — اسحب من الكومة'
+          : 'No match — draw from deck';
     }
     if (aiThinking || (!isMyTurn && currentPlayer)) {
       return lang === 'ar'
-        ? `⏳ دور ${currentPlayer?.name ?? ''}...`
-        : `⏳ ${currentPlayer?.name ?? ''}'s turn...`;
+        ? `دور ${currentPlayer?.name ?? ''}...`
+        : `${currentPlayer?.name ?? ''}'s turn...`;
     }
     return '';
   }, [
@@ -598,10 +578,6 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
     setPendingWildCard(null);
   };
 
-  const handleCatchUno = () => {
-    onAction({ type: 'catch-uno' });
-  };
-
   const renderSeat = (opp: PlayerInfo, compact = false) => {
     const count = (state.hands[opp.id] ?? []).length;
     const isTurn = currentPlayer?.id === opp.id && state.status === 'playing';
@@ -623,7 +599,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
         isUnoSafe={isUnoSafe}
         isVulnerable={isVulnerable}
         seatEventText={seatEvent?.playerId === opp.id ? seatEvent.text : null}
-        onCatch={isVulnerable ? handleCatchUno : undefined}
+        onCatch={isVulnerable ? () => onAction({ type: 'catch-uno' }) : undefined}
         compact={compact}
         lang={lang}
       />
@@ -635,95 +611,105 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
   const rightOpp = seatedOpponents.length === 3 ? seatedOpponents[2] : null;
   const myWins = effectiveViewerId ? seriesStats?.[effectiveViewerId]?.wins ?? 0 : 0;
 
-  // Dynamic negative margin for the single-row elastic hand fan (fits all 7 cards cleanly inside 320px mobile width!)
+  // Elastic overlap sized cleanly for 72px mobile cards (fits 7 cards with clean left/right breathing room!)
   const cardOverlapPx =
-    myHand.length <= 4 ? 4 : myHand.length <= 6 ? -16 : myHand.length <= 8 ? -26 : -32;
+    myHand.length <= 4 ? 6 : myHand.length <= 6 ? -20 : myHand.length <= 8 ? -33 : -40;
 
   return (
     <div
-      className="w-full max-w-3xl mx-auto flex flex-col"
+      className="w-full flex-1 flex flex-col justify-between"
       data-testid="uno-arena"
       data-move-count={state.moveCount}
       data-pending-draw={state.pendingDrawCount}
     >
-      {/* MATTEL163-INSPIRED UNO! ARCADE TABLETOP */}
+      {/* FULL-BLEED VIBRANT MATTEL163 STADIUM ARENA */}
       <div
-        className="arena-uno-pro relative rounded-3xl px-2.5 py-3 sm:p-5 border-2 flex flex-col items-center gap-3 overflow-hidden transition-colors duration-300"
+        className="arena-uno-pro relative flex-1 rounded-[28px] px-2.5 py-3 sm:p-5 border-2 flex flex-col items-center justify-between gap-2 overflow-hidden transition-colors duration-300 min-h-[76dvh] sm:min-h-[620px]"
         style={{
-          borderColor: activeColorMeta.primary,
-          boxShadow: `inset 0 0 48px ${activeColorMeta.aura}, 0 12px 28px rgba(7, 16, 38, 0.45)`,
+          borderColor: `${activeColorMeta.light}88`,
+          boxShadow: `inset 0 0 80px ${activeColorMeta.aura}, 0 16px 36px rgba(4, 10, 28, 0.5)`,
         }}
       >
-        {/* TOP COMPACT INTEGRATED HUD (Replaces redundant ScoreBar above board!) */}
-        <div className="relative z-10 w-full flex items-center justify-between gap-1.5 px-0.5">
-          <div className="flex items-center gap-1.5">
-            <span
-              data-testid="uno-active-color"
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-black text-white shadow border border-white/30"
-              style={{ backgroundColor: activeColorMeta.primary }}
-            >
-              <span className="w-2 h-2 rounded-full bg-white" />
-              {lang === 'ar' ? activeColorMeta.labelAr : activeColorMeta.labelEn}
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-black/40 border border-white/15 px-2 py-1 text-[10px] font-extrabold text-sky-100">
-              {lang === 'ar' ? `جولة ${roundNumber}` : `R${roundNumber}`}
-              {seriesTargetWins ? ` • 🏆${seriesTargetWins}` : ''}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {state.allowStacking && (
-              <span
-                data-testid="uno-stacking-badge"
-                className="inline-flex items-center gap-1 rounded-full bg-black/40 border border-amber-300/40 px-2 py-1 text-[10px] font-black text-amber-200"
-              >
-                <span>🔥</span>
-                <span dir="ltr">+2/+4</span>
-              </span>
-            )}
-            <span
-              title={state.direction === 1 ? 'Clockwise' : 'Counter-clockwise'}
-              className="inline-flex items-center justify-center rounded-full bg-black/40 border border-white/15 px-2 py-1 text-[10px] font-black text-white"
-            >
-              {state.direction === 1
-                ? lang === 'ar'
-                  ? '↻ يمين'
-                  : '↻ CW'
-                : lang === 'ar'
-                  ? '↺ يسار'
-                  : '↺ CCW'}
-            </span>
-          </div>
+        {/* Subtle Embossed Circular Tabletop Medallion Rings */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center"
+        >
+          <div
+            className="w-[330px] h-[330px] sm:w-[440px] sm:h-[440px] rounded-full border-2 border-white/10 transition-colors duration-300"
+            style={{
+              background: `radial-gradient(circle, ${activeColorMeta.aura} 0%, transparent 70%)`,
+            }}
+          />
         </div>
 
-        {/* TOP OPPONENT SEATS (Mobile 3-column arc; Desktop compass) */}
-        {seatedOpponents.length === 3 ? (
-          <>
-            <div className="relative z-10 w-full grid grid-cols-3 gap-1.5 items-end sm:hidden">
-              {renderSeat(seatedOpponents[0], true)}
-              <div className="-translate-y-1">{renderSeat(seatedOpponents[1], true)}</div>
-              {renderSeat(seatedOpponents[2], true)}
+        {/* TOP SECTION: Slim Meta Pills + Floating Circular Opponents */}
+        <div className="relative z-10 w-full flex flex-col items-center gap-2">
+          <div className="w-full flex items-center justify-between gap-1.5 px-1">
+            <div className="flex items-center gap-1.5">
+              <span
+                data-testid="uno-active-color"
+                className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-black text-white shadow-md border-2 border-white/50"
+                style={{ backgroundColor: activeColorMeta.primary }}
+              >
+                <span className="w-2.5 h-2.5 rounded-full bg-white shadow-xs" />
+                {lang === 'ar' ? activeColorMeta.labelAr : activeColorMeta.labelEn}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-black/35 border border-white/15 px-2.5 py-1 text-[10px] font-extrabold text-sky-100">
+                {lang === 'ar' ? `جولة ${roundNumber}` : `R${roundNumber}`}
+                {seriesTargetWins ? ` • 🏆${seriesTargetWins}` : ''}
+              </span>
             </div>
-            <div className="relative z-10 hidden sm:flex w-full items-center justify-center">
-              {renderSeat(seatedOpponents[1], false)}
-            </div>
-          </>
-        ) : (
-          <div className="relative z-10 w-full flex items-center justify-center gap-3 sm:gap-8">
-            {topOpps.map((opp) => renderSeat(opp, topOpps.length > 1))}
-          </div>
-        )}
 
-        {/* CENTER ARENA: Optional Left/Right Seats + Rotating Orbit Ring + 3D Draw Deck + Multi-Card Discard Stack */}
-        <div className="relative z-10 w-full flex items-center justify-center gap-2 sm:gap-5 py-3 sm:py-4 min-h-[168px] sm:min-h-[205px]">
+            <div className="flex items-center gap-1.5">
+              {state.allowStacking && (
+                <span
+                  data-testid="uno-stacking-badge"
+                  className="inline-flex items-center gap-1 rounded-full bg-black/35 border border-amber-300/45 px-2.5 py-1 text-[10px] font-black text-amber-200"
+                >
+                  <span>🔥</span>
+                  <span dir="ltr">+2/+4</span>
+                </span>
+              )}
+              <span className="inline-flex items-center justify-center rounded-full bg-black/35 border border-white/15 px-2.5 py-1 text-[10px] font-black text-white">
+                {state.direction === 1
+                  ? lang === 'ar'
+                    ? '↻ يمين'
+                    : '↻ CW'
+                  : lang === 'ar'
+                    ? '↺ يسار'
+                    : '↺ CCW'}
+              </span>
+            </div>
+          </div>
+
+          {/* Floating Opponent Seats */}
+          {seatedOpponents.length === 3 ? (
+            <>
+              <div className="w-full grid grid-cols-3 gap-1 items-end sm:hidden pt-1">
+                {renderSeat(seatedOpponents[0], true)}
+                <div className="-translate-y-1.5">{renderSeat(seatedOpponents[1], true)}</div>
+                {renderSeat(seatedOpponents[2], true)}
+              </div>
+              <div className="hidden sm:flex w-full items-center justify-center">
+                {renderSeat(seatedOpponents[1], false)}
+              </div>
+            </>
+          ) : (
+            <div className="w-full flex items-center justify-center gap-4 sm:gap-10 pt-1">
+              {topOpps.map((opp) => renderSeat(opp, topOpps.length > 1))}
+            </div>
+          )}
+        </div>
+
+        {/* MIDDLE STAGE: Left Seat + Giant Rotating Orbit Ring + 3D Draw & Discard + Right Seat */}
+        <div className="relative z-10 w-full flex-1 flex items-center justify-center gap-2 sm:gap-6 py-2">
           {leftOpp && <div className="hidden sm:block shrink-0 z-10">{renderSeat(leftOpp, true)}</div>}
 
-          {/* Center Interactive Play Zone */}
-          <div className="relative flex-1 max-w-[330px] flex items-center justify-center gap-5 sm:gap-9 py-3">
-            {/* Giant Animated Rotating Direction Ring */}
+          <div className="relative flex-1 max-w-[340px] flex items-center justify-center gap-6 sm:gap-10 py-4">
             <OrbitDirectionRing direction={state.direction} activeColor={state.activeColor} />
 
-            {/* 3D Stacked Draw Deck */}
+            {/* 3D Stacked UNO Draw Deck */}
             <button
               type="button"
               data-testid="uno-draw-btn"
@@ -733,31 +719,29 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
                 if (drawDisabled || actionPendingRef.current) return;
                 dispatchTurnAction({ type: 'draw' });
               }}
-              className={`relative z-10 w-[82px] h-[122px] sm:w-[96px] sm:h-[144px] rounded-[13px] transition-transform duration-150 select-none ${
+              className={`relative z-10 w-[86px] h-[128px] sm:w-[100px] sm:h-[148px] rounded-[13px] transition-transform duration-150 select-none ${
                 state.pendingDrawCount > 0 && !drawDisabled
-                  ? 'ring-4 ring-rose-500 shadow-[0_0_24px_rgba(244,63,94,0.75)] hover:-translate-y-1.5 active:scale-95 cursor-pointer'
+                  ? 'ring-4 ring-rose-400 shadow-[0_0_28px_rgba(244,63,94,0.85)] hover:-translate-y-1.5 active:scale-95 cursor-pointer'
                   : shouldHighlightDraw
-                    ? 'ring-4 ring-amber-400 shadow-[0_0_22px_rgba(251,191,36,0.65)] hover:-translate-y-1.5 active:scale-95 cursor-pointer'
+                    ? 'ring-4 ring-amber-300 shadow-[0_0_26px_rgba(251,191,36,0.75)] hover:-translate-y-1.5 active:scale-95 cursor-pointer'
                     : !drawDisabled
-                      ? 'hover:-translate-y-1 active:scale-95 cursor-pointer shadow-xl'
-                      : 'opacity-70 cursor-not-allowed shadow-lg'
+                      ? 'hover:-translate-y-1 active:scale-95 cursor-pointer shadow-2xl'
+                      : 'uno-card-dimmed cursor-not-allowed shadow-xl'
               }`}
             >
-              {/* Stacked 3D card depth layers underneath */}
-              <span className="pointer-events-none absolute inset-0 translate-x-[4px] translate-y-[5px] rounded-[13px] bg-slate-900 border border-white/60" />
-              <span className="pointer-events-none absolute inset-0 translate-x-[2px] translate-y-[2.5px] rounded-[13px] bg-slate-800 border border-white/80" />
+              <span className="pointer-events-none absolute inset-0 translate-x-[5px] translate-y-[6px] rounded-[13px] bg-slate-900 border border-white/55" />
+              <span className="pointer-events-none absolute inset-0 translate-x-[2.5px] translate-y-[3px] rounded-[13px] bg-slate-800 border border-white/80" />
               <span className="relative block w-full h-full">
                 <UnoCardBackSvg />
               </span>
 
-              {/* Crisp Deck Count & Action Pill */}
               <span
-                className={`absolute -bottom-2.5 inset-x-1.5 py-0.5 rounded-full text-[10px] font-black text-center shadow border border-white/40 ${
+                className={`absolute -bottom-3 inset-x-1 py-0.5 rounded-full text-[10px] font-black text-center shadow-md border border-white/50 ${
                   state.pendingDrawCount > 0 && !drawDisabled
                     ? 'bg-rose-600 text-white animate-pulse'
                     : shouldHighlightDraw
                       ? 'bg-amber-400 text-slate-950'
-                      : 'bg-slate-950/90 text-white'
+                      : 'bg-slate-950 text-white'
                 }`}
               >
                 {state.pendingDrawCount > 0 && !drawDisabled
@@ -768,12 +752,12 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
               </span>
             </button>
 
-            {/* Realistic Multi-Card Messy Discard Stack */}
-            <div className="relative z-10 w-[86px] h-[128px] sm:w-[100px] sm:h-[150px] flex items-center justify-center">
+            {/* Realistic Messy Multi-Card Discard Stack */}
+            <div className="relative z-10 w-[90px] h-[134px] sm:w-[104px] sm:h-[154px] flex items-center justify-center">
               {state.pendingDrawCount > 0 && (
                 <span
                   data-testid="uno-pending-draw-pill"
-                  className="absolute -top-3.5 -end-2.5 z-30 px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-xs font-black shadow-lg border-2 border-white animate-pulse"
+                  className="absolute -top-4 -end-3 z-30 px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-xs font-black shadow-lg border-2 border-white animate-pulse"
                 >
                   +{state.pendingDrawCount}
                 </span>
@@ -790,8 +774,8 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
                       transform: isTop ? undefined : `rotate(${deg}deg)`,
                       zIndex: idx + 1,
                     }}
-                    className={`absolute inset-0 rounded-[13px] shadow-xl ${
-                      isTop ? flyAnimClass : 'opacity-85'
+                    className={`absolute inset-0 rounded-[13px] shadow-2xl ${
+                      isTop ? flyAnimClass : 'brightness-90'
                     }`}
                   >
                     <UnoCardSvg card={c} />
@@ -800,14 +784,14 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
               })}
             </div>
 
-            {/* Non-Blocking Center Action Burst Overlay (SKIP! / REVERSE! / +4! / UNO!) */}
+            {/* Center Action Burst Callout */}
             {burst && (
               <div
                 key={burst.id}
                 className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
               >
                 <div
-                  className={`animate-uno-callout px-4 py-2 rounded-2xl border-2 text-sm sm:text-base font-black shadow-2xl tracking-wide ${BURST_CLASSES[burst.tone]}`}
+                  className={`animate-uno-callout px-5 py-2 rounded-2xl border-2 text-sm sm:text-base font-black shadow-2xl ${BURST_CLASSES[burst.tone]}`}
                 >
                   {burst.text}
                 </div>
@@ -817,13 +801,13 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
 
           {rightOpp && <div className="hidden sm:block shrink-0 z-10">{renderSeat(rightOpp, true)}</div>}
 
-          {/* Floating Iconic Right-Hand Thumb-Zone UNO! Button */}
+          {/* Floating Iconic Right-Thumb UNO! Medallion */}
           {canCallUno && (
             <button
               type="button"
               data-testid="uno-call-btn"
               onClick={() => onAction({ type: 'call-uno' })}
-              className="absolute bottom-1 end-2 sm:end-4 z-30 w-15 h-15 sm:w-17 sm:h-17 rounded-full bg-gradient-to-br from-rose-500 via-red-600 to-amber-500 border-3 border-amber-200 text-white font-black italic text-sm sm:text-base shadow-[0_0_24px_rgba(251,191,36,0.85)] hover:scale-110 active:scale-95 transition-transform cursor-pointer animate-bounce flex items-center justify-center"
+              className="absolute bottom-2 end-2 sm:end-5 z-30 w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-gradient-to-br from-rose-500 via-red-600 to-amber-500 border-3 border-amber-200 text-white font-black italic text-base sm:text-lg shadow-[0_0_28px_rgba(251,191,36,0.9)] hover:scale-110 active:scale-95 transition-transform cursor-pointer animate-bounce flex items-center justify-center"
               aria-label="Call UNO!"
             >
               UNO!
@@ -831,94 +815,94 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
           )}
         </div>
 
-        {/* Wild +4 Compact Challenge Bar */}
-        {myWild4Challenge && (
-          <div
-            data-testid="uno-challenge-banner"
-            className="relative z-20 w-full max-w-md rounded-2xl px-3 py-2.5 border-2 border-rose-400 bg-rose-950/95 text-rose-50 flex flex-col items-center gap-2 text-center shadow-xl"
-          >
-            <div className="text-xs font-extrabold">
-              {lang === 'ar'
-                ? '⚡ تلقّيت (+4)! تحدّاه إذا كان يملك اللون السابق:'
-                : '⚡ Hit with (+4)! Challenge if they held the previous color:'}
-            </div>
-            {stackableHandCards.length > 0 && (
-              <div className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-emerald-600 text-white">
+        {/* CONTEXTUAL PROMPTS (Wild+4 Challenge / Drawn Playable Card / Calm Turn Pill) */}
+        <div className="relative z-20 w-full flex flex-col items-center gap-2">
+          {myWild4Challenge && (
+            <div
+              data-testid="uno-challenge-banner"
+              className="w-full max-w-md rounded-2xl px-3.5 py-2.5 border-2 border-rose-300 bg-rose-950/95 text-rose-50 flex flex-col items-center gap-2 text-center shadow-2xl"
+            >
+              <div className="text-xs font-extrabold">
                 {lang === 'ar'
-                  ? `🔥 أو اضغط (+4) في يدك للتكديس إلى +${state.pendingDrawCount + 4}!`
-                  : `🔥 Or tap your (+4) to stack +${state.pendingDrawCount + 4}!`}
+                  ? '⚡ تلقّيت (+4)! تحدّاه إذا كان يملك اللون السابق:'
+                  : '⚡ Hit with (+4)! Challenge if they held the previous color:'}
               </div>
-            )}
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                data-testid="uno-challenge-yes"
-                disabled={actionPending}
-                onClick={() => dispatchTurnAction({ type: 'challenge', doChallenge: true })}
-                className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer disabled:opacity-50"
-              >
-                ⚖️ {lang === 'ar' ? 'تحدّي +4!' : 'Challenge!'}
-              </button>
-              <button
-                type="button"
-                data-testid="uno-challenge-no"
-                disabled={actionPending}
-                onClick={() => dispatchTurnAction({ type: 'challenge', doChallenge: false })}
-                className="px-3.5 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-              >
-                {lang === 'ar' ? 'اسحب 4 أوراق' : 'Draw 4'}
-              </button>
+              {stackableHandCards.length > 0 && (
+                <div className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950">
+                  {lang === 'ar'
+                    ? `🔥 أو اضغط (+4) في يدك للتكديس إلى +${state.pendingDrawCount + 4}!`
+                    : `🔥 Or tap your (+4) to stack +${state.pendingDrawCount + 4}!`}
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="uno-challenge-yes"
+                  disabled={actionPending}
+                  onClick={() => dispatchTurnAction({ type: 'challenge', doChallenge: true })}
+                  className="btn-game-primary px-4 py-1.5 rounded-xl text-xs font-black cursor-pointer disabled:opacity-50"
+                >
+                  ⚖️ {lang === 'ar' ? 'تحدّي +4!' : 'Challenge!'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="uno-challenge-no"
+                  disabled={actionPending}
+                  onClick={() => dispatchTurnAction({ type: 'challenge', doChallenge: false })}
+                  className="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/20 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {lang === 'ar' ? 'اسحب 4 أوراق' : 'Draw 4'}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Drawn Playable Card Spotlight (Direct Play or Pass!) */}
-        {drawnCard && (
-          <div className="relative z-20 w-full max-w-md rounded-2xl px-3 py-2 border border-emerald-400/80 bg-emerald-950/90 text-emerald-50 flex items-center justify-between gap-2 shadow-lg">
-            <span className="text-xs font-extrabold">
-              {lang === 'ar' ? '✨ الورقة المسحوبة صالحة!' : '✨ Drawn card is playable!'}
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={actionPending}
-                onClick={() => handleCardClick(drawnCard)}
-                className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer disabled:opacity-50"
-              >
-                {lang === 'ar' ? 'العبها ⬆' : 'Play ⬆'}
-              </button>
-              <button
-                type="button"
-                data-testid="uno-pass-btn"
-                disabled={actionPending}
-                onClick={() => dispatchTurnAction({ type: 'pass' })}
-                className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer disabled:opacity-50"
-              >
-                {lang === 'ar' ? 'احتفظ بها ⏭' : 'Keep ⏭'}
-              </button>
+          {drawnCard && (
+            <div className="w-full max-w-md rounded-2xl px-3.5 py-2 border-2 border-emerald-300 bg-emerald-950/95 text-emerald-50 flex items-center justify-between gap-2 shadow-xl">
+              <span className="text-xs font-extrabold">
+                {lang === 'ar' ? '✨ الورقة المسحوبة صالحة!' : '✨ Drawn card is playable!'}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={actionPending}
+                  onClick={() => handleCardClick(drawnCard)}
+                  className="btn-game-success px-3.5 py-1 rounded-xl text-xs font-black cursor-pointer disabled:opacity-50"
+                >
+                  {lang === 'ar' ? 'العبها ⬆' : 'Play ⬆'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="uno-pass-btn"
+                  disabled={actionPending}
+                  onClick={() => dispatchTurnAction({ type: 'pass' })}
+                  className="px-3.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer disabled:opacity-50"
+                >
+                  {lang === 'ar' ? 'احتفظ بها ⏭' : 'Keep ⏭'}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* SINGLE CALM GUIDANCE PILL */}
-        {statusLine && !drawnCard && !myWild4Challenge && (
-          <div
-            data-testid="uno-status-bar"
-            className={`relative z-10 px-3.5 py-1 rounded-full border text-[11px] font-extrabold text-center ${
-              state.pendingDrawCount > 0 && isMyTurn
-                ? stackableHandCards.length > 0
-                  ? 'bg-emerald-950/90 border-emerald-400 text-emerald-100'
-                  : 'bg-rose-950/90 border-rose-400 text-rose-100'
-                : isMyTurn
-                  ? 'bg-amber-400/20 border-amber-300/60 text-amber-100'
-                  : 'bg-black/35 border-white/15 text-sky-100/90'
-            }`}
-          >
-            {statusLine}
-          </div>
-        )}
+          {statusLine && !drawnCard && !myWild4Challenge && (
+            <div
+              data-testid="uno-status-bar"
+              className={`px-4 py-1 rounded-full border text-[11px] sm:text-xs font-extrabold text-center shadow ${
+                state.pendingDrawCount > 0 && isMyTurn
+                  ? stackableHandCards.length > 0
+                    ? 'bg-emerald-600 border-emerald-200 text-white'
+                    : 'bg-rose-600 border-rose-200 text-white'
+                  : isMyTurn
+                    ? 'bg-amber-400 border-white text-slate-950'
+                    : 'bg-black/45 border-white/20 text-sky-100'
+              }`}
+            >
+              {statusLine}
+            </div>
+          )}
+        </div>
 
-        {/* TRUE CIRCULAR RADIAL WILD COLOR WHEEL OVERLAY */}
+        {/* TRUE CIRCULAR RADIAL WILD COLOR WHEEL */}
         {pendingWildCard && (
           <WildColorWheel
             lang={lang}
@@ -927,26 +911,18 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
           />
         )}
 
-        {/* BOTTOM PLAYER HAND: SINGLE-ROW CURVED ELASTIC FAN */}
+        {/* FRAMELESS FLOATING CURVED PLAYER HAND AT THE RIM OF THE ARENA */}
         {!spectatorMode && effectiveViewerId && (
-          <div
-            className={`relative z-10 w-full rounded-2xl px-2.5 pt-2 pb-2.5 border transition-colors ${
-              isMyTurn
-                ? 'bg-slate-950/70 border-amber-400/85 shadow-[0_0_24px_rgba(251,191,36,0.22)]'
-                : 'bg-black/35 border-white/12'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2 mb-1 px-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-xs font-extrabold text-white truncate">
-                  {lang === 'ar' ? `أوراقك (${myHand.length})` : `Your Hand (${myHand.length})`}
+          <div className="relative z-10 w-full flex flex-col items-center pt-1">
+            {/* Minimal Floating Hand Controls Row */}
+            <div className="w-full flex items-center justify-between px-2 mb-0.5">
+              <div className="flex items-center gap-1.5">
+                <span className="rounded-full bg-black/40 border border-white/15 px-2.5 py-0.5 text-[11px] font-extrabold text-white">
+                  {lang === 'ar' ? `أوراقك (${myHand.length})` : `Hand (${myHand.length})`}
                 </span>
                 {myWins > 0 && (
-                  <span className="text-[10px] font-black text-amber-300">🏆 {myWins}</span>
-                )}
-                {isMyTurn && (
-                  <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500 text-white">
-                    {lang === 'ar' ? 'دورك' : 'Your Turn'}
+                  <span className="rounded-full bg-amber-400/20 border border-amber-300/40 px-2 py-0.5 text-[10px] font-black text-amber-200">
+                    🏆 {myWins}
                   </span>
                 )}
               </div>
@@ -954,10 +930,10 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
               <button
                 type="button"
                 onClick={() => setSortByColor((s) => !s)}
-                className={`px-2.5 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
                   sortByColor
-                    ? 'bg-white/15 border-white/30 text-white'
-                    : 'bg-transparent border-white/15 text-slate-300 hover:bg-white/10'
+                    ? 'bg-white/20 border-white/40 text-white'
+                    : 'bg-black/30 border-white/15 text-sky-100/80 hover:bg-white/15'
                 }`}
               >
                 {lang === 'ar' ? '🎨 مرتّبة' : '🎨 Sorted'}
@@ -965,8 +941,8 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
             </div>
 
             {needsPrivacyReveal ? (
-              <div className="py-5 flex flex-col items-center justify-center gap-2.5 text-center">
-                <div className="text-xs sm:text-sm font-bold text-slate-200">
+              <div className="py-6 flex flex-col items-center justify-center gap-2.5 text-center">
+                <div className="text-xs sm:text-sm font-bold text-white">
                   🔒{' '}
                   {lang === 'ar'
                     ? `مرّر الجهاز إلى ${currentPlayer?.name} — الأوراق مخفية`
@@ -976,7 +952,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
                   type="button"
                   data-testid="privacy-reveal-btn"
                   onClick={() => setRevealedForPlayerId(currentPlayer?.id ?? null)}
-                  className="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-black shadow cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-black shadow-lg cursor-pointer"
                 >
                   {lang === 'ar'
                     ? `اكشف أوراق ${currentPlayer?.name}`
@@ -984,12 +960,12 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
                 </button>
               </div>
             ) : (
-              /* Single-Row Elastic Curved Hand Fan (zero multi-row clutter, zero left-edge clipping!) */
-              <div className="w-full overflow-x-auto no-scrollbar pt-5 pb-2 px-1">
+              /* Frameless Curved Solid-Card Fan floating directly over the table rim */
+              <div className="w-full overflow-x-auto no-scrollbar pt-6 pb-2 px-1">
                 <div
                   data-testid="uno-hand"
                   dir="ltr"
-                  className="flex items-end w-fit mx-auto px-3"
+                  className="flex items-end w-fit mx-auto px-4"
                 >
                   {myHand.map((card, idx) => {
                     const playable =
@@ -1004,10 +980,12 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
                     const offset = idx - mid;
                     const angle =
                       myHand.length <= 10
-                        ? Math.max(-9, Math.min(9, offset * 1.9))
-                        : Math.max(-5, Math.min(5, offset * 0.65));
+                        ? Math.max(-10, Math.min(10, offset * 2.1))
+                        : Math.max(-5, Math.min(5, offset * 0.7));
                     const arcDrop =
-                      myHand.length <= 10 ? Math.min(10, Math.abs(offset) * Math.abs(offset) * 0.45) : 0;
+                      myHand.length <= 10
+                        ? Math.min(12, Math.abs(offset) * Math.abs(offset) * 0.5)
+                        : 0;
 
                     return (
                       <div

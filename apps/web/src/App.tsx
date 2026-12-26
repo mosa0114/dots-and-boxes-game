@@ -3200,21 +3200,6 @@ export const App: React.FC = () => {
             </button>
           </div>
 
-          <ScoreBar
-            state={genericToScoreView(onlineRoom.rummy51State, onlineRoom.seriesStats)}
-            gameType="rummy51"
-            compactMode
-            hideTurnBar
-            theme={theme}
-            lang={lang}
-            isOnline
-            myPlayerId={myPlayerId ?? undefined}
-            toastText={toastText}
-            seriesStats={onlineRoom.seriesStats}
-            seriesTargetWins={onlineRoom.settings.seriesTargetWins ?? null}
-            roundNumber={onlineRoom.roundNumber}
-          />
-
           <Rummy51Board
             state={onlineRoom.rummy51State}
             viewerPlayerId={isSpectator ? null : myPlayerId}
@@ -3224,6 +3209,9 @@ export const App: React.FC = () => {
             theme={theme}
             lang={lang}
             spectatorMode={isSpectator}
+            roundNumber={onlineRoom.roundNumber}
+            seriesStats={onlineRoom.seriesStats}
+            seriesTargetWins={onlineRoom.settings.seriesTargetWins ?? null}
           />
 
           <div className="mt-4 flex flex-wrap items-center gap-1 border-t pt-3 border-current/10">
@@ -3324,7 +3312,7 @@ export const App: React.FC = () => {
 
       {/* VIEW 4E: Active Local / AI UNO Match */}
       {localUnoState && (
-        <div>
+        <div className="flex-1 flex flex-col">
           <UnoBoard
             state={localUnoState}
             viewerPlayerId={
@@ -3370,22 +3358,7 @@ export const App: React.FC = () => {
 
       {/* VIEW 4F: Active Local / AI Rummy 51 Match */}
       {localRummy51State && (
-        <div>
-          <ScoreBar
-            state={genericToScoreView(localRummy51State, localSeriesStats)}
-            gameType="rummy51"
-            compactMode
-            hideTurnBar
-            theme={theme}
-            lang={lang}
-            myPlayerId={localRummy51State.players.some((p) => p.isAI) ? 'human' : undefined}
-            isAIThinking={isAIThinking}
-            toastText={toastText}
-            seriesStats={localSeriesStats}
-            seriesTargetWins={localSeriesTargetWins}
-            roundNumber={localRoundNumber}
-          />
-
+        <div className="flex-1 flex flex-col">
           <Rummy51Board
             state={localRummy51State}
             viewerPlayerId={
@@ -3406,6 +3379,9 @@ export const App: React.FC = () => {
             theme={theme}
             lang={lang}
             aiThinking={isAIThinking}
+            roundNumber={localRoundNumber}
+            seriesStats={localSeriesStats}
+            seriesTargetWins={localSeriesTargetWins}
           />
 
           {localRummy51State.status === 'finished' && (

@@ -1,14 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   validateRummyMeld,
+  type PlayerInfo,
   type Rummy51State,
   type RummyCard,
-  type RummySuit,
   type RummyTableMeld,
 } from '@dots/engine';
 import type { BoardTheme, Lang } from '../i18n';
-import type { Rummy51PlayerAction } from '../socket';
-import { playCardFlip, playUnoShout } from '../sound';
+import type { Rummy51PlayerAction, SeriesPlayerStats } from '../socket';
+import { playCardFlip, playUnoCardSlap, playUnoShout } from '../sound';
+import {
+  RummyCardBackSvg,
+  RummyCardSvg,
+  SUIT_GLYPH,
+  SUIT_ORDER,
+  findBestHandMelds,
+  rummyRankLabel,
+} from './RummyCardArtwork';
 
 interface Rummy51BoardProps {
   state: Rummy51State;
@@ -19,85 +27,161 @@ interface Rummy51BoardProps {
   lang: Lang;
   aiThinking?: boolean;
   spectatorMode?: boolean;
+  roundNumber?: number;
+  seriesStats?: Record<string, SeriesPlayerStats>;
+  seriesTargetWins?: number | null;
 }
 
-const SUIT_ICON: Record<RummySuit | 'joker', string> = {
-  spades: '♠',
-  hearts: '♥',
-  diamonds: '♦',
-  clubs: '♣',
-  joker: '🃏',
-};
+const GROUP_BADGE_COLORS = [
+  'bg-emerald-500 text-slate-950 border-emerald-200',
+  'bg-amber-400 text-slate-950 border-amber-100',
+  'bg-sky-400 text-slate-950 border-sky-100',
+  'bg-pink-400 text-slate-950 border-pink-100',
+];
 
-const SUIT_ORDER: Record<RummySuit | 'joker', number> = {
-  spades: 0,
-  hearts: 1,
-  clubs: 2,
-  diamonds: 3,
-  joker: 4,
-};
+const GROUP_RING_COLORS = [
+  'ring-2 ring-emerald-400/90',
+  'ring-2 ring-amber-300/90',
+  'ring-2 ring-sky-300/90',
+  'ring-2 ring-pink-300/90',
+];
 
-function rankLabel(rank: number): string {
-  if (rank === 0) return 'JK';
-  if (rank === 1) return 'A';
-  if (rank === 11) return 'J';
-  if (rank === 12) return 'Q';
-  if (rank === 13) return 'K';
-  return String(rank);
-}
-
-const PlayingCard = React.memo<{
+const InteractiveRummyCard = React.memo<{
   card: RummyCard;
   size?: 'xs' | 'sm' | 'md';
   selected?: boolean;
   staged?: boolean;
-  onClick?: () => void;
+  groupRing?: string;
+  layoffHint?: boolean;
   disabled?: boolean;
   testId?: string;
-}>(({ card, size = 'md', selected = false, staged = false, onClick, disabled, testId }) => {
-  const isRed = card.suit === 'hearts' || card.suit === 'diamonds';
-  const isJoker = card.suit === 'joker';
+  onClick?: () => void;
+  onDoubleClick?: () => void;
+}>(({
+  card,
+  size = 'md',
+  selected = false,
+  staged = false,
+  groupRing = '',
+  layoffHint = false,
+  disabled,
+  testId,
+  onClick,
+  onDoubleClick,
+}) => {
   const dims =
     size === 'xs'
-      ? 'w-9 h-13 rounded-md text-xs'
+      ? 'w-[38px] h-[54px] rounded-[6px]'
       : size === 'sm'
-        ? 'w-14 h-20 rounded-xl text-sm'
-        : 'w-14 h-22 sm:w-16 sm:h-24 rounded-xl text-sm';
-
-  const colorCls = isJoker
-    ? 'text-purple-700'
-    : isRed
-      ? 'text-rose-600'
-      : 'text-slate-900';
+        ? 'w-[54px] h-[78px] rounded-[9px]'
+        : 'w-[62px] h-[90px] sm:w-[72px] sm:h-[104px] rounded-[10px]';
+  const label = `${rummyRankLabel(card.rank)} ${SUIT_GLYPH[card.suit]}`;
 
   return (
     <button
       type="button"
       data-testid={testId}
       data-selected={selected ? 'true' : 'false'}
+      aria-label={label}
       disabled={disabled || !onClick}
       onClick={onClick}
-      className={`relative shrink-0 ${dims} bg-white border-2 select-none flex flex-col items-center justify-between p-1 shadow-xs transition-transform duration-150 ${
+      onDoubleClick={onDoubleClick}
+      className={`relative shrink-0 ${dims} select-none transition-transform duration-150 focus:outline-none shadow-[0_6px_14px_rgba(0,0,0,0.42)] ${
         selected
-          ? 'border-amber-500 ring-2 ring-amber-300 -translate-y-3 z-10'
+          ? 'ring-3 ring-amber-300 -translate-y-4.5 z-30 shadow-[0_12px_22px_rgba(251,191,36,0.45)]'
           : staged
-            ? 'border-emerald-500 bg-emerald-50 -translate-y-1.5 opacity-85'
-            : 'border-slate-300 hover:border-slate-400'
-      } ${onClick && !disabled ? 'cursor-pointer hover:-translate-y-1.5' : ''}`}
+            ? 'ring-3 ring-emerald-400 -translate-y-2.5 brightness-95'
+            : layoffHint
+              ? 'ring-3 ring-sky-300 -translate-y-2'
+              : groupRing
+      } ${onClick && !disabled ? 'cursor-pointer hover:-translate-y-3 active:scale-95' : ''}`}
     >
-      <div dir="ltr" className={`w-full flex items-center justify-between leading-none font-black ${colorCls}`}>
-        <span className={size === 'xs' ? 'text-[10px]' : 'text-xs'}>{rankLabel(card.rank)}</span>
-        <span className={size === 'xs' ? 'text-[10px]' : 'text-xs'}>{SUIT_ICON[card.suit]}</span>
-      </div>
-      <div className={`${size === 'xs' ? 'text-base' : 'text-2xl'} leading-none ${colorCls}`}>
-        {SUIT_ICON[card.suit]}
-      </div>
-      {size !== 'xs' && (
-        <div className={`w-full text-end leading-none font-black text-[10px] ${colorCls}`}>
-          {rankLabel(card.rank)}
-        </div>
-      )}
+      <RummyCardSvg card={card} compact={size === 'xs'} />
     </button>
+  );
+});
+
+/** Jawaker-Style Floating Circular Opponent Portrait + Fanned Ornate Cards */
+const RummyOpponentSeat = React.memo<{
+  opp: PlayerInfo;
+  count: number;
+  opened: boolean;
+  wins: number;
+  isTurn: boolean;
+  seatEventText?: string | null;
+  lang: Lang;
+}>(({ opp, count, opened, wins, isTurn, seatEventText, lang }) => {
+  const vis = Math.max(0, Math.min(count, 5));
+  const mid = (vis - 1) / 2;
+  return (
+    <div
+      data-testid={`rummy-opponent-${opp.id}`}
+      className={`relative flex flex-col items-center gap-1 px-1.5 py-0.5 transition-transform duration-200 ${
+        isTurn ? 'scale-105' : ''
+      }`}
+    >
+      {seatEventText && (
+        <span className="pointer-events-none absolute -top-3 z-30 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black shadow-lg border-2 border-white whitespace-nowrap animate-uno-callout">
+          {seatEventText}
+        </span>
+      )}
+
+      <div className="relative flex items-center gap-1.5">
+        <div className="relative shrink-0">
+          <div
+            className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center text-white text-sm sm:text-base font-black border-3 shadow-lg ${
+              isTurn
+                ? 'border-amber-300 ring-4 ring-amber-400/50 shadow-[0_0_20px_rgba(251,191,36,0.7)]'
+                : 'border-amber-100/70'
+            }`}
+            style={{ backgroundColor: opp.color }}
+          >
+            {opp.isAI ? '🤖' : opp.initial || opp.name.slice(0, 1)}
+          </div>
+          <span
+            className={`absolute -bottom-1 -end-1 min-w-[21px] h-[21px] px-1 rounded-full flex items-center justify-center text-[10px] font-black tabular-nums border-2 border-white shadow ${
+              count <= 3 ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-950 text-white'
+            }`}
+          >
+            {count}
+          </span>
+        </div>
+
+        <div dir="ltr" className="relative flex items-end pt-1">
+          {Array.from({ length: vis }).map((_, idx) => {
+            const rot = vis === 1 ? 0 : (idx - mid) * 8;
+            return (
+              <span
+                key={idx}
+                style={{
+                  transform: `rotate(${rot}deg)`,
+                  marginLeft: idx === 0 ? 0 : -11,
+                }}
+                className="inline-block w-[18px] h-[26px] rounded-[3px] shadow-md overflow-hidden"
+              >
+                <RummyCardBackSvg />
+              </span>
+            );
+          })}
+        </div>
+      </div>
+
+      <div
+        className={`flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shadow border ${
+          isTurn
+            ? 'bg-amber-400 text-slate-950 border-white'
+            : 'bg-black/55 text-emerald-50 border-white/15'
+        }`}
+      >
+        <span className="truncate max-w-[74px] sm:max-w-[96px]">{opp.name}</span>
+        {opened && (
+          <span className="rounded-full bg-emerald-500 text-white px-1 text-[8px] font-black">
+            51✓
+          </span>
+        )}
+        {wins > 0 && <span className="text-[9px]">🏆{wins}</span>}
+      </div>
+    </div>
   );
 });
 
@@ -106,20 +190,28 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
   viewerPlayerId,
   isLocalPassAndPlay = false,
   onAction,
-  theme,
   lang,
   aiThinking = false,
   spectatorMode = false,
+  roundNumber = 1,
+  seriesStats,
+  seriesTargetWins = null,
 }) => {
-  const isChalk = theme === 'chalkboard';
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [stagedGroups, setStagedGroups] = useState<string[][]>([]);
-  const [sortMode, setSortMode] = useState<'suit' | 'rank'>('suit');
+  // DEFAULT = 'smart' (Jawaker auto-grouping of Runs & Sets!)
+  const [sortMode, setSortMode] = useState<'smart' | 'suit' | 'rank'>('smart');
   const [customOrder, setCustomOrder] = useState<string[] | null>(null);
   const [revealedForPlayerId, setRevealedForPlayerId] = useState<string | null>(viewerPlayerId);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [actionPending, setActionPending] = useState(false);
+  const [burstText, setBurstText] = useState<{ id: number; text: string } | null>(null);
+  const [seatEvent, setSeatEvent] = useState<{ playerId: string; text: string; key: number } | null>(
+    null,
+  );
+
   const actionPendingRef = useRef(false);
+  const lastMoveRef = useRef<number>(state.moveCount);
 
   useEffect(() => {
     actionPendingRef.current = false;
@@ -137,6 +229,50 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
     onAction(act);
   };
 
+  // Live animated event callouts on every move so table feels alive!
+  useEffect(() => {
+    if (state.moveCount <= lastMoveRef.current) {
+      lastMoveRef.current = state.moveCount;
+      return;
+    }
+    lastMoveRef.current = state.moveCount;
+    const la = state.lastAction;
+    if (!la) return;
+    const actor = state.players.find((p) => p.id === la.playerId)?.name ?? '';
+
+    let nextBurst: string | null = null;
+    let nextSeat: { playerId: string; text: string; key: number } | null = null;
+
+    if (la.type === 'meld') {
+      playUnoShout();
+      nextBurst = lang === 'ar' ? `🔥 ${actor} نزل مجموعات!` : `🔥 ${actor} melded!`;
+      nextSeat = { playerId: la.playerId, text: lang === 'ar' ? 'نزل! 🔥' : 'Melded! 🔥', key: state.moveCount };
+    } else if (la.type === 'swap-joker') {
+      playUnoShout();
+      nextBurst = lang === 'ar' ? `🃏 ${actor} استرجع الجوكر!` : `🃏 ${actor} stole Joker!`;
+      nextSeat = { playerId: la.playerId, text: '🃏 الجوكر!', key: state.moveCount };
+    } else if (la.type === 'layoff') {
+      playUnoCardSlap();
+      nextSeat = { playerId: la.playerId, text: lang === 'ar' ? 'ركّب ➕' : 'Laid off ➕', key: state.moveCount };
+    } else if (la.type === 'draw-discard') {
+      playCardFlip();
+      nextSeat = { playerId: la.playerId, text: lang === 'ar' ? 'سحب الأرض 🎴' : 'Took Discard', key: state.moveCount };
+    } else if (la.type === 'draw-stock') {
+      playCardFlip();
+      nextSeat = { playerId: la.playerId, text: '+1 🃏', key: state.moveCount };
+    } else if (la.type === 'discard') {
+      playUnoCardSlap();
+    }
+
+    if (nextBurst) setBurstText({ id: state.moveCount, text: nextBurst });
+    if (nextSeat) setSeatEvent(nextSeat);
+    const t = window.setTimeout(() => {
+      setBurstText((c) => (c?.id === state.moveCount ? null : c));
+      setSeatEvent((c) => (c?.key === state.moveCount ? null : c));
+    }, 950);
+    return () => window.clearTimeout(t);
+  }, [state.moveCount, state.lastAction, state.players, lang]);
+
   const currentPlayer = state.players[state.currentPlayerIndex];
   const effectiveViewerId = isLocalPassAndPlay ? currentPlayer?.id ?? null : viewerPlayerId;
   const isMyTurn =
@@ -147,7 +283,6 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
 
   const rawHand = effectiveViewerId ? state.hands[effectiveViewerId] ?? [] : [];
 
-  // Prune selected/staged ids if hand changes
   useEffect(() => {
     const validSet = new Set(rawHand.map((c) => c.id));
     setSelectedIds((prev) => prev.filter((id) => validSet.has(id)));
@@ -171,7 +306,13 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
     currentPlayer &&
     revealedForPlayerId !== currentPlayer.id;
 
+  // Smart Auto-Group Engine: detects ready Runs & Sets inside player's hand automatically!
+  const smartPartition = useMemo(() => findBestHandMelds(rawHand), [rawHand]);
+
   const sortedHand = useMemo(() => {
+    if (sortMode === 'smart' && !customOrder) {
+      return [...smartPartition.groups.flatMap((g) => g.cards), ...smartPartition.leftovers];
+    }
     const autoSorted = [...rawHand];
     if (sortMode === 'suit') {
       autoSorted.sort((a, b) => SUIT_ORDER[a.suit] - SUIT_ORDER[b.suit] || a.rank - b.rank);
@@ -180,12 +321,41 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
     }
     if (!customOrder) return autoSorted;
     const rankPos = new Map(customOrder.map((id, idx) => [id, idx]));
-    return autoSorted.sort((a, b) => {
-      const pa = rankPos.get(a.id) ?? 999;
-      const pb = rankPos.get(b.id) ?? 999;
-      return pa - pb;
+    return autoSorted.sort((a, b) => (rankPos.get(a.id) ?? 999) - (rankPos.get(b.id) ?? 999));
+  }, [rawHand, sortMode, customOrder, smartPartition]);
+
+  // Map cardId -> group index when in Smart mode for visual colored highlights
+  const cardGroupIndex = useMemo(() => {
+    const map = new Map<string, number>();
+    if (sortMode !== 'smart' || customOrder) return map;
+    smartPartition.groups.forEach((g, gIdx) => {
+      g.cards.forEach((c) => map.set(c.id, gIdx));
     });
-  }, [rawHand, sortMode, customOrder]);
+    return map;
+  }, [sortMode, customOrder, smartPartition]);
+
+  // Detect any instant 1-tap Lay-off or Joker Swap opportunity when already opened!
+  const quickTableAction = useMemo(() => {
+    if (!isMyTurn || !myOpened || state.turnPhase !== 'play' || state.tableMelds.length === 0) {
+      return null;
+    }
+    for (const card of rawHand) {
+      for (const meld of state.tableMelds) {
+        const jIdx = meld.cards.findIndex((c) => c.suit === 'joker');
+        if (jIdx !== -1 && card.suit !== 'joker') {
+          const chk = validateRummyMeld(meld.cards.map((c, i) => (i === jIdx ? card : c)));
+          if (chk.valid && chk.type === meld.type) {
+            return { kind: 'swap-joker' as const, card, meldId: meld.id };
+          }
+        }
+        const layChk = validateRummyMeld([...meld.cards, card]);
+        if (layChk.valid && layChk.type === meld.type) {
+          return { kind: 'layoff' as const, card, meldId: meld.id };
+        }
+      }
+    }
+    return null;
+  }, [isMyTurn, myOpened, state.turnPhase, state.tableMelds, rawHand]);
 
   const moveSelectedCard = (delta: -1 | 1) => {
     if (selectedIds.length !== 1) return;
@@ -221,10 +391,23 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
     return total;
   }, [stagedGroups, cardById]);
 
-  const combinedMeldPoints =
+  const manualMeldPoints =
     stagedPoints + (selectedValidation?.valid ? selectedValidation.points : 0);
 
-  const canStageCurrent = Boolean(isMyTurn && state.turnPhase === 'play' && selectedValidation?.valid);
+  // Best display points for the circular 51-point gauge (shows auto-detected OR manual!)
+  const gaugePoints = Math.max(manualMeldPoints, smartPartition.totalPoints);
+
+  const canAutoMeld =
+    isMyTurn &&
+    state.turnPhase === 'play' &&
+    smartPartition.groups.length > 0 &&
+    (myOpened || smartPartition.totalPoints >= 51) &&
+    // Ensure player keeps at least 1 card to discard or finishes cleanly
+    smartPartition.groups.reduce((s, g) => s + g.cards.length, 0) <= rawHand.length;
+
+  const canStageCurrent = Boolean(
+    isMyTurn && state.turnPhase === 'play' && selectedValidation?.valid,
+  );
 
   const combinedGroups: string[][] = useMemo(() => {
     const groups = [...stagedGroups];
@@ -232,15 +415,19 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
     return groups;
   }, [stagedGroups, selectedValidation, selectedIds]);
 
-  const canSubmitMelds =
+  const canSubmitManualMelds =
     isMyTurn &&
     state.turnPhase === 'play' &&
     combinedGroups.length > 0 &&
-    (myOpened || combinedMeldPoints >= 51);
+    (myOpened || manualMeldPoints >= 51);
 
   const isSameDrawnDiscard =
     selectedIds.length === 1 &&
-    Boolean(state.drawnFromDiscardId && selectedIds[0] === state.drawnFromDiscardId && rawHand.length > 1);
+    Boolean(
+      state.drawnFromDiscardId &&
+        selectedIds[0] === state.drawnFromDiscardId &&
+        rawHand.length > 1,
+    );
 
   const canDiscard =
     isMyTurn &&
@@ -251,6 +438,7 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
 
   const topDiscard = state.discardPile[state.discardPile.length - 1] ?? null;
   const opponents = state.players.filter((p) => p.id !== effectiveViewerId);
+  const myWins = effectiveViewerId ? seriesStats?.[effectiveViewerId]?.wins ?? 0 : 0;
 
   const toggleSelect = (cardId: string) => {
     if (!isMyTurn || stagedIdSet.has(cardId)) return;
@@ -260,15 +448,34 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
     );
   };
 
-  const handleStageGroup = () => {
-    if (!canStageCurrent) return;
-    setStagedGroups((prev) => [...prev, selectedIds]);
+  const handleQuickDoubleTapDiscard = (cardId: string) => {
+    if (!isMyTurn || state.turnPhase !== 'play' || actionPendingRef.current || stagedGroups.length > 0) {
+      return;
+    }
+    if (state.drawnFromDiscardId && cardId === state.drawnFromDiscardId && rawHand.length > 1) {
+      setFeedbackMsg(
+        lang === 'ar'
+          ? 'لا يمكنك رمي نفس الورقة التي سحبتها للتو من الأرض!'
+          : 'Cannot immediately discard the card just drawn from Discard!',
+      );
+      return;
+    }
+    dispatchTurnAction({ type: 'discard', cardId });
     setSelectedIds([]);
+    setFeedbackMsg(null);
   };
 
-  const handleSubmitMelds = () => {
-    if (!canSubmitMelds || actionPendingRef.current) return;
-    playUnoShout();
+  const handleAutoMeld = () => {
+    if (!canAutoMeld || actionPendingRef.current) return;
+    const groupIds = smartPartition.groups.map((g) => g.cards.map((c) => c.id));
+    dispatchTurnAction({ type: 'meld', groups: groupIds });
+    setSelectedIds([]);
+    setStagedGroups([]);
+    setFeedbackMsg(null);
+  };
+
+  const handleSubmitManualMelds = () => {
+    if (!canSubmitManualMelds || actionPendingRef.current) return;
     dispatchTurnAction({ type: 'meld', groups: combinedGroups });
     setSelectedIds([]);
     setStagedGroups([]);
@@ -277,7 +484,6 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
 
   const handleDiscard = () => {
     if (!canDiscard || actionPendingRef.current) return;
-    playCardFlip();
     dispatchTurnAction({ type: 'discard', cardId: selectedIds[0] });
     setSelectedIds([]);
     setFeedbackMsg(null);
@@ -288,21 +494,19 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
     if (!myOpened) {
       setFeedbackMsg(
         lang === 'ar'
-          ? 'يجب أن تنزل 51 نقطة أولاً قبل التركيب أو استرجاع الجوكر!'
-          : 'You must open with 51+ points before laying off or swapping Jokers!',
+          ? 'يجب النزول بـ 51 نقطة أولاً قبل التركيب أو سحب الجوكر!'
+          : 'Open with 51+ points first before laying off or swapping Jokers!',
       );
       return;
     }
     const card = cardById.get(selectedIds[0]);
     if (!card) return;
 
-    // Check if this card can swap a Joker in the meld first
     const jokerIdx = meld.cards.findIndex((c) => c.suit === 'joker');
     if (jokerIdx !== -1 && card.suit !== 'joker') {
       const swapCand = meld.cards.map((c, i) => (i === jokerIdx ? card : c));
       const swapCheck = validateRummyMeld(swapCand);
       if (swapCheck.valid && swapCheck.type === meld.type) {
-        playUnoShout();
         dispatchTurnAction({ type: 'swap-joker', cardId: card.id, meldId: meld.id });
         setSelectedIds([]);
         setFeedbackMsg(null);
@@ -310,10 +514,8 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
       }
     }
 
-    // Otherwise try Lay-off
     const layCheck = validateRummyMeld([...meld.cards, card]);
     if (layCheck.valid && layCheck.type === meld.type) {
-      playCardFlip();
       dispatchTurnAction({ type: 'layoff', cardId: card.id, meldId: meld.id });
       setSelectedIds([]);
       setFeedbackMsg(null);
@@ -322,563 +524,513 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
 
     setFeedbackMsg(
       lang === 'ar'
-        ? 'هذه الورقة لا تناسب هذه المجموعة للتركيب.'
-        : 'Selected card cannot be laid off on that meld.',
+        ? 'هذه الورقة لا تناسب هذه المجموعة.'
+        : 'Selected card does not fit that meld.',
     );
   };
 
+  const selectedSingleCard = selectedIds.length === 1 ? cardById.get(selectedIds[0]) ?? null : null;
+
   return (
-    <div className="w-full max-w-4xl mx-auto flex flex-col gap-3">
-      {/* Opponents Bar with Visual Fanned Card Backs */}
-      <div className="flex flex-wrap items-center justify-center gap-2.5">
-        {opponents.map((opp) => {
-          const count = (state.hands[opp.id] ?? []).length;
-          const opened = Boolean(state.hasOpened[opp.id]);
-          const isTurn = currentPlayer?.id === opp.id && state.status === 'playing';
-          const vis = Math.max(0, Math.min(count, 6));
-          const mid = (vis - 1) / 2;
-          return (
-            <div
-              key={opp.id}
-              data-testid={`rummy-opponent-${opp.id}`}
-              className={`rounded-2xl px-3 py-2 border-2 flex items-center gap-3 transition-all ${
-                isTurn
-                  ? isChalk
-                    ? 'bg-slate-800 border-amber-400 shadow-md'
-                    : 'bg-white border-amber-500 shadow-md'
-                  : isChalk
-                    ? 'bg-slate-800/75 border-slate-700'
-                    : 'bg-white/90 border-slate-200'
+    <div className="w-full flex-1 flex flex-col justify-between">
+      {/* FULL-BLEED JAWAKER MAHOGANY & EMERALD BAIZE CARD TABLE */}
+      <div className="arena-baize relative flex-1 rounded-[28px] px-2.5 py-3 sm:p-4 flex flex-col justify-between gap-2.5 text-white overflow-hidden min-h-[76dvh] sm:min-h-[630px]">
+        {/* TOP ROW: Compact Round/51 Gauge Pill + Floating Circular Opponents */}
+        <div className="relative z-10 w-full flex flex-col items-center gap-2">
+          <div className="w-full flex items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-1.5">
+              <span className="rounded-full bg-black/45 border border-amber-300/35 px-2.5 py-0.5 text-[10px] font-black text-amber-200">
+                {lang === 'ar' ? `جولة ${roundNumber}` : `R${roundNumber}`}
+                {seriesTargetWins ? ` • 🏆${seriesTargetWins}` : ''}
+              </span>
+              {!myOpened ? (
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-black border tabular-nums ${
+                    gaugePoints >= 51
+                      ? 'bg-emerald-500 text-slate-950 border-white animate-pulse'
+                      : 'bg-black/45 text-amber-200 border-amber-300/35'
+                  }`}
+                >
+                  {lang === 'ar' ? `جاهز للنزول: ${gaugePoints}/51` : `Ready: ${gaugePoints}/51`}
+                </span>
+              ) : (
+                <span className="rounded-full bg-emerald-500 text-slate-950 px-2.5 py-0.5 text-[10px] font-black">
+                  {lang === 'ar' ? 'نازل 51 ✓' : 'Opened ✓'}
+                </span>
+              )}
+            </div>
+
+            {myWins > 0 && (
+              <span className="rounded-full bg-amber-400/20 border border-amber-300/40 px-2 py-0.5 text-[10px] font-black text-amber-200">
+                🏆 {myWins}
+              </span>
+            )}
+          </div>
+
+          <div className="w-full flex flex-wrap items-center justify-center gap-3 sm:gap-8">
+            {opponents.map((opp) => (
+              <RummyOpponentSeat
+                key={opp.id}
+                opp={opp}
+                count={(state.hands[opp.id] ?? []).length}
+                opened={Boolean(state.hasOpened[opp.id])}
+                wins={seriesStats?.[opp.id]?.wins ?? 0}
+                isTurn={currentPlayer?.id === opp.id && state.status === 'playing'}
+                seatEventText={seatEvent?.playerId === opp.id ? seatEvent.text : null}
+                lang={lang}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* CENTER FELT STAGE: Stock + Discard + Clear 1-Line Step Guide + Table Melds */}
+        <div className="relative z-10 w-full flex-1 flex flex-col items-center justify-center gap-2.5">
+          {/* Center Stock & Discard Piles */}
+          <div className="relative flex items-center justify-center gap-6 sm:gap-10 py-1">
+            {/* 3D Ornate Stock Deck */}
+            <button
+              type="button"
+              data-testid="rummy-draw-stock"
+              disabled={!isMyTurn || aiThinking || actionPending || needsPrivacyReveal || state.turnPhase !== 'draw'}
+              aria-label={lang === 'ar' ? 'اسحب من الكومة' : 'Draw from Stock'}
+              onClick={() => {
+                if (actionPendingRef.current || needsPrivacyReveal) return;
+                dispatchTurnAction({ type: 'draw', source: 'stock' });
+              }}
+              className={`relative w-[74px] h-[106px] sm:w-[84px] sm:h-[120px] rounded-[11px] transition-transform duration-150 select-none ${
+                isMyTurn && !aiThinking && state.turnPhase === 'draw'
+                  ? 'ring-4 ring-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.75)] hover:-translate-y-1.5 active:scale-95 cursor-pointer'
+                  : 'brightness-90 cursor-not-allowed shadow-xl'
               }`}
             >
-              <span
-                className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-black shrink-0"
-                style={{ backgroundColor: opp.color }}
-              >
-                {opp.isAI ? '🤖' : opp.initial || opp.name.slice(0, 1)}
+              <span className="pointer-events-none absolute inset-0 translate-x-[4px] translate-y-[5px] rounded-[11px] bg-rose-950 border border-amber-300/60" />
+              <span className="pointer-events-none absolute inset-0 translate-x-[2px] translate-y-[2.5px] rounded-[11px] bg-rose-900 border border-amber-200/80" />
+              <span className="relative block w-full h-full">
+                <RummyCardBackSvg />
               </span>
-              <div>
-                <div className={`text-xs font-bold ${isChalk ? 'text-slate-100' : 'text-slate-800'}`}>
-                  {opp.name}
-                </div>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span
-                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                      opened
-                        ? 'bg-emerald-500 text-white'
-                        : isChalk
-                          ? 'bg-slate-700 text-slate-400'
-                          : 'bg-slate-100 text-slate-500'
-                    }`}
-                  >
-                    {opened
-                      ? lang === 'ar'
-                        ? 'نزل 51 ✓'
-                        : 'Opened 51 ✓'
-                      : lang === 'ar'
-                        ? 'لم ينزل'
-                        : 'Not opened'}
-                  </span>
-                </div>
-              </div>
-              {/* Visual Fanned Card Backs + Crisp Count Badge */}
-              <div dir="ltr" className="relative flex items-end pt-1 pe-1.5">
-                {Array.from({ length: vis }).map((_, idx) => {
-                  const rot = vis === 1 ? 0 : (idx - mid) * 7;
-                  return (
-                    <span
-                      key={idx}
-                      style={{
-                        transform: `rotate(${rot}deg)`,
-                        marginLeft: idx === 0 ? 0 : -10,
-                      }}
-                      className="inline-flex w-4.5 h-6.5 rounded-[4px] bg-gradient-to-br from-amber-700 via-rose-900 to-slate-950 border border-amber-100/90 shadow-xs"
-                    />
-                  );
-                })}
-                <span
-                  className={`absolute -top-0.5 -right-0.5 min-w-[19px] h-[19px] px-1 rounded-full flex items-center justify-center text-[10px] font-black tabular-nums border-2 border-white shadow ${
-                    count <= 3 ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white'
-                  }`}
-                >
-                  {count}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Luxury Green Baize Arabic Card Table: Stock + Discard + Melded Sets/Runs */}
-      <div className="arena-baize rounded-3xl p-4 sm:p-5 flex flex-col gap-4 text-white">
-        {/* Phase indicator + Stock & Discard */}
-        <div className="flex flex-wrap items-center justify-center gap-5">
-          {/* Stock */}
-          <button
-            type="button"
-            data-testid="rummy-draw-stock"
-            disabled={!isMyTurn || aiThinking || actionPending || needsPrivacyReveal || state.turnPhase !== 'draw'}
-            onClick={() => {
-              if (actionPendingRef.current || needsPrivacyReveal) return;
-              playCardFlip();
-              dispatchTurnAction({ type: 'draw', source: 'stock' });
-            }}
-            className={`relative w-20 h-28 rounded-xl bg-gradient-to-br from-amber-700 via-rose-900 to-slate-950 border-2 border-amber-200/90 shadow-lg flex flex-col items-center justify-center gap-1 transition-all ${
-              isMyTurn && !aiThinking && state.turnPhase === 'draw'
-                ? 'ring-3 ring-amber-300 hover:-translate-y-1 cursor-pointer'
-                : 'opacity-75 cursor-not-allowed'
-            }`}
-          >
-            <span className="text-lg">🂠</span>
-            <span className="text-[11px] font-black text-amber-100">
-              {lang === 'ar' ? 'الكومة' : 'Stock'}
-            </span>
-            <span className="text-[10px] font-bold text-amber-200/90">{state.drawPile.length}</span>
-          </button>
-
-          {/* Discard */}
-          <div className="flex flex-col items-center gap-1">
-            {topDiscard ? (
-              <div
-                key={topDiscard.id}
-                className={`animate-card-land ${
+              <span
+                className={`absolute -bottom-2.5 inset-x-1 py-0.5 rounded-full text-[10px] font-black text-center shadow border border-white/40 ${
                   isMyTurn && !aiThinking && state.turnPhase === 'draw'
-                    ? 'ring-3 ring-amber-300 rounded-xl'
-                    : ''
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'bg-slate-950/90 text-amber-100'
                 }`}
               >
-                <PlayingCard
-                  card={topDiscard}
-                  size="md"
-                  testId="rummy-draw-discard"
-                  disabled={!isMyTurn || aiThinking || actionPending || needsPrivacyReveal || state.turnPhase !== 'draw'}
-                  onClick={() => {
-                    if (actionPendingRef.current || needsPrivacyReveal) return;
-                    playCardFlip();
-                    dispatchTurnAction({ type: 'draw', source: 'discard' });
-                  }}
-                />
+                {lang === 'ar' ? `سحب (${state.drawPile.length})` : `Stock (${state.drawPile.length})`}
+              </span>
+            </button>
+
+            {/* Discard Pile (Top Card) */}
+            <div className="relative flex flex-col items-center">
+              {topDiscard ? (
+                <div
+                  key={topDiscard.id}
+                  className={`animate-card-land ${
+                    isMyTurn && !aiThinking && state.turnPhase === 'draw'
+                      ? 'ring-4 ring-amber-300 rounded-[11px] shadow-[0_0_22px_rgba(251,191,36,0.65)]'
+                      : ''
+                  }`}
+                >
+                  <button
+                    type="button"
+                    data-testid="rummy-draw-discard"
+                    aria-label={lang === 'ar' ? 'سحب ورقة الأرض' : 'Take Discard Card'}
+                    disabled={
+                      !isMyTurn || aiThinking || actionPending || needsPrivacyReveal || state.turnPhase !== 'draw'
+                    }
+                    onClick={() => {
+                      if (actionPendingRef.current || needsPrivacyReveal) return;
+                      dispatchTurnAction({ type: 'draw', source: 'discard' });
+                    }}
+                    className={`w-[74px] h-[106px] sm:w-[84px] sm:h-[120px] rounded-[11px] shadow-2xl block transition-transform ${
+                      isMyTurn && !aiThinking && state.turnPhase === 'draw'
+                        ? 'cursor-pointer hover:-translate-y-1.5 active:scale-95'
+                        : 'cursor-default'
+                    }`}
+                  >
+                    <RummyCardSvg card={topDiscard} />
+                  </button>
+                </div>
+              ) : (
+                <div
+                  data-testid="rummy-draw-discard"
+                  className="w-[74px] h-[106px] sm:w-[84px] sm:h-[120px] rounded-[11px] border-2 border-dashed border-amber-200/45 bg-black/20 text-emerald-100/80 flex items-center justify-center text-xs font-bold"
+                >
+                  {lang === 'ar' ? 'الأرض' : 'Discard'}
+                </div>
+              )}
+              <span className="mt-1.5 text-[10px] font-bold text-emerald-100/85">
+                {lang === 'ar' ? 'الأرض' : 'Discard'}
+              </span>
+            </div>
+
+            {/* Center Event Burst */}
+            {burstText && (
+              <div
+                key={burstText.id}
+                className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
+              >
+                <div className="animate-uno-callout px-4 py-1.5 rounded-2xl border-2 border-amber-200 bg-gradient-to-r from-amber-500 to-rose-600 text-white text-xs sm:text-sm font-black shadow-2xl whitespace-nowrap">
+                  {burstText.text}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Table Melds Felt Zone (Only tall when melds exist!) */}
+          <div className="w-full rounded-2xl px-3 py-2 border border-amber-200/20 bg-black/22 min-h-[64px]">
+            {state.tableMelds.length === 0 ? (
+              <div className="text-[11px] text-center py-2.5 font-semibold text-emerald-100/75">
+                {isMyTurn
+                  ? state.turnPhase === 'draw'
+                    ? lang === 'ar'
+                      ? '👆 اسحب ورقة من الكومة أو من الأرض لتبدأ دورك'
+                      : '👆 Draw a card from Stock or Discard to start your turn'
+                    : lang === 'ar'
+                      ? '✨ المجموعات الجاهزة مُجمّعة تلقائياً بأسفل يدك — أو اضغط مرتين على أي ورقة لرميها!'
+                      : '✨ Ready melds are auto-grouped in your hand — or double-tap any card to discard!'
+                  : lang === 'ar'
+                    ? `⏳ دور ${currentPlayer?.name}...`
+                    : `⏳ ${currentPlayer?.name}'s turn...`}
               </div>
             ) : (
-              <div
-                data-testid="rummy-draw-discard"
-                className="w-16 h-24 rounded-xl border-2 border-dashed border-emerald-300/60 text-emerald-100/80 flex items-center justify-center text-[11px] font-bold"
-              >
-                {lang === 'ar' ? 'الأرض' : 'Discard'}
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                {state.tableMelds.map((meld) => {
+                  const owner = state.players.find((p) => p.id === meld.ownerId);
+                  let actionHint: string | null = null;
+                  if (selectedSingleCard && isMyTurn && myOpened && state.turnPhase === 'play') {
+                    const jIdx = meld.cards.findIndex((c) => c.suit === 'joker');
+                    if (jIdx !== -1 && selectedSingleCard.suit !== 'joker') {
+                      const chk = validateRummyMeld(
+                        meld.cards.map((c, i) => (i === jIdx ? selectedSingleCard : c)),
+                      );
+                      if (chk.valid && chk.type === meld.type) {
+                        actionHint = lang === 'ar' ? '🃏 اسحب الجوكر!' : '🃏 Swap Joker!';
+                      }
+                    }
+                    if (!actionHint) {
+                      const chk = validateRummyMeld([...meld.cards, selectedSingleCard]);
+                      if (chk.valid && chk.type === meld.type) {
+                        actionHint = lang === 'ar' ? '➕ ركّب هنا' : '➕ Lay-off';
+                      }
+                    }
+                  }
+                  const clickable = isMyTurn && state.turnPhase === 'play' && selectedIds.length === 1;
+                  return (
+                    <div
+                      key={meld.id}
+                      onClick={() => clickable && handleMeldClick(meld)}
+                      className={`rounded-xl p-1 border flex flex-col gap-0.5 transition-transform ${
+                        actionHint
+                          ? 'border-amber-300 bg-amber-400/25 ring-2 ring-amber-300 cursor-pointer scale-105 shadow-lg'
+                          : clickable
+                            ? 'border-emerald-300/45 bg-black/25 cursor-pointer'
+                            : 'border-white/15 bg-black/25'
+                      }`}
+                    >
+                      <div dir="ltr" className="flex items-center -space-x-1.5">
+                        {meld.cards.map((c) => (
+                          <InteractiveRummyCard key={c.id} card={c} size="xs" />
+                        ))}
+                      </div>
+                      <div className="text-[9px] font-bold text-emerald-100/90 px-1 flex items-center justify-between gap-2">
+                        <span>{actionHint ?? (meld.type === 'run' ? (lang === 'ar' ? 'سيريا' : 'Run') : (lang === 'ar' ? 'ترس' : 'Set'))}</span>
+                        <span className="opacity-70">{owner?.name}</span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
-            <span className="text-[10px] font-bold text-emerald-100/85">
-              {lang === 'ar' ? 'ورقة الأرض' : 'Discard Pile'}
-            </span>
-          </div>
-
-          {/* Turn Phase Instruction + Circular 51-Pt Gauge */}
-          <div className="max-w-xs rounded-2xl px-3.5 py-2.5 border border-amber-300/35 bg-black/40 flex items-center gap-3 text-xs font-bold leading-relaxed text-emerald-50">
-            {!myOpened && (
-              <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
-                <svg viewBox="0 0 44 44" className="h-12 w-12 -rotate-90">
-                  <circle cx="22" cy="22" r="18" fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="4" />
-                  <circle
-                    cx="22"
-                    cy="22"
-                    r="18"
-                    fill="none"
-                    stroke={combinedMeldPoints >= 51 ? '#4ade80' : '#fbbf24'}
-                    strokeWidth="4"
-                    strokeLinecap="round"
-                    strokeDasharray={113}
-                    strokeDashoffset={113 - (Math.min(51, combinedMeldPoints) / 51) * 113}
-                  />
-                </svg>
-                <span className="absolute text-[10px] font-black tabular-nums text-amber-200">
-                  {combinedMeldPoints}/51
-                </span>
-              </div>
-            )}
-            <div>
-              {isMyTurn ? (
-                state.turnPhase === 'draw' ? (
-                  <span>
-                    👆{' '}
-                    {lang === 'ar'
-                      ? 'الخطوة 1: اسحب ورقة من الكومة أو من الأرض'
-                      : 'Step 1: Draw a card from Stock or Discard'}
-                  </span>
-                ) : (
-                  <span>
-                    🎴{' '}
-                    {lang === 'ar'
-                      ? myOpened
-                        ? 'الخطوة 2: أنزل مجموعات أو ركّب على الطاولة، ثم ارمِ ورقة واحدة'
-                        : 'الخطوة 2: حدّد أوراقك للنزول بـ 51+ نقطة، أو اختر ورقة واحدة للرمي'
-                      : myOpened
-                        ? 'Step 2: Meld/Lay-off on table, then discard 1 card'
-                        : 'Step 2: Select 51+ pts of melds to open, or select 1 card to discard'}
-                  </span>
-                )
-              ) : (
-                <span>
-                  ⏳{' '}
-                  {aiThinking
-                    ? lang === 'ar'
-                      ? 'الكمبيوتر يرتّب أوراقه...'
-                      : 'Bot is playing...'
-                    : lang === 'ar'
-                      ? `دور ${currentPlayer?.name}`
-                      : `${currentPlayer?.name}'s turn`}
-                </span>
-              )}
-            </div>
           </div>
         </div>
 
-        {/* Table Melds Area inside Baize Felt */}
-        <div className="rounded-2xl p-3 border border-amber-200/25 bg-black/22 min-h-[88px]">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-extrabold text-amber-100">
-              {lang === 'ar'
-                ? `المجموعات النازلة على الطاولة (${state.tableMelds.length})`
-                : `Table Melds (${state.tableMelds.length})`}
-            </span>
-            {isMyTurn && myOpened && selectedIds.length === 1 && state.tableMelds.length > 0 && (
-              <span className="text-[11px] font-bold text-amber-300">
-                {lang === 'ar'
-                  ? 'اضغط على المجموعة المضيئة للتركيب أو استرجاع الجوكر 🃏'
-                  : 'Click a glowing meld to lay-off or swap Joker 🃏'}
-              </span>
-            )}
-          </div>
-
-          {state.tableMelds.length === 0 ? (
-            <div className="text-xs text-center py-4 font-semibold text-emerald-100/70">
-              {lang === 'ar'
-                ? 'لا توجد مجموعات نازلة بعد — اجمع 51 نقطة للنزول الأول!'
-                : 'No melds on the table yet — reach 51 pts for opening meld!'}
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-3">
-              {state.tableMelds.map((meld) => {
-                const owner = state.players.find((p) => p.id === meld.ownerId);
-                const singleCard =
-                  isMyTurn && myOpened && state.turnPhase === 'play' && selectedIds.length === 1
-                    ? cardById.get(selectedIds[0]) ?? null
-                    : null;
-                let canSwapThis = false;
-                let canLayOffThis = false;
-                if (singleCard) {
-                  const jIdx = meld.cards.findIndex((c) => c.suit === 'joker');
-                  if (jIdx !== -1 && singleCard.suit !== 'joker') {
-                    const chk = validateRummyMeld(
-                      meld.cards.map((c, i) => (i === jIdx ? singleCard : c)),
-                    );
-                    canSwapThis = Boolean(chk.valid && chk.type === meld.type);
-                  }
-                  if (!canSwapThis) {
-                    const chk = validateRummyMeld([...meld.cards, singleCard]);
-                    canLayOffThis = Boolean(chk.valid && chk.type === meld.type);
-                  }
-                }
-                const clickable = isMyTurn && state.turnPhase === 'play' && selectedIds.length === 1;
-                const actionHint = canSwapThis
-                  ? lang === 'ar'
-                    ? '🃏 استرجاع الجوكر!'
-                    : '🃏 Swap Joker!'
-                  : canLayOffThis
-                    ? lang === 'ar'
-                      ? '➕ تركيب هنا'
-                      : '➕ Lay-off here'
-                    : null;
-
-                return (
-                  <div
-                    key={meld.id}
-                    onClick={() => clickable && handleMeldClick(meld)}
-                    className={`rounded-xl p-1.5 border flex flex-col gap-1 transition-all ${
-                      actionHint
-                        ? 'border-amber-300 bg-amber-400/25 ring-2 ring-amber-300 cursor-pointer hover:scale-105 shadow-lg'
-                        : clickable
-                          ? 'border-emerald-300/50 bg-black/25 cursor-pointer hover:border-amber-300/70'
-                          : 'border-white/15 bg-black/25'
-                    }`}
-                  >
-                    <div dir="ltr" className="flex items-center gap-0.5">
-                      {meld.cards.map((c) => (
-                        <PlayingCard key={c.id} card={c} size="xs" />
-                      ))}
-                    </div>
-                    <div className="text-[9px] font-bold text-emerald-100/85 px-1 flex items-center justify-between gap-2">
-                      <span>
-                        {actionHint ??
-                          (meld.type === 'run'
-                            ? lang === 'ar'
-                              ? 'سيريا'
-                              : 'Run'
-                            : lang === 'ar'
-                              ? 'ترس'
-                              : 'Set')}
-                      </span>
-                      <span className="opacity-75">{owner?.name}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Player Hand & 51-Point Staging Controls */}
-      {!spectatorMode && effectiveViewerId && (
-        <div
-          className={`rounded-2xl p-3 sm:p-4 border-2 flex flex-col gap-3 ${
-            isMyTurn
-              ? isChalk
-                ? 'bg-slate-800/95 border-amber-400'
-                : 'bg-white border-amber-400 shadow-md'
-              : isChalk
-                ? 'bg-slate-800/70 border-slate-700'
-                : 'bg-white/85 border-slate-200'
-          }`}
-        >
-          {/* Header + Sort buttons */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className={`text-xs sm:text-sm font-extrabold ${isChalk ? 'text-slate-100' : 'text-slate-800'}`}>
-                {lang === 'ar' ? `أوراقك (${rawHand.length})` : `Your Hand (${rawHand.length})`}
-              </span>
-              <span
-                className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                  myOpened
-                    ? 'bg-emerald-500 text-white'
-                    : isChalk
-                      ? 'bg-slate-700 text-amber-300'
-                      : 'bg-amber-100 text-amber-800'
-                }`}
-              >
-                {myOpened
-                  ? lang === 'ar'
-                    ? 'نازل 51 ✓'
-                    : 'Opened ✓'
-                  : lang === 'ar'
-                    ? `تجهيز النزول: ${combinedMeldPoints} / 51`
-                    : `Opening: ${combinedMeldPoints} / 51`}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {selectedIds.length === 1 && (
-                <div dir="ltr" className="inline-flex items-center gap-1">
+        {/* BOTTOM EFFORTLESS JAWAKER HAND CONTROLS + AUTO-GROUPED CARD FAN */}
+        {!spectatorMode && effectiveViewerId && (
+          <div className="relative z-10 w-full flex flex-col gap-1.5">
+            {/* SMART 1-TAP ACTION BAR (Only shows relevant glowing actions — zero clutter!) */}
+            {!needsPrivacyReveal && isMyTurn && state.turnPhase === 'play' && (
+              <div className="flex flex-wrap items-center justify-center gap-2 px-1">
+                {/* 1-TAP AUTO-MELD BUTTON (Jawaker Hero Feature!) */}
+                {canAutoMeld && (
                   <button
                     type="button"
-                    data-testid="rummy-move-left"
-                    title={lang === 'ar' ? 'حرّك الورقة يساراً' : 'Move card left'}
-                    onClick={() => moveSelectedCard(-1)}
-                    className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-black cursor-pointer ${
-                      isChalk ? 'bg-slate-700 text-amber-200 hover:bg-slate-600' : 'bg-amber-100 text-amber-900 hover:bg-amber-200'
-                    }`}
+                    data-testid="rummy-auto-meld-btn"
+                    onClick={handleAutoMeld}
+                    className="btn-game-success px-4 py-2 rounded-xl text-xs sm:text-sm font-black cursor-pointer animate-pulse"
                   >
-                    ◀
+                    ✨{' '}
+                    {lang === 'ar'
+                      ? `نزول تلقائي (${smartPartition.totalPoints} نقطة)!`
+                      : `Auto-Meld (${smartPartition.totalPoints} pts)!`}
                   </button>
+                )}
+
+                {/* 1-TAP LAYOFF / JOKER SWAP SUGGESTION */}
+                {quickTableAction && (
                   <button
                     type="button"
-                    data-testid="rummy-move-right"
-                    title={lang === 'ar' ? 'حرّك الورقة يميناً' : 'Move card right'}
-                    onClick={() => moveSelectedCard(1)}
-                    className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-black cursor-pointer ${
-                      isChalk ? 'bg-slate-700 text-amber-200 hover:bg-slate-600' : 'bg-amber-100 text-amber-900 hover:bg-amber-200'
+                    onClick={() => {
+                      if (actionPendingRef.current) return;
+                      dispatchTurnAction({
+                        type: quickTableAction.kind,
+                        cardId: quickTableAction.card.id,
+                        meldId: quickTableAction.meldId,
+                      });
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow-lg cursor-pointer"
+                  >
+                    {quickTableAction.kind === 'swap-joker'
+                      ? lang === 'ar'
+                        ? `🃏 اسحب الجوكر بـ ${rummyRankLabel(quickTableAction.card.rank)}${SUIT_GLYPH[quickTableAction.card.suit]}`
+                        : `🃏 Steal Joker (${rummyRankLabel(quickTableAction.card.rank)}${SUIT_GLYPH[quickTableAction.card.suit]})`
+                      : lang === 'ar'
+                        ? `➕ ركّب ${rummyRankLabel(quickTableAction.card.rank)}${SUIT_GLYPH[quickTableAction.card.suit]}`
+                        : `➕ Lay-off ${rummyRankLabel(quickTableAction.card.rank)}${SUIT_GLYPH[quickTableAction.card.suit]}`}
+                  </button>
+                )}
+
+                {/* Manual Meld Submit (kept with data-testid="rummy-meld-btn" for pro manual control) */}
+                {(canSubmitManualMelds || selectedIds.length >= 2) && (
+                  <button
+                    type="button"
+                    data-testid="rummy-meld-btn"
+                    disabled={!canSubmitManualMelds}
+                    onClick={handleSubmitManualMelds}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-black transition ${
+                      canSubmitManualMelds
+                        ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow cursor-pointer'
+                        : 'bg-black/40 text-white/40 cursor-not-allowed'
                     }`}
                   >
-                    ▶
+                    ⬇️ {lang === 'ar' ? `أنزل المحدد (${manualMeldPoints})` : `Meld Selected (${manualMeldPoints})`}
                   </button>
-                </div>
-              )}
-              <button
-                type="button"
-                data-testid="rummy-sort-suit"
-                onClick={() => {
-                  setCustomOrder(null);
-                  setSortMode('suit');
-                }}
-                className={`min-h-8 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                  sortMode === 'suit' && !customOrder
-                    ? 'bg-indigo-600 text-white'
-                    : isChalk
-                      ? 'bg-slate-700 text-slate-300'
-                      : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                {lang === 'ar' ? 'رتّب ♠♥' : 'Sort Suit'}
-              </button>
-              <button
-                type="button"
-                data-testid="rummy-sort-rank"
-                onClick={() => {
-                  setCustomOrder(null);
-                  setSortMode('rank');
-                }}
-                className={`min-h-8 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                  sortMode === 'rank' && !customOrder
-                    ? 'bg-indigo-600 text-white'
-                    : isChalk
-                      ? 'bg-slate-700 text-slate-300'
-                      : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                {lang === 'ar' ? 'رتّب A-K' : 'Sort Rank'}
-              </button>
-            </div>
-          </div>
+                )}
 
-          {/* Live Selection / Meld Action Bar */}
-          {!needsPrivacyReveal && isMyTurn && state.turnPhase === 'play' && (
-            <div className="flex flex-wrap items-center gap-2">
-              {canStageCurrent && (
+                {canStageCurrent && !myOpened && manualMeldPoints < 51 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStagedGroups((p) => [...p, selectedIds]);
+                      setSelectedIds([]);
+                    }}
+                    className="px-3 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black cursor-pointer"
+                  >
+                    ➕ {lang === 'ar' ? `تجهيز (+${selectedValidation?.valid ? selectedValidation.points : 0})` : `Stage`}
+                  </button>
+                )}
+
+                {/* PROMINENT 1-TAP DISCARD BUTTON */}
                 <button
                   type="button"
-                  onClick={handleStageGroup}
-                  className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
-                >
-                  ➕{' '}
-                  {lang === 'ar'
-                    ? `أضف مجموعة (+${selectedValidation?.valid ? selectedValidation.points : 0} نقطة)`
-                    : `Stage Group (+${selectedValidation?.valid ? selectedValidation.points : 0} pts)`}
-                </button>
-              )}
-
-              <button
-                type="button"
-                data-testid="rummy-meld-btn"
-                disabled={!canSubmitMelds}
-                onClick={handleSubmitMelds}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all ${
-                  canSubmitMelds
-                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow cursor-pointer'
-                    : isChalk
-                      ? 'bg-slate-700 text-slate-500 cursor-not-allowed'
-                      : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                }`}
-              >
-                ⬇️{' '}
-                {myOpened
-                  ? lang === 'ar'
-                    ? `أنزل المجموعة (${combinedMeldPoints})`
-                    : `Meld (${combinedMeldPoints} pts)`
-                  : lang === 'ar'
-                    ? `أنزل الآن (${combinedMeldPoints} / 51)`
-                    : `Open Meld (${combinedMeldPoints} / 51)`}
-              </button>
-
-              <button
-                type="button"
-                data-testid="rummy-discard-btn"
-                disabled={!canDiscard}
-                onClick={handleDiscard}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all ${
-                  canDiscard
-                    ? 'bg-rose-600 hover:bg-rose-500 text-white shadow cursor-pointer'
-                    : isChalk
-                      ? 'bg-slate-700 text-slate-500 cursor-not-allowed'
-                      : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                }`}
-              >
-                🗑️ {lang === 'ar' ? 'ارمِ الورقة المحددة' : 'Discard Selected'}
-              </button>
-
-              {(selectedIds.length > 0 || stagedGroups.length > 0) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedIds([]);
-                    setStagedGroups([]);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                    isChalk ? 'bg-slate-700 text-slate-300' : 'bg-slate-100 text-slate-600'
+                  data-testid="rummy-discard-btn"
+                  disabled={!canDiscard}
+                  onClick={handleDiscard}
+                  className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-black transition ${
+                    canDiscard
+                      ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-lg border border-rose-200/60 cursor-pointer'
+                      : 'bg-black/35 text-white/45 border border-white/10 cursor-not-allowed'
                   }`}
                 >
-                  {lang === 'ar' ? 'إلغاء التحديد' : 'Clear'}
+                  🗑️{' '}
+                  {selectedSingleCard && canDiscard
+                    ? lang === 'ar'
+                      ? `ارمِ ${rummyRankLabel(selectedSingleCard.rank)}${SUIT_GLYPH[selectedSingleCard.suit]}`
+                      : `Discard ${rummyRankLabel(selectedSingleCard.rank)}${SUIT_GLYPH[selectedSingleCard.suit]}`
+                    : lang === 'ar'
+                      ? 'حدّد ورقة للرمي'
+                      : 'Select 1 to Discard'}
                 </button>
-              )}
-
-              {isSameDrawnDiscard && (
-                <span className="text-xs font-bold text-amber-500">
-                  ⚠️{' '}
-                  {lang === 'ar'
-                    ? 'قانون 51: لا يمكنك رمي نفس الورقة التي سحبتها للتو من الأرض!'
-                    : 'Rule: You cannot immediately discard the exact card just drawn from Discard!'}
-                </span>
-              )}
-
-              {selectedCards.length >= 3 && selectedValidation && !selectedValidation.valid && (
-                <span className="text-xs font-bold text-rose-500">
-                  {lang === 'ar'
-                    ? 'التحديد الحالي لا يشكّل سيريا أو ترساً صالحاً'
-                    : 'Selection is not a valid Run or Set'}
-                </span>
-              )}
-            </div>
-          )}
-
-          {feedbackMsg && (
-            <div className="text-xs font-bold text-amber-500 bg-amber-500/10 rounded-lg px-3 py-1.5">
-              ⚠️ {feedbackMsg}
-            </div>
-          )}
-
-          {needsPrivacyReveal ? (
-            <div className="py-6 flex flex-col items-center justify-center gap-3 text-center">
-              <div className={`text-sm font-bold ${isChalk ? 'text-slate-200' : 'text-slate-700'}`}>
-                🔒{' '}
-                {lang === 'ar'
-                  ? `مرّر الجهاز إلى ${currentPlayer?.name} — الأوراق مخفية لحماية اللعب`
-                  : `Pass device to ${currentPlayer?.name} — cards hidden`}
               </div>
-              <button
-                type="button"
-                data-testid="privacy-reveal-btn"
-                onClick={() => setRevealedForPlayerId(currentPlayer?.id ?? null)}
-                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-sm font-black shadow cursor-pointer"
-              >
-                {lang === 'ar' ? `اكشف أوراق ${currentPlayer?.name}` : `Reveal ${currentPlayer?.name}'s Cards`}
-              </button>
+            )}
+
+            {(feedbackMsg || isSameDrawnDiscard) && (
+              <div className="mx-auto rounded-full bg-amber-500/25 border border-amber-300/60 px-3 py-0.5 text-[11px] font-bold text-amber-100 text-center">
+                ⚠️{' '}
+                {feedbackMsg ??
+                  (lang === 'ar'
+                    ? 'لا يمكنك رمي نفس الورقة التي سحبتها للتو من الأرض!'
+                    : 'Cannot immediately discard the card just taken from Discard!')}
+              </div>
+            )}
+
+            {/* Compact Sort & Hand Toolbar */}
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-1.5">
+                <span className="rounded-full bg-black/45 border border-white/15 px-2.5 py-0.5 text-[11px] font-extrabold">
+                  {lang === 'ar' ? `أوراقك (${rawHand.length})` : `Hand (${rawHand.length})`}
+                </span>
+                {selectedIds.length === 1 && (
+                  <div dir="ltr" className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="rummy-move-left"
+                      aria-label="Move card left"
+                      onClick={() => moveSelectedCard(-1)}
+                      className="rounded-full bg-black/45 hover:bg-black/65 border border-white/20 px-2 py-0.5 text-[10px] font-black cursor-pointer"
+                    >
+                      ◀
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="rummy-move-right"
+                      aria-label="Move card right"
+                      onClick={() => moveSelectedCard(1)}
+                      className="rounded-full bg-black/45 hover:bg-black/65 border border-white/20 px-2 py-0.5 text-[10px] font-black cursor-pointer"
+                    >
+                      ▶
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  data-testid="rummy-sort-smart"
+                  onClick={() => {
+                    setCustomOrder(null);
+                    setSortMode('smart');
+                  }}
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border transition cursor-pointer ${
+                    sortMode === 'smart' && !customOrder
+                      ? 'bg-amber-400 text-slate-950 border-white'
+                      : 'bg-black/35 text-emerald-100 border-white/15 hover:bg-white/10'
+                  }`}
+                >
+                  ✨ {lang === 'ar' ? 'ذكي' : 'Smart'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="rummy-sort-suit"
+                  onClick={() => {
+                    setCustomOrder(null);
+                    setSortMode('suit');
+                  }}
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                    sortMode === 'suit' && !customOrder
+                      ? 'bg-white text-slate-950 border-white'
+                      : 'bg-black/35 text-emerald-100 border-white/15 hover:bg-white/10'
+                  }`}
+                >
+                  ♠♥
+                </button>
+                <button
+                  type="button"
+                  data-testid="rummy-sort-rank"
+                  onClick={() => {
+                    setCustomOrder(null);
+                    setSortMode('rank');
+                  }}
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                    sortMode === 'rank' && !customOrder
+                      ? 'bg-white text-slate-950 border-white'
+                      : 'bg-black/35 text-emerald-100 border-white/15 hover:bg-white/10'
+                  }`}
+                >
+                  A-K
+                </button>
+              </div>
             </div>
-          ) : (
-            <div
-              data-testid="rummy-hand"
-              dir="ltr"
-              className="flex flex-wrap items-end justify-center gap-y-2.5 pb-2 pt-4 px-2"
-            >
-              {sortedHand.map((card, idx) => {
-                const isSel = selectedIds.includes(card.id);
-                const overlapCls =
-                  idx === 0
-                    ? ''
-                    : sortedHand.length >= 12
-                      ? '-ms-5 sm:-ms-4.5'
-                      : sortedHand.length >= 8
-                        ? '-ms-3.5 sm:-ms-3'
-                        : 'ms-1';
-                return (
-                  <div
-                    key={card.id}
-                    className={`${overlapCls} relative transition-transform hover:z-30 ${
-                      isSel ? 'z-20' : 'z-0'
+
+            {/* SMART AUTO-GROUPED BADGES (Shows every ready Run/Set inside your hand at a glance!) */}
+            {!needsPrivacyReveal && sortMode === 'smart' && !customOrder && smartPartition.groups.length > 0 && (
+              <div className="flex flex-wrap items-center justify-center gap-1.5 px-1">
+                {smartPartition.groups.map((grp, idx) => (
+                  <button
+                    key={grp.id}
+                    type="button"
+                    onClick={() => setSelectedIds(grp.cards.map((c) => c.id))}
+                    className={`px-2.5 py-0.5 rounded-full border text-[10px] font-black shadow cursor-pointer transition hover:scale-105 ${
+                      GROUP_BADGE_COLORS[idx % GROUP_BADGE_COLORS.length]
                     }`}
                   >
-                    <PlayingCard
-                      card={card}
-                      selected={isSel}
-                      staged={stagedIdSet.has(card.id)}
-                      disabled={!isMyTurn || aiThinking}
-                      testId={`rummy-card-${card.id}`}
-                      onClick={() => toggleSelect(card.id)}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
+                    {grp.type === 'run'
+                      ? lang === 'ar'
+                        ? `سيريا • ${grp.points}`
+                        : `Run • ${grp.points}`
+                      : lang === 'ar'
+                        ? `ترس • ${grp.points}`
+                        : `Set • ${grp.points}`}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* PRIVACY CURTAIN OR SINGLE-ROW SMOOTH SCROLLING CARD FAN */}
+            {needsPrivacyReveal ? (
+              <div className="py-6 flex flex-col items-center justify-center gap-2.5 text-center">
+                <div className="text-xs sm:text-sm font-bold text-emerald-50">
+                  🔒{' '}
+                  {lang === 'ar'
+                    ? `مرّر الجهاز إلى ${currentPlayer?.name} — الأوراق مخفية`
+                    : `Pass device to ${currentPlayer?.name} — cards hidden`}
+                </div>
+                <button
+                  type="button"
+                  data-testid="privacy-reveal-btn"
+                  onClick={() => setRevealedForPlayerId(currentPlayer?.id ?? null)}
+                  className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs sm:text-sm font-black shadow-lg cursor-pointer"
+                >
+                  {lang === 'ar'
+                    ? `اكشف أوراق ${currentPlayer?.name}`
+                    : `Reveal ${currentPlayer?.name}'s Cards`}
+                </button>
+              </div>
+            ) : (
+              <div dir="ltr" className="w-full overflow-x-auto no-scrollbar pt-5 pb-2 px-1">
+                <div
+                  data-testid="rummy-hand"
+                  dir="ltr"
+                  className="flex items-end w-fit mx-auto px-2"
+                >
+                  {sortedHand.map((card, idx) => {
+                    const isSel = selectedIds.includes(card.id);
+                    const gIdx = cardGroupIndex.get(card.id);
+                    const prevGIdx = idx > 0 ? cardGroupIndex.get(sortedHand[idx - 1].id) : undefined;
+                    // Insert crisp visual gap between distinct auto-detected meld groups!
+                    const isGroupBoundary = idx > 0 && gIdx !== prevGIdx;
+                    const overlap =
+                      idx === 0
+                        ? 0
+                        : isGroupBoundary
+                          ? 6
+                          : sortedHand.length >= 12
+                            ? -34
+                            : sortedHand.length >= 9
+                              ? -26
+                              : -14;
+                    const isQuickLayoffCard = quickTableAction?.card.id === card.id;
+
+                    return (
+                      <div
+                        key={card.id}
+                        style={{ marginLeft: overlap, zIndex: isSel ? 35 : idx }}
+                        className="relative transition-transform hover:z-40"
+                      >
+                        <InteractiveRummyCard
+                          card={card}
+                          selected={isSel}
+                          staged={stagedIdSet.has(card.id)}
+                          groupRing={
+                            gIdx !== undefined
+                              ? GROUP_RING_COLORS[gIdx % GROUP_RING_COLORS.length]
+                              : ''
+                          }
+                          layoffHint={isQuickLayoffCard}
+                          disabled={!isMyTurn || aiThinking}
+                          testId={`rummy-card-${card.id}`}
+                          onClick={() => toggleSelect(card.id)}
+                          onDoubleClick={() => handleQuickDoubleTapDiscard(card.id)}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

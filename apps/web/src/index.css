@@ -396,13 +396,26 @@ body {
 
 /* === BESPOKE GAME ARENA TEXTURES & 3D EFFECTS === */
 
-/* Rummy 51: Luxury Levantine/Gulf green baize card table + warm walnut rail */
+/* Full-bleed Immersive Card Room Shells (Mattel UNO & Jawaker Hand 51) */
+.arena-shell-uno {
+  background:
+    radial-gradient(ellipse at 50% 34%, #1e4ea8 0%, #0f2964 48%, #081436 100%);
+}
+
+.arena-shell-rummy {
+  background:
+    radial-gradient(ellipse at 50% 34%, #156643 0%, #0c442c 54%, #062518 100%);
+}
+
+/* Rummy 51: Luxury Jawaker-grade emerald velvet baize + polished mahogany rail */
 .arena-baize {
-  background: radial-gradient(ellipse at 50% 42%, #1b744b 0%, #115235 60%, #0a3723 100%);
+  background:
+    radial-gradient(ellipse at 50% 42%, #1d8456 0%, #125c3c 58%, #0b3c27 100%);
   box-shadow:
-    inset 0 0 28px rgba(0, 0, 0, 0.28),
-    0 10px 22px rgba(10, 40, 25, 0.26);
-  border: 5px solid #6b4226;
+    inset 0 0 36px rgba(0, 0, 0, 0.34),
+    inset 0 0 0 2px rgba(251, 191, 36, 0.28),
+    0 14px 32px rgba(4, 24, 15, 0.45);
+  border: 6px solid #5c3318;
   contain: layout style;
 }
 
@@ -424,11 +437,20 @@ body {
   contain: layout style;
 }
 
-/* UNO: Vibrant Mattel163-inspired arcade tabletop (pure GPU gradient, zero backdrop-blur) */
+/* UNO: Vibrant Mattel163 Stadium Tabletop (rich royal radial stage + warm gold rim) */
 .arena-uno-pro {
-  background: radial-gradient(ellipse at 50% 42%, #1d3a7a 0%, #0f2049 52%, #071026 100%);
-  box-shadow: 0 12px 28px rgba(7, 16, 38, 0.42);
+  background:
+    radial-gradient(circle at 50% 44%, rgba(56, 189, 248, 0.22) 0%, transparent 48%),
+    radial-gradient(ellipse at 50% 42%, #2457b8 0%, #143375 56%, #0b1c47 100%);
+  box-shadow:
+    inset 0 0 42px rgba(4, 12, 34, 0.42),
+    0 16px 36px rgba(4, 10, 28, 0.50);
   contain: layout style;
+}
+
+/* Solid opaque card dimming — NEVER uses opacity so overlapping cards never ghost-bleed! */
+.uno-card-dimmed {
+  filter: brightness(0.60) saturate(0.76);
 }
 
 .no-scrollbar::-webkit-scrollbar {

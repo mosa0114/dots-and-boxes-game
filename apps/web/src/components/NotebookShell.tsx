@@ -193,18 +193,36 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
   const activeEntry = gamesCatalog.find((g) => g.id === activeGame) ?? gamesCatalog[0];
   const ActiveIcon = activeEntry.icon;
 
+  // Full-bleed immersive card room for UNO & Rummy 51 (eliminates double-nested notebook paper border!)
+  const isImmersiveCardMatch = inActiveMatch && (activeGame === 'uno' || activeGame === 'rummy51');
+  const immersiveBg =
+    activeGame === 'uno' ? 'arena-shell-uno text-white' : 'arena-shell-rummy text-white';
+  const matchBtnCls = isImmersiveCardMatch
+    ? 'border-white/20 bg-black/30 text-white hover:bg-black/50'
+    : btnBase;
+
   return (
     <div
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
       data-theme={theme}
       data-focus-mode={focusMode ? 'true' : 'false'}
       className={`min-h-dvh w-full safe-viewport-pad ${
-        focusMode ? 'sm:px-2 sm:py-2' : 'sm:px-4 sm:py-5'
-      } flex flex-col items-center justify-start transition-colors duration-200 ${deskClass}`}
+        isImmersiveCardMatch
+          ? 'px-1.5 py-1.5 sm:px-4 sm:py-3'
+          : focusMode
+            ? 'sm:px-2 sm:py-2'
+            : 'sm:px-4 sm:py-5'
+      } flex flex-col items-center justify-start transition-colors duration-200 ${
+        isImmersiveCardMatch ? immersiveBg : deskClass
+      }`}
     >
       <div
         className={`relative w-full ${
-          focusMode ? 'max-w-[1040px] pt-0' : 'max-w-[860px] pt-2.5 sm:pt-3'
+          isImmersiveCardMatch
+            ? 'max-w-[980px] flex-1 flex flex-col pt-0'
+            : focusMode
+              ? 'max-w-[1040px] pt-0'
+              : 'max-w-[860px] pt-2.5 sm:pt-3'
         }`}
       >
         {/* Realistic blue spiral wire coils for Notebook theme (hidden during active match / Focus Mode for clean game framing) */}
@@ -223,23 +241,31 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
         )}
 
         <main
-          className={`relative rounded-2xl ${
-            focusMode || inActiveMatch
-              ? 'px-3 pb-4 pt-3 sm:px-6 sm:pb-5 sm:pt-4'
-              : 'px-3 pb-5 pt-6 sm:px-7 sm:pb-7 sm:pt-8'
-          } ${sheetClass}`}
+          className={`relative ${
+            isImmersiveCardMatch
+              ? 'flex-1 flex flex-col px-1 pb-2 pt-0.5 sm:px-2 sm:pb-3'
+              : `rounded-2xl ${
+                  focusMode || inActiveMatch
+                    ? 'px-3 pb-4 pt-3 sm:px-6 sm:pb-5 sm:pt-4'
+                    : 'px-3 pb-5 pt-6 sm:px-7 sm:pb-7 sm:pt-8'
+                } ${sheetClass}`
+          }`}
         >
-          {/* IN-GAME COMPACT COMPETITOR HUD BAR (Plato / Lichess / Jawaker Style) */}
+          {/* IN-GAME COMPACT COMPETITOR HUD BAR (Plato / Lichess / Jawaker / Mattel UNO Style) */}
           {inActiveMatch ? (
             <header
               data-testid="match-top-bar"
-              className="mb-3 flex items-center justify-between gap-2 border-b pb-2.5 border-current/15"
+              className={`mb-2 flex items-center justify-between gap-2 ${
+                isImmersiveCardMatch
+                  ? 'pb-1.5 border-b border-white/15'
+                  : 'mb-3 pb-2.5 border-b border-current/15'
+              }`}
             >
               <button
                 type="button"
                 data-testid="match-exit-btn"
                 onClick={onExitMatch}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-extrabold transition cursor-pointer ${btnBase}`}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-extrabold transition cursor-pointer ${matchBtnCls}`}
               >
                 {lang === 'ar' ? (
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -251,7 +277,9 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
 
               <div className="flex items-center gap-1.5 min-w-0">
                 <ActiveIcon
-                  className={`h-4 w-4 shrink-0 ${isChalk ? 'text-amber-300' : 'text-blue-600'}`}
+                  className={`h-4 w-4 shrink-0 ${
+                    isImmersiveCardMatch || isChalk ? 'text-amber-300' : 'text-blue-600'
+                  }`}
                 />
                 <h1 className="truncate text-sm sm:text-base font-extrabold">
                   {activeEntry.label}
@@ -266,7 +294,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                     onClick={onOpenRules}
                     aria-label={lang === 'ar' ? 'القوانين والقواعد' : 'Game Rules & Laws'}
                     title={lang === 'ar' ? 'القوانين والقواعد' : 'Game Rules & Laws'}
-                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${btnBase}`}
+                    className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition cursor-pointer ${matchBtnCls}`}
                   >
                     <HelpCircle className="h-4 w-4" />
                   </button>
@@ -277,8 +305,8 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                   onClick={handleToggleScreenFocus}
                   aria-label={focusMode ? 'Exit Focus Screen' : 'Focus / Fullscreen'}
                   title={focusMode ? 'Exit Focus Screen' : 'Focus / Fullscreen'}
-                  className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${
-                    focusMode ? activeThemeBtn : btnBase
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition cursor-pointer ${
+                    focusMode ? activeThemeBtn : matchBtnCls
                   }`}
                 >
                   {focusMode ? (
@@ -291,7 +319,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                   type="button"
                   onClick={onToggleMute}
                   aria-label="Toggle sound"
-                  className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${btnBase}`}
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition cursor-pointer ${matchBtnCls}`}
                 >
                   {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                 </button>
