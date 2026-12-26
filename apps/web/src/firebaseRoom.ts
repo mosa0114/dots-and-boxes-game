@@ -42,6 +42,8 @@ import {
   respondChessDraw,
   rollSnakesDice,
   sanitizeDisplayText,
+  sanitizeRummy51StateForViewer,
+  sanitizeUnoStateForViewer,
   swapRummyJoker,
   timeoutChessGame,
   timeoutDotsGame,
@@ -327,7 +329,10 @@ function accumulateChessSeriesStats(
   return next;
 }
 
-function serializePublicRoom(raw: StoredFirebaseRoom): PublicRoomState {
+function serializePublicRoom(
+  raw: StoredFirebaseRoom,
+  viewerId: string | null = null,
+): PublicRoomState {
   const playersArr = toPlayersArray(raw.players);
   const presence = raw.presence ?? {};
   let gameState: GameState | null = null;
@@ -379,8 +384,9 @@ function serializePublicRoom(raw: StoredFirebaseRoom): PublicRoomState {
   let unoState: UnoState | null = null;
   if (raw.unoStateJson) {
     try {
-      unoState = JSON.parse(raw.unoStateJson) as UnoState;
-      for (const gp of unoState.players) gp.connected = presence[gp.id] !== false;
+      const parsedUno = JSON.parse(raw.unoStateJson) as UnoState;
+      for (const gp of parsedUno.players) gp.connected = presence[gp.id] !== false;
+      unoState = sanitizeUnoStateForViewer(parsedUno, viewerId);
     } catch {
       unoState = null;
     }
@@ -389,8 +395,9 @@ function serializePublicRoom(raw: StoredFirebaseRoom): PublicRoomState {
   let rummy51State: Rummy51State | null = null;
   if (raw.rummy51StateJson) {
     try {
-      rummy51State = JSON.parse(raw.rummy51StateJson) as Rummy51State;
-      for (const gp of rummy51State.players) gp.connected = presence[gp.id] !== false;
+      const parsedRummy = JSON.parse(raw.rummy51StateJson) as Rummy51State;
+      for (const gp of parsedRummy.players) gp.connected = presence[gp.id] !== false;
+      rummy51State = sanitizeRummy51StateForViewer(parsedRummy, viewerId);
     } catch {
       rummy51State = null;
     }
@@ -953,7 +960,8 @@ export class FirebaseRoomController {
       }
 
       this.scheduleBlitzWatch(val);
-      this.callbacks.onRoomState(serializePublicRoom(val));
+      const effectiveViewer = me ? me.id : null;
+      this.callbacks.onRoomState(serializePublicRoom(val, effectiveViewer));
     });
   }
 
@@ -1102,7 +1110,7 @@ export class FirebaseRoomController {
           code,
           playerId: hostPlayer.id,
           token: hostPlayer.token,
-          room: serializePublicRoom(committedRoom),
+          room: serializePublicRoom(committedRoom, hostPlayer.id),
         };
       } catch {
         return { ok: false, error: 'CONNECTION_FAILED' };
@@ -1241,7 +1249,7 @@ export class FirebaseRoomController {
         playerId: finalPlayer.id,
         token: finalPlayer.token,
         isSpectator: false,
-        room: serializePublicRoom(committedRoom),
+        room: serializePublicRoom(committedRoom, finalPlayer.id),
       };
     } catch {
       return { ok: false, error: 'CONNECTION_FAILED' };
@@ -1325,7 +1333,7 @@ export class FirebaseRoomController {
         playerId: finalSpec.id,
         token: finalSpec.token,
         isSpectator: true,
-        room: serializePublicRoom(committedRoom),
+        room: serializePublicRoom(committedRoom, null),
       };
     } catch {
       return { ok: false, error: 'CONNECTION_FAILED' };
@@ -2029,7 +2037,8 @@ export class FirebaseRoomController {
         }
 
         const remaining = playersArr.filter((p) => !(p.id === pid && p.token === tok));
-        const backToLobby = current.status === 'playing' && remaining.length < 2;
+        // Always return to lobby if an active player leaves mid-match (prevents ghost-turn deadlocks in 3-4 player games!)
+        const backToLobby = current.status === 'playing';
 
         return {
           ...current,

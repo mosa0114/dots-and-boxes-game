@@ -310,4 +310,28 @@ describe('RoomManager', () => {
     expect(chat.ok).toBe(true);
     if (chat.ok) expect(chat.message.text).not.toContain('<');
   });
+
+  it('prevents 3-4 player mid-match ghost-turn deadlocks when a player leaves (while spectator leave keeps game live)', () => {
+    const rm = new RoomManager();
+    const { room, player: p1 } = rm.createRoom('g1', { name: 'P1' }, { gameType: 'uno', maxPlayers: 3 });
+    const j2 = rm.joinRoom(room.code, 'g2', { name: 'P2' });
+    const j3 = rm.joinRoom(room.code, 'g3', { name: 'P3' });
+    if (!j2.ok || !j3.ok) throw new Error('join failed');
+    const sp = rm.joinAsSpectator(room.code, 'gs', { name: 'Spec' });
+    if (!sp.ok) throw new Error('spec join failed');
+
+    expect(rm.startGame(room.code, p1.id).ok).toBe(true);
+    expect(room.status).toBe('playing');
+
+    // Spectator leaving must NOT interrupt the active 3-player match
+    rm.leaveRoom(room.code, sp.spectator.id);
+    expect(room.status).toBe('playing');
+    expect(room.unoState).not.toBeNull();
+
+    // Active player leaving a 3-player match MUST cleanly return remaining 2 players to lobby & clear unoState
+    rm.leaveRoom(room.code, j3.player.id);
+    expect(room.status).toBe('lobby');
+    expect(room.players.length).toBe(2);
+    expect(room.unoState).toBeNull();
+  });
 });

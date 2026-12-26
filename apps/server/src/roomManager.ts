@@ -1222,12 +1222,16 @@ export class RoomManager {
       if (nextHost) nextHost.isHost = true;
     }
 
-    // If someone explicitly leaves during an active 2-player game, return remaining player to lobby
-    if (room.status === 'playing' && room.players.length < 2) {
+    // If an active player explicitly leaves during a live match (2P, 3P, or 4P), return remaining players to lobby
+    // cleanly so the match never deadlocks waiting for a departed player's turn.
+    if (room.status === 'playing') {
       room.status = 'lobby';
       room.gameState = null;
       room.xoState = null;
       room.chessState = null;
+      room.snakesState = null;
+      room.unoState = null;
+      room.rummy51State = null;
       room.turnDeadline = null;
     }
 
