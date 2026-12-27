@@ -118,7 +118,11 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   const isRummy51 = activeGame === 'rummy51';
   const supportsMultiplayer = isDots || isSnakes || isUno || isRummy51;
 
-  const [mode, setMode] = useState<SetupMode>('online');
+  const [mode, setMode] = useState<SetupMode>(() => {
+    if (initialRoomCode) return 'online';
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'ai';
+    return 'online';
+  });
   const [onlineSubTab, setOnlineSubTab] = useState<'create' | 'join'>(() =>
     initialRoomCode ? 'join' : 'create',
   );

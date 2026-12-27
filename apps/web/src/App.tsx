@@ -79,6 +79,7 @@ import {
   type GuestProfile,
 } from './guestProfile';
 import { VoiceChatManager, type VoiceStateSnapshot } from './voiceChat';
+import { disposeAIWorker, requestAIMove } from './aiClient';
 import {
   playBoxClosed,
   playCardFlip,
@@ -346,12 +347,13 @@ export const App: React.FC = () => {
   // UX helpers
   const [confirmTapMode, setConfirmTapMode] = useState(false);
   const [toastText, setToastText] = useState<string | null>(null);
+  const [isBrowserOnline, setIsBrowserOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  );
 
   const transportRef = useRef<RoomTransport | null>(null);
   const voiceMgrRef = useRef<VoiceChatManager | null>(null);
   const activeVoicePeersRef = useRef<string[]>([]);
-  const aiWorkerRef = useRef<Worker | null>(null);
-  const aiReqIdRef = useRef(0);
   const prevRoundRef = useRef(0);
   const prevMoveCountRef = useRef(0);
   const optimisticTimerRef = useRef<number | null>(null);
@@ -474,20 +476,15 @@ export const App: React.FC = () => {
     t.rulesHint,
   ]);
 
-  // Lazy on-demand AI Web Worker (only spawns when a user actually plays vs AI — saves mobile RAM & boot CPU!)
-  const getAIWorker = useCallback(() => {
-    if (!aiWorkerRef.current) {
-      aiWorkerRef.current = new Worker(new URL('./workers/ai.worker.ts', import.meta.url), {
-        type: 'module',
-      });
-    }
-    return aiWorkerRef.current;
-  }, []);
-
   useEffect(() => {
+    const onOnline = () => setIsBrowserOnline(true);
+    const onOffline = () => setIsBrowserOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
     return () => {
-      aiWorkerRef.current?.terminate();
-      aiWorkerRef.current = null;
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      disposeAIWorker();
     };
   }, []);
 
@@ -1192,7 +1189,7 @@ export const App: React.FC = () => {
     hintTimerRef.current = window.setTimeout(() => setDotsHintMove(null), 2600);
   }, [localState]);
 
-  // Trigger AI turn for Dots & Boxes
+  // Trigger AI turn for Dots & Boxes (Worker + guaranteed main-thread offline fallback!)
   useEffect(() => {
     if (!localState || localState.status !== 'playing') {
       if (!localXOState && !localChessState) setIsAIThinking(false);
@@ -1205,22 +1202,16 @@ export const App: React.FC = () => {
     }
 
     setIsAIThinking(true);
-    const worker = getAIWorker();
-    const reqId = ++aiReqIdRef.current;
     const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
 
     let cancelled = false;
     const delayTimer = window.setTimeout(() => {
-      if (cancelled || !worker) return;
-      const handleMessage = (ev: MessageEvent<{ requestId: number; move: Move | null }>) => {
-        if (ev.data.requestId !== reqId) return;
-        worker.removeEventListener('message', handleMessage);
-        if (!cancelled && ev.data.move) {
-          commitLocalMove(ev.data.move);
-        }
-      };
-      worker.addEventListener('message', handleMessage);
-      worker.postMessage({ kind: 'dots', requestId: reqId, state: localState, difficulty });
+      if (cancelled) return;
+      requestAIMove({ kind: 'dots', state: localState, difficulty }).then((move) => {
+        if (cancelled) return;
+        if (move) commitLocalMove(move);
+        else setIsAIThinking(false);
+      });
     }, 320);
 
     return () => {
@@ -1229,7 +1220,7 @@ export const App: React.FC = () => {
     };
   }, [localState, localXOState, localChessState, commitLocalMove]);
 
-  // Trigger AI turn for X-O
+  // Trigger AI turn for X-O (Worker + guaranteed main-thread offline fallback!)
   useEffect(() => {
     if (!localXOState || localXOState.status !== 'playing') {
       if (!localState && !localChessState) setIsAIThinking(false);
@@ -1242,22 +1233,16 @@ export const App: React.FC = () => {
     }
 
     setIsAIThinking(true);
-    const worker = getAIWorker();
-    const reqId = ++aiReqIdRef.current;
     const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
 
     let cancelled = false;
     const delayTimer = window.setTimeout(() => {
-      if (cancelled || !worker) return;
-      const handleMessage = (ev: MessageEvent<{ requestId: number; move: XOMove | null }>) => {
-        if (ev.data.requestId !== reqId) return;
-        worker.removeEventListener('message', handleMessage);
-        if (!cancelled && ev.data.move) {
-          commitLocalXOMove(ev.data.move);
-        }
-      };
-      worker.addEventListener('message', handleMessage);
-      worker.postMessage({ kind: 'xo', requestId: reqId, state: localXOState, difficulty });
+      if (cancelled) return;
+      requestAIMove({ kind: 'xo', state: localXOState, difficulty }).then((move) => {
+        if (cancelled) return;
+        if (move) commitLocalXOMove(move);
+        else setIsAIThinking(false);
+      });
     }, 320);
 
     return () => {
@@ -1266,7 +1251,7 @@ export const App: React.FC = () => {
     };
   }, [localXOState, localState, localChessState, commitLocalXOMove]);
 
-  // Trigger AI turn for Chess
+  // Trigger AI turn for Chess (Worker + guaranteed main-thread offline fallback!)
   useEffect(() => {
     if (!localChessState || localChessState.status !== 'playing') {
       if (!localState && !localXOState) setIsAIThinking(false);
@@ -1279,28 +1264,15 @@ export const App: React.FC = () => {
     }
 
     setIsAIThinking(true);
-    const worker = getAIWorker();
-    const reqId = ++aiReqIdRef.current;
     const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
 
     let cancelled = false;
     const delayTimer = window.setTimeout(() => {
-      if (cancelled || !worker) return;
-      const handleMessage = (
-        ev: MessageEvent<{ requestId: number; move: ChessMoveInput | null }>,
-      ) => {
-        if (ev.data.requestId !== reqId) return;
-        worker.removeEventListener('message', handleMessage);
-        if (!cancelled && ev.data.move) {
-          commitLocalChessMove(ev.data.move);
-        }
-      };
-      worker.addEventListener('message', handleMessage);
-      worker.postMessage({
-        kind: 'chess',
-        requestId: reqId,
-        fen: localChessState.fen,
-        difficulty,
+      if (cancelled) return;
+      requestAIMove({ kind: 'chess', fen: localChessState.fen, difficulty }).then((move) => {
+        if (cancelled) return;
+        if (move) commitLocalChessMove(move);
+        else setIsAIThinking(false);
       });
     }, 280);
 
@@ -1345,7 +1317,7 @@ export const App: React.FC = () => {
     commitLocalSnakesRoll,
   ]);
 
-  // Trigger AI turn for UNO
+  // Trigger AI turn for UNO (Worker + guaranteed main-thread offline fallback!)
   useEffect(() => {
     if (!localUnoState || localUnoState.status !== 'playing') {
       if (!localState && !localXOState && !localChessState && !localSnakesState && !localRummy51State) {
@@ -1359,8 +1331,6 @@ export const App: React.FC = () => {
       return;
     }
     setIsAIThinking(true);
-    const worker = getAIWorker();
-    const reqId = ++aiReqIdRef.current;
     const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
     let cancelled = false;
     const lastAct = localUnoState.lastAction;
@@ -1376,12 +1346,12 @@ export const App: React.FC = () => {
     );
     const aiPaceMs = wasDramaticAction ? 1150 : 860;
     const timer = window.setTimeout(() => {
-      if (cancelled || !worker) return;
-      const handleMsg = (ev: MessageEvent<{ requestId: number; move: UnoAIDecision | null }>) => {
-        if (ev.data.requestId !== reqId) return;
-        worker.removeEventListener('message', handleMsg);
-        if (cancelled || !ev.data.move) return;
-        const m = ev.data.move;
+      if (cancelled) return;
+      requestAIMove({ kind: 'uno', state: localUnoState, difficulty }).then((m) => {
+        if (cancelled || !m) {
+          if (!cancelled) setIsAIThinking(false);
+          return;
+        }
         if (m.kind === 'play') {
           if (m.shouldCallUno) {
             commitLocalUnoAction({ type: 'call-uno' }, current.id);
@@ -1396,9 +1366,7 @@ export const App: React.FC = () => {
         } else if (m.kind === 'challenge') {
           commitLocalUnoAction({ type: 'challenge', doChallenge: m.acceptChallenge }, current.id);
         }
-      };
-      worker.addEventListener('message', handleMsg);
-      worker.postMessage({ kind: 'uno', requestId: reqId, state: localUnoState, difficulty });
+      });
     }, aiPaceMs);
     return () => {
       cancelled = true;
@@ -1414,7 +1382,7 @@ export const App: React.FC = () => {
     commitLocalUnoAction,
   ]);
 
-  // Trigger AI turn for Rummy 51
+  // Trigger AI turn for Rummy 51 (Worker + guaranteed main-thread offline fallback!)
   useEffect(() => {
     if (!localRummy51State || localRummy51State.status !== 'playing') {
       if (!localState && !localXOState && !localChessState && !localSnakesState && !localUnoState) {
@@ -1428,39 +1396,28 @@ export const App: React.FC = () => {
       return;
     }
     setIsAIThinking(true);
-    const worker = getAIWorker();
-    const reqId = ++aiReqIdRef.current;
     const difficulty: AIDifficulty = current.aiDifficulty ?? 'medium';
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      if (cancelled || !worker) return;
-      const handleMsg = (
-        ev: MessageEvent<{ requestId: number; move: Rummy51AIDecision | null }>,
-      ) => {
-        if (ev.data.requestId !== reqId) return;
-        worker.removeEventListener('message', handleMsg);
-        if (cancelled || !ev.data.move) return;
-        const m = ev.data.move;
+      if (cancelled) return;
+      requestAIMove({ kind: 'rummy51', state: localRummy51State, difficulty }).then((m) => {
+        if (cancelled || !m) {
+          if (!cancelled) setIsAIThinking(false);
+          return;
+        }
         if (m.kind === 'draw') {
-          playCardFlip();
           commitLocalRummy51Action({ type: 'draw', source: m.source }, current.id);
         } else if (m.kind === 'meld') {
-          playUnoShout();
           commitLocalRummy51Action({ type: 'meld', groups: m.groups }, current.id);
         } else if (m.kind === 'layoff') {
-          playCardFlip();
           commitLocalRummy51Action({ type: 'layoff', cardId: m.cardId, meldId: m.meldId }, current.id);
         } else if (m.kind === 'swap-joker') {
-          playUnoShout();
           commitLocalRummy51Action({ type: 'swap-joker', cardId: m.cardId, meldId: m.meldId }, current.id);
         } else if (m.kind === 'discard') {
-          playCardFlip();
           commitLocalRummy51Action({ type: 'discard', cardId: m.cardId }, current.id);
         }
-      };
-      worker.addEventListener('message', handleMsg);
-      worker.postMessage({ kind: 'rummy51', requestId: reqId, state: localRummy51State, difficulty });
-    }, 480);
+      });
+    }, 580);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -2317,6 +2274,25 @@ export const App: React.FC = () => {
       onChangeTheme={setTheme}
       onToggleMute={toggleMute}
     >
+      {/* Reassuring Offline Ready Banner (when no internet, lets players know AI & Local work 100%!) */}
+      {!isBrowserOnline && !inActiveMatch && !onlineRoom && (
+        <div
+          data-testid="offline-mode-banner"
+          className={`mb-3 flex items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold ${
+            isChalk
+              ? 'border-amber-300/40 bg-amber-400/15 text-amber-100'
+              : 'border-amber-300 bg-amber-50 text-amber-900'
+          }`}
+        >
+          <span>📡</span>
+          <span>
+            {lang === 'ar'
+              ? 'وضع عدم الاتصال (أوفلاين) — اللعب ضد الكمبيوتر واللعب المحلي يعملان بالكامل!'
+              : 'Offline Mode — Playing vs Robot & Local Pass-and-Play work 100%!'}
+          </span>
+        </div>
+      )}
+
       {/* VIEW 0 / VIEW 1: Arcade Hub OR Game Setup Menu */}
       {!onlineRoom &&
         !localState &&
