@@ -10,6 +10,7 @@ export type BadgeId =
   | 'snakes_winner'
   | 'uno_king'
   | 'rummy51_hand'
+  | 'ludo_champion'
   | 'all_rounder'
   | 'veteran_10';
 
@@ -94,6 +95,14 @@ export const BADGE_CATALOG: BadgeDef[] = [
     titleEn: 'Rummy 51 Master',
     descAr: 'فز بجولة في لعبة ورق 51',
     descEn: 'Win a round of Rummy 51',
+  },
+  {
+    id: 'ludo_champion',
+    icon: '🎲',
+    titleAr: 'ملك اللودو',
+    titleEn: 'Ludo Monarch',
+    descAr: 'أوصل قطعك لقلب اللوحة وفز في لودو',
+    descEn: 'Win a match of Ludo Classic or Quick',
   },
   {
     id: 'all_rounder',
@@ -453,6 +462,7 @@ function emptyPerGame(): Record<GameType, PerGameStats> {
     snakes: { played: 0, wins: 0, draws: 0, elo: INITIAL_ELO },
     uno: { played: 0, wins: 0, draws: 0, elo: INITIAL_ELO },
     rummy51: { played: 0, wins: 0, draws: 0, elo: INITIAL_ELO },
+    ludo: { played: 0, wins: 0, draws: 0, elo: INITIAL_ELO },
   };
 }
 
@@ -531,6 +541,12 @@ function normalizeProfile(parsed: Partial<GuestProfile>): GuestProfile {
       wins: Number(rawPerGame?.rummy51?.wins) || 0,
       draws: Number(rawPerGame?.rummy51?.draws) || 0,
       elo: Number(rawPerGame?.rummy51?.elo) || INITIAL_ELO,
+    },
+    ludo: {
+      played: Number(rawPerGame?.ludo?.played) || 0,
+      wins: Number(rawPerGame?.ludo?.wins) || 0,
+      draws: Number(rawPerGame?.ludo?.draws) || 0,
+      elo: Number(rawPerGame?.ludo?.elo) || INITIAL_ELO,
     },
   };
 
@@ -846,6 +862,7 @@ export function recordGuestMatchResult(opts: {
   if (gt === 'snakes' && opts.won) badgeSet.add('snakes_winner');
   if (gt === 'uno' && opts.won) badgeSet.add('uno_king');
   if (gt === 'rummy51' && opts.won) badgeSet.add('rummy51_hand');
+  if (gt === 'ludo' && opts.won) badgeSet.add('ludo_champion');
   const playedKinds = Object.values(nextPerGame).filter((g) => g.played >= 1).length;
   if (playedKinds >= 3) {
     badgeSet.add('all_rounder');

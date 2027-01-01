@@ -4,6 +4,7 @@ import type {
   GameState,
   GameType,
   GameVariant,
+  LudoState,
   Rummy51State,
   SnakesState,
   UnoColor,
@@ -57,6 +58,7 @@ export interface RoomSettings {
   snakesExactFinish?: boolean;
   snakesTripleSixPenalty?: boolean;
   snakesExtraTurnOnSix?: boolean;
+  ludoQuickMode?: boolean;
   unoAllowStacking?: boolean;
   seriesTargetWins?: number | null;
   maxPlayers: number;
@@ -93,6 +95,7 @@ export interface PublicRoomState {
   snakesState: SnakesState | null;
   unoState: UnoState | null;
   rummy51State: Rummy51State | null;
+  ludoState?: LudoState | null;
   turnDeadline: number | null;
   serverNow: number;
   roundNumber: number;

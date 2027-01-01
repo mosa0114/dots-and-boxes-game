@@ -1,11 +1,13 @@
 import {
   chooseAIMove,
   chooseChessAIMove,
+  chooseLudoAIMove,
   chooseRummy51AIMove,
   chooseUnoAIMove,
   chooseXOAIMove,
   type AIDifficulty,
   type GameState,
+  type LudoState,
   type Rummy51State,
   type UnoState,
   type XOState,
@@ -16,7 +18,8 @@ type AIWorkerRequest =
   | { kind: 'xo'; requestId: number; state: XOState; difficulty: AIDifficulty }
   | { kind: 'chess'; requestId: number; fen: string; difficulty: AIDifficulty }
   | { kind: 'uno'; requestId: number; state: UnoState; difficulty: AIDifficulty }
-  | { kind: 'rummy51'; requestId: number; state: Rummy51State; difficulty: AIDifficulty };
+  | { kind: 'rummy51'; requestId: number; state: Rummy51State; difficulty: AIDifficulty }
+  | { kind: 'ludo'; requestId: number; state: LudoState; difficulty: AIDifficulty };
 
 self.onmessage = (event: MessageEvent<AIWorkerRequest>) => {
   const req = event.data;
@@ -30,6 +33,11 @@ self.onmessage = (event: MessageEvent<AIWorkerRequest>) => {
     self.postMessage({
       requestId: req.requestId,
       move: chooseRummy51AIMove(req.state, req.difficulty),
+    });
+  } else if (req.kind === 'ludo') {
+    self.postMessage({
+      requestId: req.requestId,
+      move: chooseLudoAIMove(req.state, req.difficulty),
     });
   } else {
     self.postMessage({ requestId: req.requestId, move: chooseAIMove(req.state, req.difficulty) });

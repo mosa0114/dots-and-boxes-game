@@ -173,6 +173,13 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
       icon: Dices,
       disabled: disableGameSwitch,
     },
+    {
+      id: 'ludo' as const,
+      label: t.gameTabLudo,
+      desc: t.gameCardLudoDesc,
+      icon: Dices,
+      disabled: disableGameSwitch,
+    },
   ];
 
   const cardGamesCatalog = [

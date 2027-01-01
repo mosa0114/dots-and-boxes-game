@@ -119,6 +119,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     { id: 'xo' as const, label: t.gameTabXO, icon: Hash, st: stats.perGame.xo },
     { id: 'chess' as const, label: t.gameTabChess, icon: Crown, st: stats.perGame.chess },
     { id: 'snakes' as const, label: t.gameTabSnakes, icon: Dices, st: stats.perGame.snakes },
+    { id: 'ludo' as const, label: t.gameTabLudo, icon: Dices, st: stats.perGame.ludo },
     { id: 'uno' as const, label: t.gameTabUno, icon: Layers, st: stats.perGame.uno },
     { id: 'rummy51' as const, label: t.gameTabRummy51, icon: Spade, st: stats.perGame.rummy51 },
   ];

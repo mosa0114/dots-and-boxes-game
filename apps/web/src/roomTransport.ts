@@ -60,6 +60,8 @@ export interface RoomTransport {
   offerChessDraw: () => void;
   respondChessDraw: (accept: boolean) => void;
   rollSnakesDice: (expectedMoveCount?: number) => void;
+  rollLudoDice: (expectedMoveCount?: number) => void;
+  moveLudoToken: (tokenIndex: number, expectedMoveCount?: number) => void;
   unoAction: (action: UnoPlayerAction, expectedMoveCount?: number) => void;
   rummy51Action: (action: Rummy51PlayerAction, expectedMoveCount?: number) => void;
   claimClockTimeout: () => void;
@@ -107,6 +109,9 @@ export function createRoomTransport(
       offerChessDraw: () => fb.offerChessDraw(),
       respondChessDraw: (accept) => fb.respondChessDraw(accept),
       rollSnakesDice: (expectedMoveCount) => fb.rollSnakesDice(expectedMoveCount),
+      rollLudoDice: (expectedMoveCount) => fb.rollLudoDice(expectedMoveCount),
+      moveLudoToken: (tokenIndex, expectedMoveCount) =>
+        fb.moveLudoToken(tokenIndex, expectedMoveCount),
       unoAction: (action, expectedMoveCount) => fb.unoAction(action, expectedMoveCount),
       rummy51Action: (action, expectedMoveCount) => fb.rummy51Action(action, expectedMoveCount),
       claimClockTimeout: () => fb.claimClockTimeout(),
@@ -210,6 +215,8 @@ export function createRoomTransport(
     offerChessDraw: () => emit('room:chess-draw-offer'),
     respondChessDraw: (accept) => emit('room:chess-draw-respond', { accept }),
     rollSnakesDice: () => emit('room:snakes-roll'),
+    rollLudoDice: () => emit('room:ludo-roll'),
+    moveLudoToken: (tokenIndex) => emit('room:ludo-move', { tokenIndex }),
     unoAction: (action) => emit('room:uno-action', action),
     rummy51Action: (action) => emit('room:rummy51-action', action),
     claimClockTimeout: () => emit('room:clock-timeout'),

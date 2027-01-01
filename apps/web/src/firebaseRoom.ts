@@ -20,8 +20,10 @@ import {
   callUno,
   catchUnoPlayer,
   challengeUnoWild4,
+  chooseLudoAIMove,
   createChessState,
   createGameState,
+  createLudoState,
   createRummy51State,
   createSnakesState,
   createUnoState,
@@ -34,12 +36,14 @@ import {
   getLegalChessMoves,
   layOffRummyCard,
   meldRummyGroups,
+  moveLudoToken,
   offerChessDraw,
   passAfterUnoDraw,
   PEN_COLORS,
   playUnoCard,
   resignChessGame,
   respondChessDraw,
+  rollLudoDice,
   rollSnakesDice,
   sanitizeDisplayText,
   sanitizeRummy51StateForViewer,
@@ -53,6 +57,7 @@ import {
   type GameState,
   type GameType,
   type GameVariant,
+  type LudoState,
   type Move,
   type PlayerInfo,
   type Rummy51State,
@@ -131,6 +136,7 @@ interface StoredFirebaseRoom {
   snakesStateJson?: string | null;
   unoStateJson?: string | null;
   rummy51StateJson?: string | null;
+  ludoStateJson?: string | null;
   turnDeadline: number | null;
   roundNumber: number;
   createdAt: number;
@@ -284,7 +290,14 @@ function accumulateXOSeriesStats(
 }
 
 function normalizeRoomGameType(gt?: string): GameType {
-  if (gt === 'chess' || gt === 'xo' || gt === 'snakes' || gt === 'uno' || gt === 'rummy51') {
+  if (
+    gt === 'chess' ||
+    gt === 'xo' ||
+    gt === 'snakes' ||
+    gt === 'uno' ||
+    gt === 'rummy51' ||
+    gt === 'ludo'
+  ) {
     return gt;
   }
   return 'dots';
@@ -403,6 +416,16 @@ function serializePublicRoom(
     }
   }
 
+  let ludoState: LudoState | null = null;
+  if (raw.ludoStateJson) {
+    try {
+      ludoState = JSON.parse(raw.ludoStateJson) as LudoState;
+      for (const gp of ludoState.players) gp.connected = presence[gp.id] !== false;
+    } catch {
+      ludoState = null;
+    }
+  }
+
   const messages: ChatMessage[] = raw.chat
     ? Object.values(raw.chat)
         .filter((m): m is ChatMessage => Boolean(m && m.text))
@@ -451,6 +474,7 @@ function serializePublicRoom(
     snakesState,
     unoState,
     rummy51State,
+    ludoState,
     turnDeadline: raw.turnDeadline ?? null,
     serverNow: Date.now(),
     roundNumber: raw.roundNumber ?? 0,
@@ -488,6 +512,8 @@ function rotateWinnerStaysSpectator(room: StoredFirebaseRoom): {
       winnerIds = (JSON.parse(room.unoStateJson) as UnoState).winnerIds ?? [];
     } else if (room.rummy51StateJson) {
       winnerIds = (JSON.parse(room.rummy51StateJson) as Rummy51State).winnerIds ?? [];
+    } else if (room.ludoStateJson) {
+      winnerIds = (JSON.parse(room.ludoStateJson) as LudoState).winnerIds ?? [];
     } else if (room.gameStateJson) {
       winnerIds = (JSON.parse(room.gameStateJson) as GameState).winnerIds ?? [];
     }
@@ -580,7 +606,27 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
     snakesStateJson: null as string | null,
     unoStateJson: null as string | null,
     rummy51StateJson: null as string | null,
+    ludoStateJson: null as string | null,
   };
+
+  if (room.settings.gameType === 'ludo' && ordered.length >= 2) {
+    const ls = createLudoState({
+      players: ordered,
+      quickMode: Boolean(room.settings.ludoQuickMode),
+    });
+    const afk = room.settings.antiAfkSeconds ?? null;
+    return {
+      ...room,
+      ...clearStates,
+      players: resetPlayers,
+      spectators: toSpectatorsArray(room.spectators),
+      roundNumber: nextRound,
+      status: 'playing',
+      ludoStateJson: JSON.stringify(ls),
+      turnDeadline: afk ? now + afk * 1000 : null,
+      updatedAt: now,
+    };
+  }
 
   if (room.settings.gameType === 'snakes' && ordered.length >= 2) {
     const ss = createSnakesState({
@@ -830,6 +876,37 @@ export class FirebaseRoomController {
 
         const now = Date.now();
         const afkSec = current.settings.antiAfkSeconds ?? null;
+
+        if (current.ludoStateJson) {
+          let ls = JSON.parse(current.ludoStateJson) as LudoState;
+          const curPlayer = ls.players[ls.currentPlayerIndex];
+          if (!curPlayer) return current;
+          if (ls.turnPhase === 'roll') {
+            const rr = rollLudoDice(ls, curPlayer.id);
+            if (!rr.ok) return current;
+            ls = rr.state;
+          }
+          if (ls.status === 'playing' && ls.turnPhase === 'move') {
+            const mover = ls.players[ls.currentPlayerIndex];
+            const ti = chooseLudoAIMove(ls, 'medium');
+            if (mover && ti !== null) {
+              const mm = moveLudoToken(ls, mover.id, ti);
+              if (mm.ok) ls = mm.state;
+            }
+          }
+          const finished = ls.status === 'finished';
+          return {
+            ...current,
+            ludoStateJson: JSON.stringify(ls),
+            status: finished ? 'finished' : 'playing',
+            seriesStats: finished
+              ? accumulateWinnerSeriesStats(current.seriesStats, ls.players, ls.winnerIds)
+              : (current.seriesStats ?? null),
+            turnDeadline: finished ? null : afkSec ? now + afkSec * 1000 : null,
+            lastToast: { id: `to_${now}_${randomHex(3)}`, type: 'timeout', ts: now },
+            updatedAt: now,
+          };
+        }
 
         if (current.snakesStateJson) {
           const ss = JSON.parse(current.snakesStateJson) as SnakesState;
@@ -1167,6 +1244,7 @@ export class FirebaseRoomController {
         snakesExactFinish: settingsInput.snakesExactFinish ?? true,
         snakesTripleSixPenalty: settingsInput.snakesTripleSixPenalty ?? true,
         snakesExtraTurnOnSix: settingsInput.snakesExtraTurnOnSix ?? true,
+        ludoQuickMode: Boolean(settingsInput.ludoQuickMode),
         unoAllowStacking: settingsInput.unoAllowStacking ?? true,
         seriesTargetWins:
           settingsInput.seriesTargetWins && settingsInput.seriesTargetWins >= 2
@@ -1194,6 +1272,7 @@ export class FirebaseRoomController {
         snakesStateJson: null,
         unoStateJson: null,
         rummy51StateJson: null,
+        ludoStateJson: null,
         turnDeadline: null,
         roundNumber: 0,
         createdAt: now,
@@ -1576,6 +1655,9 @@ export class FirebaseRoomController {
       if (patch.unoAllowStacking !== undefined) {
         s.unoAllowStacking = Boolean(patch.unoAllowStacking);
       }
+      if (patch.ludoQuickMode !== undefined) {
+        s.ludoQuickMode = Boolean(patch.ludoQuickMode);
+      }
       if (patch.xoMode !== undefined) {
         s.xoMode = patch.xoMode;
       }
@@ -1868,6 +1950,70 @@ export class FirebaseRoomController {
     }).catch(() => {});
   }
 
+  rollLudoDice(expectedMoveCount?: number) {
+    if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
+    const code = this.activeCode;
+    const pid = this.myPlayerId;
+    const tok = this.myToken;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current || current.status !== 'playing' || !current.ludoStateJson) return current;
+      const playersArr = toPlayersArray(current.players);
+      if (!playersArr.some((p) => p.id === pid && p.token === tok)) return current;
+      const ls = JSON.parse(current.ludoStateJson) as LudoState;
+      if (typeof expectedMoveCount === 'number' && ls.moveCount !== expectedMoveCount) {
+        return current;
+      }
+      const res = rollLudoDice(ls, pid);
+      if (!res.ok) return current;
+      const now = Date.now();
+      const finished = res.state.status === 'finished';
+      const afk = current.settings.antiAfkSeconds ?? null;
+      return {
+        ...current,
+        ludoStateJson: JSON.stringify(res.state),
+        status: finished ? 'finished' : 'playing',
+        seriesStats: finished
+          ? accumulateWinnerSeriesStats(current.seriesStats, res.state.players, res.state.winnerIds)
+          : (current.seriesStats ?? null),
+        turnDeadline: finished ? null : afk ? now + afk * 1000 : null,
+        updatedAt: now,
+      };
+    }).catch(() => {});
+  }
+
+  moveLudoToken(tokenIndex: number, expectedMoveCount?: number) {
+    if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
+    const code = this.activeCode;
+    const pid = this.myPlayerId;
+    const tok = this.myToken;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current || current.status !== 'playing' || !current.ludoStateJson) return current;
+      const playersArr = toPlayersArray(current.players);
+      if (!playersArr.some((p) => p.id === pid && p.token === tok)) return current;
+      const ls = JSON.parse(current.ludoStateJson) as LudoState;
+      if (typeof expectedMoveCount === 'number' && ls.moveCount !== expectedMoveCount) {
+        return current;
+      }
+      const res = moveLudoToken(ls, pid, tokenIndex);
+      if (!res.ok) return current;
+      const now = Date.now();
+      const finished = res.state.status === 'finished';
+      const afk = current.settings.antiAfkSeconds ?? null;
+      return {
+        ...current,
+        ludoStateJson: JSON.stringify(res.state),
+        status: finished ? 'finished' : 'playing',
+        seriesStats: finished
+          ? accumulateWinnerSeriesStats(current.seriesStats, res.state.players, res.state.winnerIds)
+          : (current.seriesStats ?? null),
+        turnDeadline: finished ? null : afk ? now + afk * 1000 : null,
+        updatedAt: now,
+      };
+    }).catch(() => {});
+  }
+
   unoAction(action: UnoPlayerAction, expectedMoveCount?: number) {
     if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
     const code = this.activeCode;
@@ -2131,6 +2277,7 @@ export class FirebaseRoomController {
         snakesStateJson: null,
         unoStateJson: null,
         rummy51StateJson: null,
+        ludoStateJson: null,
         turnDeadline: null,
         players: playersArr.map((p) => ({ ...p, rematchReady: false })),
         updatedAt: Date.now(),
@@ -2199,6 +2346,7 @@ export class FirebaseRoomController {
           snakesStateJson: backToLobby ? null : (current.snakesStateJson ?? null),
           unoStateJson: backToLobby ? null : (current.unoStateJson ?? null),
           rummy51StateJson: backToLobby ? null : (current.rummy51StateJson ?? null),
+          ludoStateJson: backToLobby ? null : (current.ludoStateJson ?? null),
           turnDeadline: backToLobby ? null : (current.turnDeadline ?? null),
           lastToast: { id: `left_${now}_${randomHex(3)}`, type: 'player-left', ts: now },
           updatedAt: now,

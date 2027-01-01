@@ -6,5 +6,6 @@ export * from './chess.js';
 export * from './snakes.js';
 export * from './uno.js';
 export * from './rummy51.js';
+export * from './ludo.js';
 export * from './elo.js';
 export * from './security.js';

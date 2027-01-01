@@ -228,9 +228,44 @@ const GAME_GUIDES: Record<GameType, GameGuide> = {
     tipAr: 'اضغط على أي ورقة في يدك ثم استخدم أسهم ◀ ▶ لترتيب مجموعاتك يدوياً قبل النزول!',
     tipEn: 'Select any card and use ◀ ▶ arrows to manually organize melds in your hand before opening!',
   },
+  ludo: {
+    id: 'ludo',
+    tabAr: 'لودو',
+    tabEn: 'Ludo',
+    titleAr: 'قوانين لعبة لودو الكلاسيكية والسريعة',
+    titleEn: 'Official Ludo Classic & Quick Laws',
+    bulletsAr: [
+      'لوحة 15×15 بمسار خارجي من 52 مربعاً، لكل لاعب 4 قطع تبدأ في القاعدة وتتسابق للوصول إلى قلب اللوحة 🏆.',
+      'تحتاج رمية «6» لإخراج قطعة من القاعدة إلى مربع البداية، وتمنحك كل رمية 6 دوراً إضافياً.',
+      'قانون الثلاث ستات: رمي 6 ثلاث مرات متتالية يُلغي الرمية الثالثة وينقل الدور للاعب التالي.',
+      'مربعات الأمان (★ والمربعات الملونة للبداية): لا يمكن أكل أي قطعة واقفة عليها.',
+      'الأكل (الطرد): الوقوف على قطعة خصم في مربع عادي يُعيدها إلى قاعدتها ويمنحك رمية إضافية ⚔️!',
+      'الوضع السريع: يبدأ كل لاعب بقطعة جاهزة على المسار، ويكفي إيصال قطعتين للقلب للفوز!',
+    ],
+    bulletsEn: [
+      'Classic 15×15 board with 52 outer cells; race your 4 pawns into the center Home Crown 🏆.',
+      'Roll a 6 to move a pawn out of your Yard onto your colored start square (and earn a bonus roll).',
+      'Triple-6 Rule: Rolling three 6s in a row forfeits the 3rd roll and passes the turn.',
+      'Safe Squares (★ Stars & colored Starts): Pawns on safe squares cannot be captured.',
+      'Captures: Landing on a rival pawn on a regular square sends it back to base and grants a bonus roll ⚔️!',
+      'Quick Mode: Starts 1 pawn already on the track and requires only 2 pawns home to win!',
+    ],
+    scoringAr: [
+      ['الكلاسيكي', 'إيصال 4 قطع إلى القلب'],
+      ['الوضع السريع', 'إيصال قطعتين (1 تبدأ بالخارج)'],
+      ['مكافآت الدور الإضافي', 'رمي 6 • أكل خصم • دخول القلب'],
+    ],
+    scoringEn: [
+      ['Classic Mode', 'Get all 4 pawns Home'],
+      ['Quick Mode', 'Get 2 pawns Home (1 starts out)'],
+      ['Bonus Roll Triggers', 'Roll 6 • Capture rival • Reach Home'],
+    ],
+    tipAr: 'احتمِ بمربعات النجوم ★ عندما يكون خصمك خلفك بمسافة 1 إلى 6 خطوات!',
+    tipEn: 'Park on ★ Safe Stars whenever a rival token is 1–6 steps behind you!',
+  },
 };
 
-const ALL_GAMES: GameType[] = ['dots', 'xo', 'chess', 'snakes', 'uno', 'rummy51'];
+const ALL_GAMES: GameType[] = ['dots', 'ludo', 'xo', 'chess', 'snakes', 'uno', 'rummy51'];
 
 export const RulesModal: React.FC<RulesModalProps> = ({
   gameType,

@@ -290,7 +290,9 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
                     ? t.xoTitle
                     : gameType === 'snakes'
                       ? t.snakesTitle
-                      : gameType === 'uno'
+                      : gameType === 'ludo'
+                        ? t.ludoTitle
+                        : gameType === 'uno'
                         ? t.unoTitle
                         : gameType === 'rummy51'
                           ? t.rummy51Title

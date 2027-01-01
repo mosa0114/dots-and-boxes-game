@@ -8,6 +8,7 @@ import {
   type PublicRoomListing,
 } from '../firebaseLeaderboard';
 import { getAvatarFrameRingClass, type GuestProfile } from '../guestProfile';
+import { GAME_REGISTRY } from '../gameRegistry';
 import type { BoardTheme, Lang } from '../i18n';
 
 interface LeaderboardModalProps {
@@ -24,14 +25,12 @@ interface LeaderboardModalProps {
   onClose: () => void;
 }
 
-const GAME_OPTIONS: Array<{ id: GameType; icon: string; ar: string; en: string }> = [
-  { id: 'dots', icon: '🟦', ar: 'المربعات', en: 'Dots' },
-  { id: 'xo', icon: '❌', ar: 'X-O', en: 'X-O' },
-  { id: 'chess', icon: '♔', ar: 'شطرنج', en: 'Chess' },
-  { id: 'snakes', icon: '🐍', ar: 'السلم', en: 'Snakes' },
-  { id: 'uno', icon: '🃏', ar: 'أونو', en: 'UNO' },
-  { id: 'rummy51', icon: '♠️', ar: 'هاند 51', en: 'Rummy 51' },
-];
+const GAME_OPTIONS = GAME_REGISTRY.map((g) => ({
+  id: g.id,
+  icon: g.emoji,
+  ar: g.shortAr,
+  en: g.shortEn,
+}));
 
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   profile,

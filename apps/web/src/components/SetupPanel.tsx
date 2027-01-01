@@ -25,6 +25,7 @@ import {
   type GameConfig,
   type GameType,
   type GameVariant,
+  type LudoConfig,
   type PlayerInfo,
   type Rummy51Config,
   type SnakesConfig,
@@ -70,6 +71,7 @@ interface SetupPanelProps {
   onStartLocalOrAIXO: (config: XOConfig, seriesTargetWins: number | null) => void;
   onStartLocalOrAIChess: (config: ChessConfig, seriesTargetWins: number | null) => void;
   onStartLocalOrAISnakes: (config: SnakesConfig, seriesTargetWins: number | null) => void;
+  onStartLocalOrAILudo: (config: LudoConfig, seriesTargetWins: number | null) => void;
   onStartLocalOrAIUno: (config: UnoConfig, seriesTargetWins: number | null) => void;
   onStartLocalOrAIRummy51: (config: Rummy51Config, seriesTargetWins: number | null) => void;
   onBackToHub?: () => void;
@@ -102,6 +104,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   onStartLocalOrAIXO,
   onStartLocalOrAIChess,
   onStartLocalOrAISnakes,
+  onStartLocalOrAILudo,
   onStartLocalOrAIUno,
   onStartLocalOrAIRummy51,
   onBackToHub,
@@ -114,9 +117,10 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   const isChess = activeGame === 'chess';
   const isDots = activeGame === 'dots';
   const isSnakes = activeGame === 'snakes';
+  const isLudo = activeGame === 'ludo';
   const isUno = activeGame === 'uno';
   const isRummy51 = activeGame === 'rummy51';
-  const supportsMultiplayer = isDots || isSnakes || isUno || isRummy51;
+  const supportsMultiplayer = isDots || isSnakes || isLudo || isUno || isRummy51;
 
   const [mode, setMode] = useState<SetupMode>(() => {
     if (initialRoomCode) return 'online';
@@ -164,6 +168,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   const [snakesExactFinish, setSnakesExactFinish] = useState(true);
   const [snakesTripleSixPenalty, setSnakesTripleSixPenalty] = useState(true);
   const [snakesExtraTurnOnSix, setSnakesExtraTurnOnSix] = useState(true);
+  const [ludoQuickMode, setLudoQuickMode] = useState(true);
   const [unoAllowStacking, setUnoAllowStacking] = useState(true);
 
   // AI settings
@@ -244,6 +249,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         snakesExactFinish,
         snakesTripleSixPenalty,
         snakesExtraTurnOnSix,
+        ludoQuickMode,
         unoAllowStacking,
         seriesTargetWins,
         maxPlayers: supportsMultiplayer ? maxPlayers : 2,
@@ -276,7 +282,12 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         effectiveInitial = '♚';
       } else if (targetGame === 'xo') {
         effectiveInitial = 'O';
-      } else if (targetGame === 'snakes' || targetGame === 'uno' || targetGame === 'rummy51') {
+      } else if (
+        targetGame === 'snakes' ||
+        targetGame === 'ludo' ||
+        targetGame === 'uno' ||
+        targetGame === 'rummy51'
+      ) {
         effectiveInitial = Array.from(cleanName)[0] || '★';
       } else {
         setValidationError(t.valInitialRequired);
@@ -307,7 +318,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
     if (!id) return;
     const aiColor = PEN_COLORS.find((c) => c.hex !== myColor)?.hex ?? PEN_COLORS[1].hex;
 
-    if (isSnakes || isUno || isRummy51) {
+    if (isSnakes || isLudo || isUno || isRummy51) {
       const botPalette = PEN_COLORS.filter((c) => c.hex !== myColor);
       const botCount = Math.min(3, Math.max(1, aiBotCount));
       const players: PlayerInfo[] = [
@@ -340,6 +351,8 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           },
           seriesTargetWins,
         );
+      } else if (isLudo) {
+        onStartLocalOrAILudo({ players, quickMode: ludoQuickMode }, seriesTargetWins);
       } else if (isUno) {
         onStartLocalOrAIUno({ players, allowStacking: unoAllowStacking }, seriesTargetWins);
       } else {
@@ -475,7 +488,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       return;
     }
 
-    if (isSnakes || isUno || isRummy51) {
+    if (isSnakes || isLudo || isUno || isRummy51) {
       const active = localPlayers.slice(0, localCount);
       for (const p of active) {
         if (!p.name.trim()) {
@@ -505,6 +518,8 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           },
           seriesTargetWins,
         );
+      } else if (isLudo) {
+        onStartLocalOrAILudo({ players, quickMode: ludoQuickMode }, seriesTargetWins);
       } else if (isUno) {
         onStartLocalOrAIUno({ players, allowStacking: unoAllowStacking }, seriesTargetWins);
       } else {
@@ -1039,7 +1054,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             </div>
           )}
 
-          {(isSnakes || isUno || isRummy51) && (
+          {(isSnakes || isLudo || isUno || isRummy51) && (
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold opacity-80">{t.aiBotsCountLabel}</span>
               <div className="flex gap-1.5">
@@ -1136,6 +1151,34 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                   </button>
                 );
               })}
+            </div>
+          </div>
+        ) : isLudo ? (
+          <div>
+            <label className="mb-1.5 block text-xs font-bold opacity-80">
+              {lang === 'ar' ? 'نظام لودو' : 'Ludo Mode'}
+            </label>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                data-testid="ludo-mode-quick"
+                onClick={() => setLudoQuickMode(true)}
+                className={`rounded-lg border px-2.5 py-2 text-xs font-bold transition cursor-pointer ${
+                  ludoQuickMode ? chipActive : chipInactive
+                }`}
+              >
+                {lang === 'ar' ? '⚡ سريع (2 للقلب)' : '⚡ Quick (2 Home)'}
+              </button>
+              <button
+                type="button"
+                data-testid="ludo-mode-classic"
+                onClick={() => setLudoQuickMode(false)}
+                className={`rounded-lg border px-2.5 py-2 text-xs font-bold transition cursor-pointer ${
+                  !ludoQuickMode ? chipActive : chipInactive
+                }`}
+              >
+                {lang === 'ar' ? '👑 كلاسيك (4 للقلب)' : '👑 Classic (4 Home)'}
+              </button>
             </div>
           </div>
         ) : null}

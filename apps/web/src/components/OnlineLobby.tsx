@@ -115,7 +115,9 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           ? t.xoTitle
           : room.settings.gameType === 'snakes'
             ? t.snakesTitle
-            : room.settings.gameType === 'uno'
+            : room.settings.gameType === 'ludo'
+              ? t.ludoTitle
+              : room.settings.gameType === 'uno'
               ? t.unoTitle
               : room.settings.gameType === 'rummy51'
                 ? t.rummy51Title
@@ -541,6 +543,16 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 </label>
               )}
             </div>
+          ) : room.settings.gameType === 'ludo' ? (
+            <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
+              <span>{t.ludoQuickModeLabel}</span>
+              <input
+                type="checkbox"
+                checked={Boolean(room.settings.ludoQuickMode)}
+                onChange={(e) => onUpdateSettings({ ludoQuickMode: e.target.checked })}
+                className="h-4 w-4 accent-amber-600"
+              />
+            </label>
           ) : room.settings.gameType === 'uno' ? (
             <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
               <span>{t.unoStackingLabel}</span>
@@ -631,7 +643,8 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
 
             {(room.settings.gameType === 'uno' ||
               room.settings.gameType === 'rummy51' ||
-              room.settings.gameType === 'snakes') && (
+              room.settings.gameType === 'snakes' ||
+              room.settings.gameType === 'ludo') && (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold opacity-80">
                   ⏱ {lang === 'ar' ? 'مؤقت الدور التلقائي (Anti-AFK)' : 'Turn Timer (Anti-AFK)'}

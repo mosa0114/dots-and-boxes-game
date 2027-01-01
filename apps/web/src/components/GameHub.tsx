@@ -71,6 +71,35 @@ const HUB_CARDS: HubCardSpec[] = [
     ),
   },
   {
+    id: 'ludo',
+    category: 'board',
+    titleAr: 'لعبة لودو (Ludo)',
+    titleEn: 'Ludo Classic',
+    subtitleAr: 'لوحة 15×15، نجوم أمان، أكل قطع الخصم، ووضع سريع أو كلاسيك!',
+    subtitleEn: 'Classic 15×15 board, safe ★ stars, rival captures & Quick mode!',
+    playersAr: '2–4 لاعبين',
+    playersEn: '2–4 Players',
+    badgeAr: 'جديد ★ كلاسيك وسريع',
+    badgeEn: 'NEW ★ Classic & Quick',
+    gradient: 'from-red-600 via-amber-500 to-emerald-600',
+    borderAccent: 'hover:border-amber-500',
+    art: (
+      <svg viewBox="0 0 72 72" className="h-14 w-14 drop-shadow">
+        <rect x="4" y="4" width="64" height="64" rx="10" fill="#FFFFFF" stroke="rgba(255,255,255,0.6)" strokeWidth="2" />
+        <rect x="8" y="8" width="22" height="22" rx="5" fill="#DC2626" />
+        <rect x="42" y="8" width="22" height="22" rx="5" fill="#16A34A" />
+        <rect x="42" y="42" width="22" height="22" rx="5" fill="#EAB308" />
+        <rect x="8" y="42" width="22" height="22" rx="5" fill="#2563EB" />
+        <polygon points="30,30 36,36 30,42" fill="#DC2626" />
+        <polygon points="30,30 42,30 36,36" fill="#16A34A" />
+        <polygon points="42,30 42,42 36,36" fill="#EAB308" />
+        <polygon points="30,42 42,42 36,36" fill="#2563EB" />
+        <circle cx="19" cy="19" r="5" fill="#FFFFFF" />
+        <circle cx="53" cy="53" r="5" fill="#FFFFFF" />
+      </svg>
+    ),
+  },
+  {
     id: 'xo',
     category: 'board',
     titleAr: 'لعبة X - O الخارقة',

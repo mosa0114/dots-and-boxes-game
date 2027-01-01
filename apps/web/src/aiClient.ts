@@ -1,12 +1,14 @@
 import {
   chooseAIMove,
   chooseChessAIMove,
+  chooseLudoAIMove,
   chooseRummy51AIMove,
   chooseUnoAIMove,
   chooseXOAIMove,
   type AIDifficulty,
   type ChessMoveInput,
   type GameState,
+  type LudoState,
   type Move,
   type Rummy51AIDecision,
   type Rummy51State,
@@ -21,7 +23,8 @@ export type AIRequestPayload =
   | { kind: 'xo'; state: XOState; difficulty: AIDifficulty }
   | { kind: 'chess'; fen: string; difficulty: AIDifficulty }
   | { kind: 'uno'; state: UnoState; difficulty: AIDifficulty }
-  | { kind: 'rummy51'; state: Rummy51State; difficulty: AIDifficulty };
+  | { kind: 'rummy51'; state: Rummy51State; difficulty: AIDifficulty }
+  | { kind: 'ludo'; state: LudoState; difficulty: AIDifficulty };
 
 export type AIResultFor<T extends AIRequestPayload> = T extends { kind: 'dots' }
   ? Move | null
@@ -33,13 +36,16 @@ export type AIResultFor<T extends AIRequestPayload> = T extends { kind: 'dots' }
         ? UnoAIDecision | null
         : T extends { kind: 'rummy51' }
           ? Rummy51AIDecision | null
-          : never;
+          : T extends { kind: 'ludo' }
+            ? number | null
+            : never;
 
 function runOnMainThread(req: AIRequestPayload): unknown {
   if (req.kind === 'xo') return chooseXOAIMove(req.state, req.difficulty);
   if (req.kind === 'chess') return chooseChessAIMove(req.fen, req.difficulty);
   if (req.kind === 'uno') return chooseUnoAIMove(req.state, req.difficulty);
   if (req.kind === 'rummy51') return chooseRummy51AIMove(req.state, req.difficulty);
+  if (req.kind === 'ludo') return chooseLudoAIMove(req.state, req.difficulty);
   return chooseAIMove(req.state, req.difficulty);
 }
 
