@@ -381,17 +381,17 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                 )}
               </div>
 
-              {/* Scalable Corner Game Library Dropdown */}
+              {/* Scalable Corner Game Library Dropdown (Quiet Stationery Chrome) */}
               <div ref={menuRef} className="relative" data-testid="corner-game-switcher">
                 <button
                   type="button"
                   data-testid="game-library-btn"
                   disabled={disableGameSwitch}
                   onClick={() => setLibraryOpen((o) => !o)}
-                  className={`micro-squash inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm font-extrabold shadow-xs transition disabled:opacity-60 cursor-pointer ${
+                  className={`micro-squash inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm font-semibold transition disabled:opacity-60 cursor-pointer ${
                     isChalk
-                      ? 'border-amber-300/60 bg-amber-300/20 text-amber-100 hover:bg-amber-300/30'
-                      : 'border-blue-300 bg-blue-600 text-white hover:bg-blue-700'
+                      ? 'border-white/20 bg-white/10 text-white hover:bg-white/15'
+                      : 'border-slate-300 bg-white text-slate-800 hover:border-blue-500/70'
                   }`}
                 >
                   {isHubView ? <LayoutGrid className="h-4 w-4" /> : <ActiveIcon className="h-4 w-4" />}
@@ -477,26 +477,20 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
               </div>
             </div>
 
-            {/* Secondary Controls Row: Profile + Install + Theme + Sound + Language */}
+            {/* Secondary Controls Row: Profile (hidden on Hub where Identity Bar is already visible) + Install + Theme + Sound + Language */}
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
-                {onOpenProfile && (
+                {onOpenProfile && !isHubView && (
                   <button
                     type="button"
                     data-testid="open-profile-btn"
                     onClick={onOpenProfile}
-                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition cursor-pointer ${btnBase}`}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition cursor-pointer ${btnBase}`}
                   >
-                    <Award className={`h-3.5 w-3.5 ${isChalk ? 'text-amber-300' : 'text-amber-600'}`} />
+                    <Award className="h-3.5 w-3.5 opacity-75" />
                     <span>{t.profileTitle}</span>
                     {badgesCount > 0 && (
-                      <span
-                        className={`rounded-full px-1.5 text-[10px] font-extrabold ${
-                          isChalk
-                            ? 'bg-amber-300 text-slate-950'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
+                      <span className="text-[11px] font-semibold opacity-70 tabular-nums">
                         {badgesCount}
                       </span>
                     )}
@@ -510,14 +504,10 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                     onClick={onInstallApp}
                     aria-label={lang === 'ar' ? 'تثبيت التطبيق' : 'Install App'}
                     title={lang === 'ar' ? 'تثبيت التطبيق على جهازك' : 'Install App'}
-                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-extrabold transition cursor-pointer ${
-                      isChalk
-                        ? 'border-emerald-300/45 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
-                        : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                    }`}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition cursor-pointer ${btnBase}`}
                   >
-                    <Download className="h-3.5 w-3.5 shrink-0" />
-                    <span>{lang === 'ar' ? 'تثبيت التطبيق' : 'Install App'}</span>
+                    <Download className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                    <span>{lang === 'ar' ? 'تثبيت' : 'Install'}</span>
                   </button>
                 )}
               </div>
