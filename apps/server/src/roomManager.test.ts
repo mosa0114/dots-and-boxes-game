@@ -10,7 +10,7 @@ describe('RoomManager', () => {
       { boxRows: 2, boxCols: 2, blitzSeconds: 15, maxPlayers: 2 },
     );
 
-    expect(room.code).toHaveLength(4);
+    expect(room.code).toHaveLength(6);
     expect(room.players).toHaveLength(1);
 
     const joinRes = rm.joinRoom(room.code, 'sock-2', {

@@ -251,7 +251,7 @@ export class RoomManager {
   private generateUniqueCode(): string {
     for (let attempt = 0; attempt < 50; attempt++) {
       let code = '';
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 6; i++) {
         code += CODE_ALPHABET[crypto.randomInt(0, CODE_ALPHABET.length)];
       }
       if (!this.rooms.has(code)) return code;

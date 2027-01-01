@@ -133,7 +133,14 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   const [mode, setMode] = useState<SetupMode>(() => {
     if (initialRoomCode) return 'online';
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'ai';
-    return 'online';
+    try {
+      const saved = localStorage.getItem('dots_boxes_pref_mode');
+      if (saved === 'online' || saved === 'ai' || saved === 'local') return saved;
+    } catch {
+      // ignore
+    }
+    // Smart first-time default: 2-tap instant match vs Robot (Online Private Room is 1 tap away!)
+    return 'ai';
   });
   const [onlineSubTab, setOnlineSubTab] = useState<'create' | 'join'>(() =>
     initialRoomCode ? 'join' : 'create',
@@ -681,6 +688,11 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         onChange={(id) => {
           setMode(id);
           setValidationError(null);
+          try {
+            localStorage.setItem('dots_boxes_pref_mode', id);
+          } catch {
+            // ignore
+          }
         }}
         items={[
           { id: 'online', label: t.modeOnline, icon: <Globe className="h-3.5 w-3.5 shrink-0" /> },

@@ -64,14 +64,13 @@ export const WelcomeProfileModal: React.FC<WelcomeProfileModalProps> = ({
             {previewSymbol}
           </span>
           <div className="min-w-0">
-            <h2 className="text-base sm:text-lg font-extrabold flex items-center gap-1.5">
-              <Sparkles className="h-4 w-4 text-amber-500 shrink-0" />
-              <span>{lang === 'ar' ? 'أهلاً بك!' : 'Welcome!'}</span>
+            <h2 className="text-base sm:text-lg font-semibold flex items-center gap-1.5">
+              <span>{lang === 'ar' ? 'بطاقة اللاعب' : 'Player Card'}</span>
             </h2>
             <p className="text-xs opacity-75">
               {lang === 'ar'
-                ? 'سجّل اسمك ورمزك مرة واحدة — ويمكنك تعديلهما من ملفك الشخصي'
-                : 'Set your name & symbol once — editable anytime in your profile'}
+                ? 'اختر اسمك ورمزك أو ادخل مباشرة كضيف'
+                : 'Pick your name & symbol, or jump straight in as a guest'}
             </p>
           </div>
         </div>
@@ -145,14 +144,36 @@ export const WelcomeProfileModal: React.FC<WelcomeProfileModalProps> = ({
           </div>
         )}
 
-        <button
-          type="submit"
-          data-testid="welcome-submit-btn"
-          className="btn-game-primary flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-extrabold cursor-pointer"
-        >
-          <Check className="h-4 w-4" />
-          <span>{lang === 'ar' ? 'حفظ والدخول للألعاب' : 'Save & Enter Arcade'}</span>
-        </button>
+        <div className="space-y-2">
+          <button
+            type="submit"
+            data-testid="welcome-submit-btn"
+            className="btn-game-primary flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-semibold cursor-pointer"
+          >
+            <Check className="h-4 w-4" />
+            <span>{lang === 'ar' ? 'حفظ والدخول للألعاب' : 'Save & Enter'}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="welcome-skip-guest-btn"
+            onClick={() => {
+              const guestNum = Math.floor(100 + Math.random() * 899);
+              onComplete({
+                name: lang === 'ar' ? `ضيف ${guestNum}` : `Guest ${guestNum}`,
+                initial: lang === 'ar' ? 'ض' : 'G',
+                color,
+              });
+            }}
+            className={`w-full rounded-xl py-2 text-xs font-medium transition cursor-pointer ${
+              isChalk
+                ? 'text-slate-300 hover:bg-white/10'
+                : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+            }`}
+          >
+            {lang === 'ar' ? 'تخطي والدخول السريع كضيف' : 'Skip & browse as guest'}
+          </button>
+        </div>
       </form>
     </div>
   );

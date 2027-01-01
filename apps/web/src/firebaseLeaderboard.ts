@@ -4,6 +4,9 @@ import {
   ref,
   get,
   set,
+  query,
+  orderByChild,
+  limitToLast,
   onValue,
   type Database,
   type Unsubscribe,
@@ -102,31 +105,42 @@ export async function submitLeaderboardScore(
   }
 }
 
+export interface LeaderboardResult {
+  entries: LeaderboardEntry[];
+  permissionDenied?: boolean;
+}
+
 export async function fetchLeaderboard(
   gameType: GameType,
   scope: 'weekly' | 'global',
   maxItems = 25,
-): Promise<LeaderboardEntry[]> {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return [];
+): Promise<LeaderboardResult> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return { entries: [] };
   try {
     const db = getDb();
     const path =
       scope === 'weekly'
         ? `leaderboards/weekly/${getCurrentWeekKey()}/${gameType}`
         : `leaderboards/global/${gameType}`;
-    const snap = await get(ref(db, path));
+    const q = query(ref(db, path), orderByChild('elo'), limitToLast(maxItems));
+    const snap = await get(q);
     const raw = snap.val() as Record<string, LeaderboardEntry> | null;
-    if (!raw || typeof raw !== 'object') return [];
+    if (!raw || typeof raw !== 'object') return { entries: [] };
 
-    return Object.values(raw)
+    const entries = Object.values(raw)
       .filter(
         (e): e is LeaderboardEntry =>
           Boolean(e && typeof e.name === 'string' && e.name.trim() && Number.isFinite(Number(e.elo))),
       )
       .sort((a, b) => b.elo - a.elo || b.wins - a.wins || b.updatedAt - a.updatedAt)
       .slice(0, maxItems);
-  } catch {
-    return [];
+    return { entries };
+  } catch (err) {
+    const msg = String(err instanceof Error ? err.message : err).toLowerCase();
+    return {
+      entries: [],
+      permissionDenied: msg.includes('permission_denied') || msg.includes('permission denied'),
+    };
   }
 }
 
@@ -151,7 +165,9 @@ export async function fetchPublicRooms(gameType?: GameType): Promise<PublicRoomL
   if (typeof navigator !== 'undefined' && !navigator.onLine) return [];
   try {
     const db = getDb();
-    const snap = await get(ref(db, 'publicRooms'));
+    const snap = await get(
+      query(ref(db, 'publicRooms'), orderByChild('updatedAt'), limitToLast(25)),
+    );
     return parsePublicRoomsMap(snap.val() as Record<string, PublicRoomListing> | null, gameType);
   } catch {
     return [];
@@ -163,8 +179,9 @@ export function subscribePublicRooms(
 ): Unsubscribe {
   try {
     const db = getDb();
+    const q = query(ref(db, 'publicRooms'), orderByChild('updatedAt'), limitToLast(25));
     return onValue(
-      ref(db, 'publicRooms'),
+      q,
       (snap) => {
         onUpdate(parsePublicRoomsMap(snap.val() as Record<string, PublicRoomListing> | null));
       },

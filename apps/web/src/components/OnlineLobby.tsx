@@ -11,6 +11,7 @@ import {
   Smartphone,
   Eye,
   Sparkles,
+  Bot,
 } from 'lucide-react';
 import { CHESS_CLOCK_PRESETS, PEN_COLORS, PRESET_GRIDS, XO_MODE_PRESETS } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
@@ -29,6 +30,7 @@ interface OnlineLobbyProps {
   onUpdateProfile: (patch: { name?: string; initial?: string; color?: string }) => void;
   onUpdateSettings: (patch: Partial<RoomSettings>) => void;
   onToggleSpectatorQueue?: () => void;
+  onPlayBotFallback?: () => void;
   onStartGame: () => void;
   onLeaveRoom: () => void;
 }
@@ -44,6 +46,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   onUpdateProfile,
   onUpdateSettings,
   onToggleSpectatorQueue,
+  onPlayBotFallback,
   onStartGame,
   onLeaveRoom,
 }) => {
@@ -61,6 +64,19 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   const [editName, setEditName] = useState(me?.name ?? '');
   const [editInitial, setEditInitial] = useState(me?.initial ?? '');
   const [profileWarn, setProfileWarn] = useState<string | null>(null);
+  const [soloWaitSec, setSoloWaitSec] = useState(0);
+
+  // Track solo waiting time in public Quick Match rooms so we offer an instant Bot fallback after 8s!
+  useEffect(() => {
+    if (!isHost || room.players.length >= 2) {
+      setSoloWaitSec(0);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setSoloWaitSec((s) => Math.min(99, s + 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isHost, room.players.length]);
 
   const otherPlayers = room.players.filter((p) => p.id !== myPlayerId);
   const takenColors = new Set(otherPlayers.map((p) => p.color));
@@ -645,6 +661,37 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             )}
           </div>
         </section>
+      )}
+
+      {/* Instant AI Bot Fallback Banner when Host is waiting alone in a Public / Quick Match room */}
+      {isHost && room.players.length < 2 && onPlayBotFallback && (room.settings.isPublic || soloWaitSec >= 8) && (
+        <div
+          data-testid="lobby-bot-fallback-banner"
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs ${
+            isChalk
+              ? 'border-amber-300/30 bg-amber-400/10 text-amber-100'
+              : 'border-blue-200 bg-blue-50/80 text-slate-800'
+          }`}
+        >
+          <span className="font-medium">
+            {soloWaitSec < 8
+              ? lang === 'ar'
+                ? `بانتظار خصم حقيقي (${soloWaitSec}ث) — أو ابدأ فوراً ضد الكمبيوتر`
+                : `Waiting for a live player (${soloWaitSec}s) — or play vs AI now`
+              : lang === 'ar'
+                ? 'لم ينضم أحد بعد — العب فوراً ضد روبوت ذكي'
+                : 'No live opponent yet — jump straight into an AI match'}
+          </span>
+          <button
+            type="button"
+            data-testid="lobby-play-bot-btn"
+            onClick={onPlayBotFallback}
+            className="micro-squash inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+          >
+            <Bot className="h-3.5 w-3.5" />
+            <span>{lang === 'ar' ? 'العب ضد روبوت الآن' : 'Play vs AI now'}</span>
+          </button>
+        </div>
       )}
 
       {/* Lobby Controls */}

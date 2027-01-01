@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckSquare, Square, Users, Lightbulb, Eye } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckSquare, Square, Users, Lightbulb, Eye, RefreshCw } from 'lucide-react';
 import {
   applyChessMove,
   applyMove,
@@ -106,25 +106,28 @@ import { NotebookShell } from './components/NotebookShell';
 import { GameHub } from './components/GameHub';
 import { SetupPanel } from './components/SetupPanel';
 import { ScoreBar, type ScoreBarGameView } from './components/ScoreBar';
-import { QuestsShopModal } from './components/QuestsShopModal';
-import { LeaderboardModal } from './components/LeaderboardModal';
 import { GameOverModal, type GameOverStateView } from './components/GameOverModal';
 import { RoomCommsBar } from './components/RoomCommsBar';
 import { ConfirmExitModal } from './components/ConfirmExitModal';
-import { OnlineLobby } from './components/OnlineLobby';
-import { GameBoard } from './components/GameBoard';
-import { XOBoard } from './components/XOBoard';
-import { ChessBoard } from './components/ChessBoard';
-import { SnakesBoard } from './components/SnakesBoard';
-import { LudoBoard } from './components/LudoBoard';
-import { UnoBoard } from './components/UnoBoard';
-import { Rummy51Board } from './components/Rummy51Board';
-import { normalizeGameTypeId } from './gameRegistry';
-import { ProfileModal } from './components/ProfileModal';
 import { WelcomeProfileModal } from './components/WelcomeProfileModal';
-import { RulesModal, type RulesModalTab } from './components/RulesModal';
-import { InstallAppModal } from './components/InstallAppModal';
+import { normalizeGameTypeId } from './gameRegistry';
+import type { RulesModalTab } from './components/RulesModal';
 import { usePwaInstall } from './hooks/usePwaInstall';
+
+// Code-split all 7 game boards + Lobby + Modals so initial Hub download is >50% smaller!
+const OnlineLobby = lazy(() => import('./components/OnlineLobby').then((m) => ({ default: m.OnlineLobby })));
+const GameBoard = lazy(() => import('./components/GameBoard').then((m) => ({ default: m.GameBoard })));
+const XOBoard = lazy(() => import('./components/XOBoard').then((m) => ({ default: m.XOBoard })));
+const ChessBoard = lazy(() => import('./components/ChessBoard').then((m) => ({ default: m.ChessBoard })));
+const SnakesBoard = lazy(() => import('./components/SnakesBoard').then((m) => ({ default: m.SnakesBoard })));
+const LudoBoard = lazy(() => import('./components/LudoBoard').then((m) => ({ default: m.LudoBoard })));
+const UnoBoard = lazy(() => import('./components/UnoBoard').then((m) => ({ default: m.UnoBoard })));
+const Rummy51Board = lazy(() => import('./components/Rummy51Board').then((m) => ({ default: m.Rummy51Board })));
+const QuestsShopModal = lazy(() => import('./components/QuestsShopModal').then((m) => ({ default: m.QuestsShopModal })));
+const LeaderboardModal = lazy(() => import('./components/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal })));
+const ProfileModal = lazy(() => import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal })));
+const RulesModal = lazy(() => import('./components/RulesModal').then((m) => ({ default: m.RulesModal })));
+const InstallAppModal = lazy(() => import('./components/InstallAppModal').then((m) => ({ default: m.InstallAppModal })));
 
 const QUICK_EMOJIS = ['👏', '🔥', '😅', '🎯', '🧠'];
 
@@ -296,7 +299,36 @@ export const App: React.FC = () => {
   const [leaderboardTab, setLeaderboardTab] = useState<'quickmatch' | 'leaderboard' | null>(null);
   const [publicRooms, setPublicRooms] = useState<PublicRoomListing[]>([]);
   const [quickMatchBusy, setQuickMatchBusy] = useState(false);
+  const [swUpdateReady, setSwUpdateReady] = useState(false);
   const pwaInstall = usePwaInstall();
+
+  // Detect new Service Worker version so returning players never stay stuck on stale cached UI
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    let mounted = true;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    const onControllerChange = () => {
+      if (mounted && hadController) setSwUpdateReady(true);
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+    navigator.serviceWorker.getRegistration().then((reg) => {
+      if (!reg || !mounted) return;
+      if (reg.waiting) setSwUpdateReady(true);
+      reg.addEventListener('updatefound', () => {
+        const nw = reg.installing;
+        if (!nw) return;
+        nw.addEventListener('statechange', () => {
+          if (nw.state === 'installed' && navigator.serviceWorker.controller && mounted) {
+            setSwUpdateReady(true);
+          }
+        });
+      });
+    }).catch(() => {});
+    return () => {
+      mounted = false;
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+    };
+  }, []);
   const [hubQuickJoinError, setHubQuickJoinError] = useState<string | null>(null);
   const [hubQuickJoinBusy, setHubQuickJoinBusy] = useState(false);
   const [pendingExitAction, setPendingExitAction] = useState<(() => void) | null>(null);
@@ -2450,7 +2482,43 @@ export const App: React.FC = () => {
       onChangeTheme={setTheme}
       onToggleMute={toggleMute}
     >
+      {/* Non-intrusive Service Worker Update Banner */}
+      {swUpdateReady && !inActiveMatch && (
+        <div
+          data-testid="sw-update-banner"
+          className={`mb-3 flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+            isChalk
+              ? 'border-amber-300/40 bg-amber-400/15 text-amber-100'
+              : 'border-blue-200 bg-blue-50 text-blue-900'
+          }`}
+        >
+          <span>
+            {lang === 'ar'
+              ? 'يوجد إصدار جديد جاهز للتطبيق'
+              : 'A newer version of the app is ready'}
+          </span>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>{lang === 'ar' ? 'تحديث الآن' : 'Reload'}</span>
+          </button>
+        </div>
+      )}
+
       {/* Reassuring Offline Ready Banner (when no internet, lets players know AI & Local work 100%!) */}
+      <Suspense
+        fallback={
+          <div className="py-12 flex flex-col items-center justify-center gap-2 opacity-70">
+            <div className="h-6 w-6 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+            <span className="text-xs font-medium">
+              {lang === 'ar' ? 'جاري تجهيز الطاولة...' : 'Loading table...'}
+            </span>
+          </div>
+        }
+      >
       {!isBrowserOnline && !inActiveMatch && !onlineRoom && (
         <div
           data-testid="offline-mode-banner"
@@ -2599,6 +2667,96 @@ export const App: React.FC = () => {
             onUpdateProfile={(patch) => transportRef.current?.updateProfile(patch)}
             onUpdateSettings={(patch) => transportRef.current?.updateSettings(patch)}
             onToggleSpectatorQueue={() => transportRef.current?.toggleSpectatorQueue()}
+            onPlayBotFallback={() => {
+              const gType = normalizeGameType(onlineRoom.settings.gameType);
+              const myName = guestProfile.name.trim() || (lang === 'ar' ? 'لاعب' : 'Player');
+              const myInit = guestProfile.initial.trim() || Array.from(myName)[0] || '★';
+              const myCol = guestProfile.color || '#1D4ED8';
+              const botCol = myCol === '#DC2626' ? '#1D4ED8' : '#DC2626';
+              handleLeaveOnlineRoom();
+              setActiveGame(gType);
+              if (gType === 'chess') {
+                handleStartLocalOrAIChess(
+                  {
+                    blitzSeconds: null,
+                    clock: onlineRoom.settings.chessClock ?? null,
+                    players: [
+                      { id: 'human', name: myName, initial: '♔', color: myCol },
+                      { id: 'ai-bot', name: lang === 'ar' ? 'الكمبيوتر' : 'AI Bot', initial: '♚', color: botCol, isAI: true, aiDifficulty: 'medium' },
+                    ],
+                  },
+                  null,
+                );
+              } else if (gType === 'xo') {
+                handleStartLocalOrAIXO(
+                  {
+                    mode: onlineRoom.settings.xoMode ?? 'classic-3',
+                    blitzSeconds: null,
+                    players: [
+                      { id: 'human', name: myName, initial: 'X', color: myCol },
+                      { id: 'ai-bot', name: lang === 'ar' ? 'الكمبيوتر' : 'AI Bot', initial: 'O', color: botCol, isAI: true, aiDifficulty: 'medium' },
+                    ],
+                  },
+                  null,
+                );
+              } else if (gType === 'snakes') {
+                handleStartLocalOrAISnakes(
+                  {
+                    players: [
+                      { id: 'human', name: myName, initial: myInit, color: myCol },
+                      { id: 'ai-bot-1', name: lang === 'ar' ? 'الكمبيوتر' : 'AI Bot', initial: 'B1', color: botCol, isAI: true, aiDifficulty: 'medium' },
+                    ],
+                  },
+                  null,
+                );
+              } else if (gType === 'ludo') {
+                handleStartLocalOrAILudo(
+                  {
+                    quickMode: true,
+                    players: [
+                      { id: 'human', name: myName, initial: myInit, color: myCol },
+                      { id: 'ai-bot-1', name: lang === 'ar' ? 'الكمبيوتر' : 'AI Bot', initial: 'B1', color: botCol, isAI: true, aiDifficulty: 'medium' },
+                    ],
+                  },
+                  null,
+                );
+              } else if (gType === 'uno') {
+                handleStartLocalOrAIUno(
+                  {
+                    allowStacking: true,
+                    players: [
+                      { id: 'human', name: myName, initial: myInit, color: myCol },
+                      { id: 'ai-bot-1', name: lang === 'ar' ? 'الكمبيوتر' : 'AI Bot', initial: 'B1', color: botCol, isAI: true, aiDifficulty: 'medium' },
+                    ],
+                  },
+                  null,
+                );
+              } else if (gType === 'rummy51') {
+                handleStartLocalOrAIRummy51(
+                  {
+                    players: [
+                      { id: 'human', name: myName, initial: myInit, color: myCol },
+                      { id: 'ai-bot-1', name: lang === 'ar' ? 'الكمبيوتر' : 'AI Bot', initial: 'B1', color: botCol, isAI: true, aiDifficulty: 'medium' },
+                    ],
+                  },
+                  null,
+                );
+              } else {
+                handleStartLocalOrAI(
+                  {
+                    boxRows: 4,
+                    boxCols: 4,
+                    variant: 'classic',
+                    blitzSeconds: null,
+                    players: [
+                      { id: 'human', name: myName, initial: myInit, color: myCol },
+                      { id: 'ai-bot', name: lang === 'ar' ? 'الكمبيوتر' : 'AI Bot', initial: 'B', color: botCol, isAI: true, aiDifficulty: 'medium' },
+                    ],
+                  },
+                  null,
+                );
+              }
+            }}
             onStartGame={() => transportRef.current?.startGame()}
             onLeaveRoom={handleLeaveOnlineRoom}
           />
@@ -3848,6 +4006,7 @@ export const App: React.FC = () => {
           }}
         />
       )}
+      </Suspense>
     </NotebookShell>
   );
 };

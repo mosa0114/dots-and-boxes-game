@@ -55,12 +55,14 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   const [selectedGame, setSelectedGame] = useState<GameType>(initialGame);
   const [scope, setScope] = useState<'weekly' | 'global'>('weekly');
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [permissionDenied, setPermissionDenied] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const loadBoard = async (g: GameType, s: 'weekly' | 'global') => {
     setLoading(true);
-    const list = await fetchLeaderboard(g, s, 25);
-    setEntries(list);
+    const res = await fetchLeaderboard(g, s, 25);
+    setEntries(res.entries);
+    setPermissionDenied(Boolean(res.permissionDenied));
     setLoading(false);
   };
 
@@ -318,6 +320,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 
             {loading ? (
               <ShimmerListSkeleton rows={4} isChalk={isChalk} />
+            ) : permissionDenied ? (
+              <div className={`animate-content-reveal rounded-xl border p-5 text-center text-xs leading-relaxed opacity-85 ${cardSurface}`}>
+                {lang === 'ar'
+                  ? 'لوحة الصدارة العالمية قيد التفعيل على السيرفر — تُحفظ نقاطك ورتبتك محلياً وتُرفع تلقائياً فور التفعيل'
+                  : 'Global leaderboard is awaiting server rules activation — your ELO is saved locally'}
+              </div>
             ) : entries.length === 0 ? (
               <div className={`animate-content-reveal rounded-xl border p-6 text-center text-xs opacity-75 ${cardSurface}`}>
                 {lang === 'ar'

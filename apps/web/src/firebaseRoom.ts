@@ -4,6 +4,9 @@ import {
   ref,
   get,
   push,
+  query,
+  orderByChild,
+  limitToLast,
   onValue,
   onChildAdded,
   onDisconnect,
@@ -167,10 +170,10 @@ function randomHex(bytesLen = 8): string {
 }
 
 function generateRoomCode(): string {
-  const bytes = new Uint8Array(4);
+  const bytes = new Uint8Array(6);
   crypto.getRandomValues(bytes);
   let code = '';
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
     code += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
   }
   return code;
@@ -2362,7 +2365,9 @@ export class FirebaseRoomController {
     baseSettings: RoomSettings,
   ): Promise<JoinAck> {
     try {
-      const snap = await get(ref(this.db, 'publicRooms'));
+      const snap = await get(
+        query(ref(this.db, 'publicRooms'), orderByChild('updatedAt'), limitToLast(25)),
+      );
       const raw = snap.val() as Record<
         string,
         {
