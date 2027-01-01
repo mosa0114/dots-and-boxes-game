@@ -461,16 +461,21 @@ export interface GuestProfile {
 }
 
 const PROFILE_STORAGE_KEY = 'dots_boxes_guest_account_v1';
+const FRIEND_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // 31 unambiguous chars (31^8 = 852.9B space!)
+const FRIEND_ID_REGEX = /^G-[A-Z0-9]{6,8}$/i;
 
 function generateGuestId(): string {
-  const bytes = new Uint8Array(6);
+  const bytes = new Uint8Array(8);
   if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
     crypto.getRandomValues(bytes);
   } else {
     for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
   }
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-  return `G-${hex.slice(0, 6)}`;
+  let code = '';
+  for (let i = 0; i < 8; i++) {
+    code += FRIEND_CODE_ALPHABET[bytes[i] % FRIEND_CODE_ALPHABET.length];
+  }
+  return `G-${code}`;
 }
 
 function emptyPerGame(): Record<GameType, PerGameStats> {
@@ -625,7 +630,7 @@ function normalizeProfile(parsed: Partial<GuestProfile>): GuestProfile {
       ? parsed.color
       : PEN_COLORS[0].hex;
   const safeGuestId =
-    typeof parsed.guestId === 'string' && /^G-[A-F0-9]{6}$/i.test(parsed.guestId)
+    typeof parsed.guestId === 'string' && FRIEND_ID_REGEX.test(parsed.guestId)
       ? parsed.guestId.toUpperCase()
       : generateGuestId();
 
@@ -637,7 +642,7 @@ function normalizeProfile(parsed: Partial<GuestProfile>): GuestProfile {
       if (!item || typeof item !== 'object') continue;
       const rec = item as Partial<FriendRecord>;
       const gid =
-        typeof rec.guestId === 'string' && /^G-[A-F0-9]{6}$/i.test(rec.guestId.trim())
+        typeof rec.guestId === 'string' && FRIEND_ID_REGEX.test(rec.guestId.trim())
           ? rec.guestId.trim().toUpperCase()
           : '';
       if (!gid || gid === safeGuestId || seen.has(gid)) continue;
@@ -667,7 +672,7 @@ function normalizeProfile(parsed: Partial<GuestProfile>): GuestProfile {
     ? Array.from(
         new Set(
           parsed.blockedIds
-            .filter((x): x is string => typeof x === 'string' && /^G-[A-F0-9]{6}$/i.test(x.trim()))
+            .filter((x): x is string => typeof x === 'string' && FRIEND_ID_REGEX.test(x.trim()))
             .map((x) => x.trim().toUpperCase())
             .filter((x) => x !== safeGuestId),
         ),
@@ -1032,7 +1037,7 @@ export function setLeaderboardOptIn(enabled: boolean): GuestProfile {
 export function addFriendToProfile(friend: Omit<FriendRecord, 'addedAt'>): GuestProfile {
   const current = loadGuestProfile();
   const gid = friend.guestId.trim().toUpperCase();
-  if (!/^G-[A-F0-9]{6}$/.test(gid) || gid === current.guestId) return current;
+  if (!FRIEND_ID_REGEX.test(gid) || gid === current.guestId) return current;
   const cleanName = sanitizeDisplayText(friend.name, 18) || gid;
   const cleanInitial =
     sanitizeDisplayText(friend.initial, 2) || Array.from(cleanName)[0] || '★';
@@ -1070,7 +1075,7 @@ export function syncFriendsFromCloud(cloudFriends: FriendRecord[]): GuestProfile
 export function blockPlayerInProfile(guestId: string): GuestProfile {
   const current = loadGuestProfile();
   const gid = guestId.trim().toUpperCase();
-  if (!/^G-[A-F0-9]{6}$/.test(gid) || gid === current.guestId) return current;
+  if (!FRIEND_ID_REGEX.test(gid) || gid === current.guestId) return current;
   return saveGuestProfile({
     ...current,
     friends: current.friends.filter((f) => f.guestId !== gid),
@@ -1095,7 +1100,7 @@ export function recordRecentOnlinePlayers(
   for (const p of players) {
     if (p.isBot || !p.guestId) continue;
     const gid = p.guestId.trim().toUpperCase();
-    if (!/^G-[A-F0-9]{6}$/.test(gid) || gid === current.guestId) continue;
+    if (!FRIEND_ID_REGEX.test(gid) || gid === current.guestId) continue;
     const cleanName = sanitizeDisplayText(p.name, 18) || gid;
     const cleanInitial = sanitizeDisplayText(p.initial, 2) || Array.from(cleanName)[0] || '★';
     const cleanColor = /^#[0-9A-Fa-f]{6}$/.test(p.color) ? p.color : PEN_COLORS[0].hex;

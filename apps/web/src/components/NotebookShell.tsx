@@ -362,11 +362,13 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                         ? t.xoTitle
                         : activeGame === 'snakes'
                           ? t.snakesTitle
-                          : activeGame === 'uno'
-                            ? t.unoTitle
-                            : activeGame === 'rummy51'
-                              ? t.rummy51Title
-                              : t.appTitle}
+                          : activeGame === 'ludo'
+                            ? t.ludoTitle
+                            : activeGame === 'uno'
+                              ? t.unoTitle
+                              : activeGame === 'rummy51'
+                                ? t.rummy51Title
+                                : t.appTitle}
                 </h1>
                 {isHubView && (
                   <p

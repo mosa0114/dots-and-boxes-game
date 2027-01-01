@@ -13,6 +13,7 @@ import {
 } from 'firebase/database';
 import { sanitizeDisplayText, type GameType } from '@dots/engine';
 import type { FriendRecord, GuestProfile } from './guestProfile';
+import { getCachedAuthUid } from './firebaseAuth';
 
 const DEFAULT_FIREBASE_DB_URL = 'https://dots-and-boxes-2fcf8-default-rtdb.firebaseio.com';
 const INVITE_TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -30,6 +31,7 @@ function getSocialDb(): Database {
 
 export interface PublicFriendProfile {
   guestId: string;
+  ownerUid?: string | null;
   name: string;
   initial: string;
   color: string;
@@ -83,9 +85,9 @@ export type SendFriendRequestResult =
 
 export function normalizeFriendCode(raw: string): string {
   const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
-  if (/^G-[A-F0-9]{6}$/.test(cleaned)) return cleaned;
-  if (/^G[A-F0-9]{6}$/.test(cleaned)) return `G-${cleaned.slice(1)}`;
-  if (/^[A-F0-9]{6}$/.test(cleaned)) return `G-${cleaned}`;
+  if (/^G-[A-Z0-9]{6,8}$/.test(cleaned)) return cleaned;
+  if (/^G[A-Z0-9]{6,8}$/.test(cleaned)) return `G-${cleaned.slice(1)}`;
+  if (/^[A-Z0-9]{6,8}$/.test(cleaned)) return `G-${cleaned}`;
   return '';
 }
 
@@ -109,6 +111,7 @@ export function publishMyPresence(
     const pRef = ref(db, `profiles/${gid}`);
     const payload: PublicFriendProfile = {
       guestId: gid,
+      ownerUid: getCachedAuthUid(),
       name: cleanName,
       initial: sanitizeDisplayText(profile.initial, 2) || Array.from(cleanName)[0] || '★',
       color: profile.color || '#2563EB',

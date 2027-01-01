@@ -17,39 +17,39 @@
     },
     "profiles": {
       "$guestId": {
-        ".read": "$guestId.matches(/^G-[A-F0-9]{6}$/)",
-        ".write": "$guestId.matches(/^G-[A-F0-9]{6}$/) && (!newData.exists() || (newData.hasChildren(['guestId', 'name', 'updatedAt']) && newData.child('guestId').val() === $guestId && newData.child('name').isString() && newData.child('name').val().length <= 24))"
+        ".read": "$guestId.matches(/^G-[A-Z0-9]{6,8}$/)",
+        ".write": "$guestId.matches(/^G-[A-Z0-9]{6,8}$/) && (!data.exists() || !data.child('ownerUid').isString() || (auth != null && auth.uid === data.child('ownerUid').val())) && (!newData.exists() || (newData.hasChildren(['guestId', 'name', 'updatedAt']) && newData.child('guestId').val() === $guestId && newData.child('name').isString() && newData.child('name').val().length <= 24))"
       }
     },
     "friends": {
       "$guestId": {
-        ".read": "$guestId.matches(/^G-[A-F0-9]{6}$/)",
+        ".read": "$guestId.matches(/^G-[A-Z0-9]{6,8}$/)",
         "$friendId": {
-          ".write": "$guestId.matches(/^G-[A-F0-9]{6}$/) && $friendId.matches(/^G-[A-F0-9]{6}$/) && $guestId !== $friendId && (!newData.exists() || (newData.hasChildren(['guestId', 'name', 'since']) && newData.child('guestId').val() === $friendId && newData.child('name').isString() && newData.child('name').val().length <= 24))"
+          ".write": "$guestId.matches(/^G-[A-Z0-9]{6,8}$/) && $friendId.matches(/^G-[A-Z0-9]{6,8}$/) && $guestId !== $friendId && (!newData.exists() || (newData.hasChildren(['guestId', 'name', 'since']) && newData.child('guestId').val() === $friendId && newData.child('name').isString() && newData.child('name').val().length <= 24))"
         }
       }
     },
     "friendRequests": {
       "$recipientId": {
-        ".read": "$recipientId.matches(/^G-[A-F0-9]{6}$/)",
+        ".read": "$recipientId.matches(/^G-[A-Z0-9]{6,8}$/)",
         "$senderId": {
-          ".write": "$recipientId.matches(/^G-[A-F0-9]{6}$/) && $senderId.matches(/^G-[A-F0-9]{6}$/) && $recipientId !== $senderId && (!newData.exists() || (newData.hasChildren(['fromGuestId', 'fromName', 'ts']) && newData.child('fromGuestId').val() === $senderId && newData.child('fromName').isString() && newData.child('fromName').val().length <= 24))"
+          ".write": "$recipientId.matches(/^G-[A-Z0-9]{6,8}$/) && $senderId.matches(/^G-[A-Z0-9]{6,8}$/) && $recipientId !== $senderId && (!newData.exists() || (newData.hasChildren(['fromGuestId', 'fromName', 'ts']) && newData.child('fromGuestId').val() === $senderId && newData.child('fromName').isString() && newData.child('fromName').val().length <= 24))"
         }
       }
     },
     "sentRequests": {
       "$senderId": {
-        ".read": "$senderId.matches(/^G-[A-F0-9]{6}$/)",
+        ".read": "$senderId.matches(/^G-[A-Z0-9]{6,8}$/)",
         "$recipientId": {
-          ".write": "$senderId.matches(/^G-[A-F0-9]{6}$/) && $recipientId.matches(/^G-[A-F0-9]{6}$/) && $senderId !== $recipientId && (!newData.exists() || (newData.hasChildren(['toGuestId', 'toName', 'ts']) && newData.child('toGuestId').val() === $recipientId && newData.child('toName').isString() && newData.child('toName').val().length <= 24))"
+          ".write": "$senderId.matches(/^G-[A-Z0-9]{6,8}$/) && $recipientId.matches(/^G-[A-Z0-9]{6,8}$/) && $senderId !== $recipientId && (!newData.exists() || (newData.hasChildren(['toGuestId', 'toName', 'ts']) && newData.child('toGuestId').val() === $recipientId && newData.child('toName').isString() && newData.child('toName').val().length <= 24))"
         }
       }
     },
     "invites": {
       "$guestId": {
-        ".read": "$guestId.matches(/^G-[A-F0-9]{6}$/)",
+        ".read": "$guestId.matches(/^G-[A-Z0-9]{6,8}$/)",
         "$inviteId": {
-          ".write": "$guestId.matches(/^G-[A-F0-9]{6}$/) && (!newData.exists() || (newData.hasChildren(['id', 'fromGuestId', 'fromName', 'roomCode', 'gameType', 'ts']) && newData.child('roomCode').isString() && newData.child('roomCode').val().matches(/^[A-Z0-9]{4,6}$/) && newData.child('fromName').isString() && newData.child('fromName').val().length <= 24))"
+          ".write": "$guestId.matches(/^G-[A-Z0-9]{6,8}$/) && (!newData.exists() || (newData.hasChildren(['id', 'fromGuestId', 'fromName', 'roomCode', 'gameType', 'ts']) && newData.child('roomCode').isString() && newData.child('roomCode').val().matches(/^[A-Z0-9]{4,6}$/) && newData.child('fromName').isString() && newData.child('fromName').val().length <= 24))"
         }
       }
     },

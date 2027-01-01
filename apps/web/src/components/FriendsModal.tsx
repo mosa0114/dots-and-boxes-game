@@ -86,6 +86,11 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     return subscribeFriendsPresence(ids, setPresenceMap);
   }, [profile.friends]);
 
+  // Clear stale request feedback automatically when switching tabs or when a friend accepts!
+  useEffect(() => {
+    setFeedback(null);
+  }, [tab, profile.friends.length]);
+
   const cardSurface = isChalk ? 'border-white/15 bg-black/25' : 'border-slate-200 bg-white';
   const friendIdSet = useMemo(() => new Set(profile.friends.map((f) => f.guestId)), [profile.friends]);
   const outgoingSet = useMemo(
@@ -275,8 +280,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             data-testid="add-friend-code-input"
             value={codeInput}
             onChange={(e) => setCodeInput(e.target.value)}
-            placeholder="G-A1B2C3"
-            maxLength={10}
+            placeholder="G-A1B2C3D4"
+            maxLength={12}
             className={`flex-1 rounded-xl border px-3 py-2 text-xs font-mono font-bold uppercase outline-none ${
               isChalk
                 ? 'border-white/20 bg-black/30 text-white placeholder:text-white/40'

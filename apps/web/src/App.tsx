@@ -113,6 +113,7 @@ import {
   type IncomingFriendRequest,
   type OutgoingFriendRequest,
 } from './firebaseSocial';
+import { ensureAnonymousAuth } from './firebaseAuth';
 import { VoiceChatManager, type VoiceStateSnapshot } from './voiceChat';
 import { disposeAIWorker, requestAIMove } from './aiClient';
 import {
@@ -2466,6 +2467,13 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  // Silent zero-login Anonymous Auth (binds cryptographic ownerUid when enabled in Firebase Console)
+  useEffect(() => {
+    if (transportMode === 'firebase' && serverConnected) {
+      ensureAnonymousAuth().catch(() => {});
+    }
+  }, [transportMode, serverConnected]);
+
   // Publish live social presence for Friends & listen for direct room invites
   useEffect(() => {
     if (transportMode !== 'firebase' || !serverConnected || !guestProfile.name.trim()) return;
@@ -3071,13 +3079,6 @@ export const App: React.FC = () => {
                 </span>
               )}
             </span>
-            <button
-              type="button"
-              onClick={() => requestProtectedExit(handleLeaveOnlineRoom)}
-              className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
-            >
-              {t.leaveRoom}
-            </button>
           </div>
 
           <ScoreBar
@@ -3202,13 +3203,6 @@ export const App: React.FC = () => {
                 </span>
               )}
             </span>
-            <button
-              type="button"
-              onClick={() => requestProtectedExit(handleLeaveOnlineRoom)}
-              className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
-            >
-              {t.leaveRoom}
-            </button>
           </div>
 
           <ScoreBar
@@ -3316,13 +3310,6 @@ export const App: React.FC = () => {
                 </span>
               )}
             </span>
-            <button
-              type="button"
-              onClick={() => requestProtectedExit(handleLeaveOnlineRoom)}
-              className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
-            >
-              {t.leaveRoom}
-            </button>
           </div>
 
           <ScoreBar
@@ -3618,19 +3605,12 @@ export const App: React.FC = () => {
       {activeOnlineLudo && onlineRoom?.ludoState && (
         <div className="relative">
           {spectatorBannerNode}
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-80">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-75">
             <span className="inline-flex items-center gap-1.5">
               <Users className="h-3.5 w-3.5" />
               {t.roomCode}: <code className="font-mono text-sm">{onlineRoom.code}</code> •{' '}
               {t.roundLabel} #{onlineRoom.roundNumber}
             </span>
-            <button
-              type="button"
-              onClick={() => requestProtectedExit(handleLeaveOnlineRoom)}
-              className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
-            >
-              {t.leaveRoom}
-            </button>
           </div>
 
           <LudoBoard
@@ -3703,19 +3683,12 @@ export const App: React.FC = () => {
       {activeOnlineSnakes && onlineRoom?.snakesState && (
         <div className="relative">
           {spectatorBannerNode}
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-80">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-75">
             <span className="inline-flex items-center gap-1.5">
               <Users className="h-3.5 w-3.5" />
               {t.roomCode}: <code className="font-mono text-sm">{onlineRoom.code}</code> •{' '}
               {t.roundLabel} #{onlineRoom.roundNumber}
             </span>
-            <button
-              type="button"
-              onClick={() => requestProtectedExit(handleLeaveOnlineRoom)}
-              className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
-            >
-              {t.leaveRoom}
-            </button>
           </div>
 
           <ScoreBar
@@ -3800,19 +3773,12 @@ export const App: React.FC = () => {
       {activeOnlineUno && onlineRoom?.unoState && (
         <div className="relative">
           {spectatorBannerNode}
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-80">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-75">
             <span className="inline-flex items-center gap-1.5">
               <Users className="h-3.5 w-3.5" />
               {t.roomCode}: <code className="font-mono text-sm">{onlineRoom.code}</code> •{' '}
               {t.roundLabel} #{onlineRoom.roundNumber}
             </span>
-            <button
-              type="button"
-              onClick={() => requestProtectedExit(handleLeaveOnlineRoom)}
-              className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
-            >
-              {t.leaveRoom}
-            </button>
           </div>
 
           <UnoBoard
@@ -3882,19 +3848,12 @@ export const App: React.FC = () => {
       {activeOnlineRummy51 && onlineRoom?.rummy51State && (
         <div className="relative">
           {spectatorBannerNode}
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-80">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold opacity-75">
             <span className="inline-flex items-center gap-1.5">
               <Users className="h-3.5 w-3.5" />
               {t.roomCode}: <code className="font-mono text-sm">{onlineRoom.code}</code> •{' '}
               {t.roundLabel} #{onlineRoom.roundNumber}
             </span>
-            <button
-              type="button"
-              onClick={() => requestProtectedExit(handleLeaveOnlineRoom)}
-              className={`hover:underline ${isChalk ? 'text-rose-300' : 'text-rose-600'}`}
-            >
-              {t.leaveRoom}
-            </button>
           </div>
 
           <Rummy51Board

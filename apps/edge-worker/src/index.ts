@@ -19,6 +19,7 @@ export interface Env {
   GAME_ROOM: DurableObjectNamespace<GameRoomDO>;
   MATCHMAKER: DurableObjectNamespace<MatchmakerDO>;
   LEADERBOARD: DurableObjectNamespace<LeaderboardDO>;
+  SOCIAL: DurableObjectNamespace<SocialDO>;
   ALLOWED_ORIGINS?: string;
 }
 
@@ -522,6 +523,176 @@ export class LeaderboardDO extends DurableObject<Env> {
 }
 
 /* ───────────────────────────────────────────────────────────────────────────
+ * 4. SocialDO — 1 isolated SQLite Durable Object per Guest ID (G-XXXXXXXX)
+ *    Scales linearly to 1,000,000+ concurrent players with zero hotspot!
+ * ─────────────────────────────────────────────────────────────────────────── */
+export interface EdgeFriendEntry {
+  guestId: string;
+  name: string;
+  initial: string;
+  color: string;
+  since: number;
+}
+
+export interface EdgeSocialProfile {
+  guestId: string;
+  name: string;
+  initial: string;
+  color: string;
+  online: boolean;
+  inRoomCode?: string | null;
+  inGameType?: GameType | null;
+  updatedAt: number;
+}
+
+export interface EdgeFriendRequest {
+  guestId: string;
+  name: string;
+  initial: string;
+  color: string;
+  ts: number;
+}
+
+export interface EdgeRoomInvite {
+  id: string;
+  fromGuestId: string;
+  fromName: string;
+  fromInitial: string;
+  fromColor: string;
+  roomCode: string;
+  gameType: GameType;
+  ts: number;
+}
+
+export class SocialDO extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      this.ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS profile_kv (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          payload TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS friends (
+          friend_id TEXT PRIMARY KEY,
+          payload TEXT NOT NULL,
+          since INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS incoming_reqs (
+          sender_id TEXT PRIMARY KEY,
+          payload TEXT NOT NULL,
+          ts INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS outgoing_reqs (
+          target_id TEXT PRIMARY KEY,
+          payload TEXT NOT NULL,
+          ts INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS room_invites (
+          invite_id TEXT PRIMARY KEY,
+          payload TEXT NOT NULL,
+          ts INTEGER NOT NULL
+        );
+      `);
+    });
+  }
+
+  async upsertProfile(p: EdgeSocialProfile): Promise<void> {
+    const clean: EdgeSocialProfile = {
+      ...p,
+      name: sanitizeDisplayText(p.name, 18) || p.guestId,
+      initial: sanitizeDisplayText(p.initial, 2) || '★',
+      updatedAt: Date.now(),
+    };
+    this.ctx.storage.sql.exec(
+      'INSERT OR REPLACE INTO profile_kv (id, payload) VALUES (1, ?)',
+      JSON.stringify(clean),
+    );
+  }
+
+  async getProfile(): Promise<EdgeSocialProfile | null> {
+    const row = this.ctx.storage.sql
+      .exec<{ payload: string }>('SELECT payload FROM profile_kv WHERE id = 1')
+      .toArray()[0];
+    return row ? (JSON.parse(row.payload) as EdgeSocialProfile) : null;
+  }
+
+  async addIncomingRequest(req: EdgeFriendRequest): Promise<void> {
+    this.ctx.storage.sql.exec(
+      'INSERT OR REPLACE INTO incoming_reqs (sender_id, payload, ts) VALUES (?, ?, ?)',
+      req.guestId,
+      JSON.stringify(req),
+      req.ts,
+    );
+  }
+
+  async addOutgoingRequest(req: EdgeFriendRequest): Promise<void> {
+    this.ctx.storage.sql.exec(
+      'INSERT OR REPLACE INTO outgoing_reqs (target_id, payload, ts) VALUES (?, ?, ?)',
+      req.guestId,
+      JSON.stringify(req),
+      req.ts,
+    );
+  }
+
+  async addFriendEdge(entry: EdgeFriendEntry): Promise<void> {
+    this.ctx.storage.sql.exec('DELETE FROM incoming_reqs WHERE sender_id = ?', entry.guestId);
+    this.ctx.storage.sql.exec('DELETE FROM outgoing_reqs WHERE target_id = ?', entry.guestId);
+    this.ctx.storage.sql.exec(
+      'INSERT OR REPLACE INTO friends (friend_id, payload, since) VALUES (?, ?, ?)',
+      entry.guestId,
+      JSON.stringify(entry),
+      entry.since,
+    );
+  }
+
+  async clearRelation(otherId: string, includeFriend: boolean): Promise<void> {
+    this.ctx.storage.sql.exec('DELETE FROM incoming_reqs WHERE sender_id = ?', otherId);
+    this.ctx.storage.sql.exec('DELETE FROM outgoing_reqs WHERE target_id = ?', otherId);
+    if (includeFriend) {
+      this.ctx.storage.sql.exec('DELETE FROM friends WHERE friend_id = ?', otherId);
+    }
+  }
+
+  async addInvite(inv: EdgeRoomInvite): Promise<void> {
+    const cutoff = Date.now() - 5 * 60 * 1000;
+    this.ctx.storage.sql.exec('DELETE FROM room_invites WHERE ts < ?', cutoff);
+    this.ctx.storage.sql.exec(
+      'INSERT OR REPLACE INTO room_invites (invite_id, payload, ts) VALUES (?, ?, ?)',
+      inv.id,
+      JSON.stringify(inv),
+      inv.ts,
+    );
+  }
+
+  async removeInvite(inviteId: string): Promise<void> {
+    this.ctx.storage.sql.exec('DELETE FROM room_invites WHERE invite_id = ?', inviteId);
+  }
+
+  async getGraph() {
+    const cutoff = Date.now() - 5 * 60 * 1000;
+    this.ctx.storage.sql.exec('DELETE FROM room_invites WHERE ts < ?', cutoff);
+    const friends = this.ctx.storage.sql
+      .exec<{ payload: string }>('SELECT payload FROM friends ORDER BY since DESC LIMIT 60')
+      .toArray()
+      .map((r) => JSON.parse(r.payload) as EdgeFriendEntry);
+    const incoming = this.ctx.storage.sql
+      .exec<{ payload: string }>('SELECT payload FROM incoming_reqs ORDER BY ts DESC LIMIT 40')
+      .toArray()
+      .map((r) => JSON.parse(r.payload) as EdgeFriendRequest);
+    const outgoing = this.ctx.storage.sql
+      .exec<{ payload: string }>('SELECT payload FROM outgoing_reqs ORDER BY ts DESC LIMIT 40')
+      .toArray()
+      .map((r) => JSON.parse(r.payload) as EdgeFriendRequest);
+    const invites = this.ctx.storage.sql
+      .exec<{ payload: string }>('SELECT payload FROM room_invites ORDER BY ts DESC LIMIT 10')
+      .toArray()
+      .map((r) => JSON.parse(r.payload) as EdgeRoomInvite);
+    return { friends, incoming, outgoing, invites };
+  }
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
  * Edge Worker HTTP + WebSocket Router
  * ─────────────────────────────────────────────────────────────────────────── */
 export default {
@@ -625,6 +796,91 @@ export default {
       const scope = url.searchParams.get('scope') === 'global' ? 'global' : 'weekly';
       const entries = await env.LEADERBOARD.getByName(`${scope}:${gType}`).top(25);
       return jsonResp({ ok: true, entries }, request, env);
+    }
+
+    // Sharded 1M-User Social Graph API (1 SQLite SocialDO per Guest ID!)
+    const socialProfileMatch = path.match(/^\/api\/social\/profile\/(G-[A-Z0-9]{6,8})$/i);
+    if (socialProfileMatch) {
+      const gid = socialProfileMatch[1].toUpperCase();
+      if (request.method === 'GET') {
+        const profile = await env.SOCIAL.getByName(gid).getProfile();
+        return jsonResp({ ok: Boolean(profile), profile }, request, env);
+      }
+      if (request.method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as Partial<EdgeSocialProfile>;
+        await env.SOCIAL.getByName(gid).upsertProfile({
+          guestId: gid,
+          name: body.name ?? gid,
+          initial: body.initial ?? '★',
+          color: body.color ?? '#2563EB',
+          online: body.online !== false,
+          inRoomCode: body.inRoomCode ?? null,
+          inGameType: body.inGameType ?? null,
+          updatedAt: Date.now(),
+        });
+        return jsonResp({ ok: true }, request, env);
+      }
+    }
+
+    const socialGraphMatch = path.match(/^\/api\/social\/graph\/(G-[A-Z0-9]{6,8})$/i);
+    if (socialGraphMatch && request.method === 'GET') {
+      const gid = socialGraphMatch[1].toUpperCase();
+      const graph = await env.SOCIAL.getByName(gid).getGraph();
+      return jsonResp({ ok: true, ...graph }, request, env);
+    }
+
+    if (path === '/api/social/requests' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as {
+        from?: EdgeFriendRequest;
+        to?: EdgeFriendRequest;
+      };
+      const fromId = body.from?.guestId?.toUpperCase() ?? '';
+      const toId = body.to?.guestId?.toUpperCase() ?? '';
+      if (!/^G-[A-Z0-9]{6,8}$/.test(fromId) || !/^G-[A-Z0-9]{6,8}$/.test(toId) || fromId === toId) {
+        return jsonResp({ ok: false, error: 'INVALID_IDS' }, request, env, 400);
+      }
+      const now = Date.now();
+      await Promise.all([
+        env.SOCIAL.getByName(toId).addIncomingRequest({ ...body.from!, guestId: fromId, ts: now }),
+        env.SOCIAL.getByName(fromId).addOutgoingRequest({ ...body.to!, guestId: toId, ts: now }),
+      ]);
+      return jsonResp({ ok: true }, request, env);
+    }
+
+    if (path === '/api/social/requests/accept' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as {
+        me?: EdgeFriendEntry;
+        sender?: EdgeFriendEntry;
+      };
+      const meId = body.me?.guestId?.toUpperCase() ?? '';
+      const senderId = body.sender?.guestId?.toUpperCase() ?? '';
+      if (!/^G-[A-Z0-9]{6,8}$/.test(meId) || !/^G-[A-Z0-9]{6,8}$/.test(senderId) || meId === senderId) {
+        return jsonResp({ ok: false, error: 'INVALID_IDS' }, request, env, 400);
+      }
+      const since = Date.now();
+      await Promise.all([
+        env.SOCIAL.getByName(meId).addFriendEdge({ ...body.sender!, guestId: senderId, since }),
+        env.SOCIAL.getByName(senderId).addFriendEdge({ ...body.me!, guestId: meId, since }),
+      ]);
+      return jsonResp({ ok: true }, request, env);
+    }
+
+    if (path === '/api/social/relation/remove' && request.method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as {
+        meId?: string;
+        otherId?: string;
+        includeFriend?: boolean;
+      };
+      const meId = body.meId?.toUpperCase() ?? '';
+      const otherId = body.otherId?.toUpperCase() ?? '';
+      if (!/^G-[A-Z0-9]{6,8}$/.test(meId) || !/^G-[A-Z0-9]{6,8}$/.test(otherId)) {
+        return jsonResp({ ok: false, error: 'INVALID_IDS' }, request, env, 400);
+      }
+      await Promise.all([
+        env.SOCIAL.getByName(meId).clearRelation(otherId, Boolean(body.includeFriend)),
+        env.SOCIAL.getByName(otherId).clearRelation(meId, Boolean(body.includeFriend)),
+      ]);
+      return jsonResp({ ok: true }, request, env);
     }
 
     return jsonResp({ ok: false, error: 'NOT_FOUND' }, request, env, 404);
