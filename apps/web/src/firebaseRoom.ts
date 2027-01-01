@@ -2568,8 +2568,8 @@ export class FirebaseRoomController {
         rummy51StateJson: null,
         ludoStateJson: null,
         turnDeadline: null,
-        players: playersArr.map((p) => ({ ...p, rematchReady: false })),
-        updatedAt: Date.now(),
+        players: playersArr.map((p) => ({ ...p, rematchReady: Boolean(p.isBot) })),
+        updatedAt: this.nowServer(),
       };
     }).catch(() => {});
   }
@@ -2608,7 +2608,7 @@ export class FirebaseRoomController {
         const isSpec = spectatorsArr.some((s) => s.id === pid && s.token === tok);
         const presence = { ...(current.presence ?? {}) };
         delete presence[pid];
-        const now = Date.now();
+        const now = this.nowServer();
 
         if (isSpec) {
           return {
@@ -2619,8 +2619,28 @@ export class FirebaseRoomController {
           };
         }
 
+        // In 3-4P active matches, convert the leaving player into an AI Bot seat instead of aborting everyone's match!
+        const remainingHumans = playersArr.filter(
+          (p) => !(p.id === pid && p.token === tok) && !p.isBot,
+        );
+        if (current.status === 'playing' && playersArr.length >= 3 && remainingHumans.length >= 1) {
+          const converted = playersArr.map((p) =>
+            p.id === pid && p.token === tok
+              ? { ...p, isBot: true, rematchReady: true, name: `${p.name} (بوت)` }
+              : p,
+          );
+          presence[pid] = true;
+          return {
+            ...current,
+            players: converted,
+            spectators: spectatorsArr,
+            presence,
+            lastToast: { id: `left_${now}_${randomHex(3)}`, type: 'player-left', ts: now },
+            updatedAt: now,
+          };
+        }
+
         const remaining = playersArr.filter((p) => !(p.id === pid && p.token === tok));
-        // Always return to lobby if an active player leaves mid-match (prevents ghost-turn deadlocks in 3-4 player games!)
         const backToLobby = current.status === 'playing';
 
         return {

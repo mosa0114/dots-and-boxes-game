@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sparkles, Check } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { PEN_COLORS } from '@dots/engine';
 import type { BoardTheme, Lang } from '../i18n';
 

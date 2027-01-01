@@ -47,12 +47,10 @@ import {
   type LudoState,
   type Move,
   type PlayerInfo,
-  type Rummy51AIDecision,
   type Rummy51Config,
   type Rummy51State,
   type SnakesConfig,
   type SnakesState,
-  type UnoAIDecision,
   type UnoConfig,
   type UnoState,
   type XOConfig,
@@ -1725,6 +1723,13 @@ export const App: React.FC = () => {
     player: { guestId: string; name: string; initial: string; color: string },
   ) => {
     if (!transportRef.current || isRoomBusy) return;
+    const cleanTargetCode = code.trim().toUpperCase();
+    // Cleanly leave any previous room before jumping to a friend's room or invite!
+    if (onlineRoom && onlineRoom.code.toUpperCase() !== cleanTargetCode) {
+      transportRef.current.leaveRoom();
+      clearRoomSession();
+      setOnlineRoom(null);
+    }
     setErrorText(null);
     setCanOfferSpectate(false);
     setIsRoomBusy(true);

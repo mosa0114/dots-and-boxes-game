@@ -514,13 +514,13 @@ export const VelocitySlider: React.FC<VelocitySliderProps> = ({
         </span>
       </div>
       <div className="relative pt-7 pb-1">
-        {/* Velocity-Tilted Floating Pill above Thumb */}
+        {/* Velocity-Tilted Floating Pill above Thumb (edge-clamped so it never overflows card borders) */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-0 -translate-x-1/2 transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          className="pointer-events-none absolute top-0 transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
           style={{
-            left: `calc(${pct}% + ${8 - pct * 0.16}px)`,
-            transform: `translateX(-50%) rotate(${tiltDeg.toFixed(1)}deg) scale(${dragging ? 1.12 : 1})`,
+            left: `${pct}%`,
+            transform: `translateX(${pct <= 5 ? '0%' : pct >= 95 ? '-100%' : '-50%'}) rotate(${tiltDeg.toFixed(1)}deg) scale(${dragging ? 1.12 : 1})`,
           }}
         >
           <span

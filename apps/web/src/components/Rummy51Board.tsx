@@ -117,7 +117,7 @@ const RummyOpponentSeat = React.memo<{
   seatEventText?: string | null;
   lang: Lang;
   cardBackSkin?: CardBackSkinId;
-}>(({ opp, count, opened, wins, isTurn, seatEventText, lang, cardBackSkin = 'classic' }) => {
+}>(({ opp, count, opened, wins, isTurn, seatEventText, cardBackSkin = 'classic' }) => {
   const vis = Math.max(0, Math.min(count, 5));
   const mid = (vis - 1) / 2;
   return (

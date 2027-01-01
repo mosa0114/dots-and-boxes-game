@@ -6,7 +6,7 @@ import tailwindcss from '@tailwindcss/vite';
 
 /**
  * Injects every built dist/ & dist/assets/* file (including index.html, CSS, JS chunks,
- * ai.worker-*.js, and PNG/SVG icons) into dist/sw.js so the entire 6-game app + Robots
+ * ai.worker-*.js, and PNG/SVG icons) into dist/sw.js so the entire 7-game app + Robots
  * work 100% OFFLINE (Airplane Mode) immediately after the first visit!
  */
 function offlinePrecacheSwPlugin(): Plugin {
@@ -51,7 +51,12 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/firebase')) return 'vendor-firebase';
+          if (id.includes('firebase/auth') || id.includes('@firebase/auth')) {
+            return 'vendor-firebase-auth';
+          }
+          if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
+            return 'vendor-firebase';
+          }
           if (id.includes('node_modules/socket.io-client')) return 'vendor-socket';
           if (id.includes('node_modules/chess.js')) return 'vendor-chess';
           if (id.includes('node_modules/roughjs')) return 'vendor-rough';

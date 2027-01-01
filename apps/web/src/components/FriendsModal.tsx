@@ -81,10 +81,19 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   const [showBlocked, setShowBlocked] = useState(false);
   const [presenceMap, setPresenceMap] = useState<Record<string, PublicFriendProfile>>({});
 
+  const friendIdsKey = useMemo(
+    () =>
+      profile.friends
+        .map((f) => f.guestId)
+        .sort()
+        .join(','),
+    [profile.friends],
+  );
+
   useEffect(() => {
-    const ids = profile.friends.map((f) => f.guestId);
+    const ids = friendIdsKey ? friendIdsKey.split(',') : [];
     return subscribeFriendsPresence(ids, setPresenceMap);
-  }, [profile.friends]);
+  }, [friendIdsKey]);
 
   // Clear stale request feedback automatically when switching tabs or when a friend accepts!
   useEffect(() => {

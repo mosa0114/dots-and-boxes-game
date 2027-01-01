@@ -435,7 +435,7 @@ export const GameHub: React.FC<GameHubProps> = ({
             canJoinCode={looksLikeRoomCode}
             joinBusy={quickJoinBusy}
             triggerLabel={lang === 'ar' ? 'بحث أو كود غرفة' : 'Search or Code'}
-            placeholder={lang === 'ar' ? 'ابحث عن لعبة أو أدخل كود (K7M4)' : 'Search game or room code'}
+            placeholder={lang === 'ar' ? 'ابحث عن لعبة أو أدخل كود (K7M4P2)' : 'Search game or room code (K7M4P2)'}
             joinLabel={lang === 'ar' ? 'انضم' : 'Join'}
             isChalk={isChalk}
           />
