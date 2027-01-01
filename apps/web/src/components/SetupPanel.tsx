@@ -674,7 +674,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         }`}
       >
         <span className="text-base shrink-0">{GAME_REGISTRY_MAP[activeGame]?.emoji}</span>
-        <span className="truncate">
+        <span className="leading-snug line-clamp-2">
           {lang === 'ar'
             ? GAME_REGISTRY_MAP[activeGame]?.quickRuleAr
             : GAME_REGISTRY_MAP[activeGame]?.quickRuleEn}
@@ -849,11 +849,11 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
               onlineSubTab === 'create'
                 ? isChalk
-                  ? 'bg-amber-300 text-slate-950 shadow-xs'
-                  : 'bg-blue-600 text-white shadow-xs'
+                  ? 'bg-white/15 text-amber-200 ring-1 ring-amber-300/45 shadow-xs'
+                  : 'bg-white text-blue-700 ring-1 ring-slate-200 shadow-xs'
                 : isChalk
-                  ? 'text-white/75 hover:bg-white/10'
-                  : 'text-slate-600 hover:bg-white/70'
+                  ? 'text-white/70 hover:bg-white/10'
+                  : 'text-slate-600 hover:bg-white/60'
             }`}
           >
             <PlusCircle className="h-4 w-4" />
@@ -869,11 +869,11 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
               onlineSubTab === 'join'
                 ? isChalk
-                  ? 'bg-emerald-400 text-slate-950 shadow-xs'
-                  : 'bg-emerald-600 text-white shadow-xs'
+                  ? 'bg-white/15 text-emerald-200 ring-1 ring-emerald-300/45 shadow-xs'
+                  : 'bg-white text-emerald-700 ring-1 ring-slate-200 shadow-xs'
                 : isChalk
-                  ? 'text-white/75 hover:bg-white/10'
-                  : 'text-slate-600 hover:bg-white/70'
+                  ? 'text-white/70 hover:bg-white/10'
+                  : 'text-slate-600 hover:bg-white/60'
             }`}
           >
             <LogIn className="h-4 w-4" />

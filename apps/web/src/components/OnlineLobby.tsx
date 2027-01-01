@@ -57,9 +57,16 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   const isHost = Boolean(me?.isHost);
 
   const [copied, setCopied] = useState(false);
-  const [showQr, setShowQr] = useState(true);
+  const [showQr, setShowQr] = useState(() => room.players.length < 2);
   const [lanIp, setLanIp] = useState<string | null>(null);
   const [useLanUrl, setUseLanUrl] = useState(false);
+
+  // Auto-collapse QR once a second player joins so "Start Match" sits immediately above the fold
+  useEffect(() => {
+    if (room.players.length >= 2) {
+      setShowQr(false);
+    }
+  }, [room.players.length]);
 
   const [editName, setEditName] = useState(me?.name ?? '');
   const [editInitial, setEditInitial] = useState(me?.initial ?? '');

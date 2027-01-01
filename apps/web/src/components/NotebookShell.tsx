@@ -263,7 +263,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
               : `rounded-2xl ${
                   focusMode || inActiveMatch
                     ? 'px-3 pb-4 pt-3 sm:px-6 sm:pb-5 sm:pt-4'
-                    : 'px-3 pb-5 pt-6 sm:px-7 sm:pb-7 sm:pt-8'
+                    : 'px-3 pb-5 pt-9 sm:px-7 sm:pb-7 sm:pt-10'
                 } ${sheetClass}`
           }`}
         >

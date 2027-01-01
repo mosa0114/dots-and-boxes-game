@@ -283,10 +283,11 @@ export const GameHub: React.FC<GameHubProps> = ({
         </span>
       </div>
       <div className="@container grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-        {items.map((card) => {
+        {items.map((card, idx) => {
           const gStats = guestProfile.stats.perGame[card.id];
           const elo = gStats?.elo || INITIAL_ELO;
           const tier = getRankTier(elo);
+          const isFeaturedSpan = items.length % 2 === 1 && idx === 0;
           return (
             <button
               key={card.id}
@@ -294,6 +295,8 @@ export const GameHub: React.FC<GameHubProps> = ({
               data-testid={`hub-card-${card.id}`}
               onClick={() => onSelectGame(card.id)}
               className={`game-hub-card micro-squash group relative flex flex-col overflow-hidden rounded-[18px] border-2 text-start cursor-pointer ${
+                isFeaturedSpan ? 'sm:col-span-2' : ''
+              } ${
                 isChalk
                   ? 'border-white/15 bg-black/25 text-white'
                   : 'border-slate-200/90 bg-white text-slate-900'
@@ -447,19 +450,19 @@ export const GameHub: React.FC<GameHubProps> = ({
       </div>
 
       {/* Compact Quick-Action Strip with Magnetic Hover + Squash */}
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
         <MagneticButton
           type="button"
           data-testid="hub-quickmatch-btn"
           onClick={() => onOpenLeaderboard?.('quickmatch')}
-          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold cursor-pointer ${
+          className={`relative flex items-center justify-center gap-1 sm:gap-1.5 rounded-2xl border px-1.5 sm:px-2.5 py-2.5 text-[11px] sm:text-xs font-extrabold cursor-pointer ${
             isChalk
               ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25'
               : 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
           }`}
         >
-          <Zap className="h-4 w-4 text-emerald-500 shrink-0" />
-          <span className="truncate">{lang === 'ar' ? 'مباراة سريعة' : 'Quick Match'}</span>
+          <Zap className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-500 shrink-0" />
+          <span className="whitespace-nowrap">{lang === 'ar' ? 'مباراة سريعة' : 'Quick Match'}</span>
           {publicRoomsCount > 0 && (
             <span className="rounded-full bg-emerald-600 px-1.5 py-0.2 text-[10px] font-black text-white">
               {publicRoomsCount}
@@ -471,14 +474,14 @@ export const GameHub: React.FC<GameHubProps> = ({
           type="button"
           data-testid="hub-quests-shop-btn"
           onClick={() => onOpenQuestsShop?.('quests')}
-          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold cursor-pointer ${
+          className={`relative flex items-center justify-center gap-1 sm:gap-1.5 rounded-2xl border px-1.5 sm:px-2.5 py-2.5 text-[11px] sm:text-xs font-extrabold cursor-pointer ${
             isChalk
               ? 'border-amber-300/35 bg-amber-400/15 text-amber-100 hover:bg-amber-400/25'
               : 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100'
           }`}
         >
-          <Gift className="h-4 w-4 text-amber-500 shrink-0" />
-          <span className="truncate">{lang === 'ar' ? 'المهام والمتجر' : 'Quests & Shop'}</span>
+          <Gift className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-amber-500 shrink-0" />
+          <span className="whitespace-nowrap">{lang === 'ar' ? 'المتجر والمهام' : 'Shop & Quests'}</span>
           {claimableCount > 0 && (
             <span
               data-testid="hub-rewards-badge"
@@ -493,14 +496,14 @@ export const GameHub: React.FC<GameHubProps> = ({
           type="button"
           data-testid="hub-leaderboard-btn"
           onClick={() => onOpenLeaderboard?.('leaderboard')}
-          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold cursor-pointer ${
+          className={`relative flex items-center justify-center gap-1 sm:gap-1.5 rounded-2xl border px-1.5 sm:px-2.5 py-2.5 text-[11px] sm:text-xs font-extrabold cursor-pointer ${
             isChalk
               ? 'border-blue-300/35 bg-blue-500/15 text-blue-100 hover:bg-blue-500/25'
               : 'border-blue-200 bg-blue-50 text-blue-900 hover:bg-blue-100'
           }`}
         >
-          <Trophy className="h-4 w-4 text-blue-500 shrink-0" />
-          <span className="truncate">{lang === 'ar' ? 'الصدارة' : 'Rankings'}</span>
+          <Trophy className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-blue-500 shrink-0" />
+          <span className="whitespace-nowrap">{lang === 'ar' ? 'الصدارة' : 'Rankings'}</span>
         </MagneticButton>
       </div>
 

@@ -707,20 +707,24 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
           </div>
 
           {/* Table Melds Felt Zone (Only tall when melds exist!) */}
-          <div className="w-full rounded-2xl px-3 py-2 border border-amber-200/20 bg-black/22 min-h-[64px]">
+          <div className="w-full rounded-2xl px-3 py-2 border border-amber-200/20 bg-black/22 min-h-[56px]">
             {state.tableMelds.length === 0 ? (
-              <div className="text-[11px] text-center py-2.5 font-semibold text-emerald-100/75">
-                {isMyTurn
-                  ? state.turnPhase === 'draw'
-                    ? lang === 'ar'
-                      ? '👆 اسحب ورقة من الكومة أو من الأرض لتبدأ دورك'
-                      : '👆 Draw a card from Stock or Discard to start your turn'
+              <div className="text-[11px] text-center py-2 font-semibold text-emerald-100/75">
+                {state.moveCount === 0 && isMyTurn
+                  ? lang === 'ar'
+                    ? 'منطقة نزول المجموعات (51+ نقطة)'
+                    : 'Table meld zone (51+ points to open)'
+                  : isMyTurn
+                    ? state.turnPhase === 'draw'
+                      ? lang === 'ar'
+                        ? 'اسحب ورقة من الكومة أو من الأرض لتبدأ دورك'
+                        : 'Draw a card from Stock or Discard to start your turn'
+                      : lang === 'ar'
+                        ? 'المجموعات الجاهزة مُجمّعة بأسفل يدك — أو اضغط مرتين على أي ورقة لرميها'
+                        : 'Ready melds are auto-grouped below — or double-tap any card to discard'
                     : lang === 'ar'
-                      ? '✨ المجموعات الجاهزة مُجمّعة تلقائياً بأسفل يدك — أو اضغط مرتين على أي ورقة لرميها!'
-                      : '✨ Ready melds are auto-grouped in your hand — or double-tap any card to discard!'
-                  : lang === 'ar'
-                    ? `⏳ دور ${currentPlayer?.name}...`
-                    : `⏳ ${currentPlayer?.name}'s turn...`}
+                      ? `دور ${currentPlayer?.name}...`
+                      : `${currentPlayer?.name}'s turn...`}
               </div>
             ) : (
               <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -1007,12 +1011,26 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
                 </button>
               </div>
             ) : (
-              <div dir="ltr" className="w-full overflow-x-auto no-scrollbar pt-5 pb-2 px-1">
-                <div
-                  data-testid="rummy-hand"
-                  dir="ltr"
-                  className="flex items-end w-fit mx-auto px-2"
-                >
+              <div className="relative w-full">
+                {/* Subtle horizontal scroll fade hints so mobile players know all 15 cards are swipeable */}
+                {sortedHand.length >= 10 && (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 z-30 w-5 bg-gradient-to-r from-[#0d4a2e]/90 to-transparent sm:hidden"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 right-0 z-30 w-6 bg-gradient-to-l from-[#0d4a2e]/95 to-transparent sm:hidden"
+                    />
+                  </>
+                )}
+                <div dir="ltr" className="w-full overflow-x-auto no-scrollbar pt-5 pb-1.5 px-1">
+                  <div
+                    data-testid="rummy-hand"
+                    dir="ltr"
+                    className="flex items-end w-fit mx-auto px-3"
+                  >
                   {sortedHand.map((card, idx) => {
                     const isSel = selectedIds.includes(card.id);
                     const gIdx = cardGroupIndex.get(card.id);
@@ -1055,7 +1073,18 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
                       </div>
                     );
                   })}
+                  </div>
                 </div>
+                {sortedHand.length >= 10 && (
+                  <div
+                    data-testid="rummy-hand-scroll-hint"
+                    className="text-center text-[10px] font-semibold text-emerald-100/75 pb-0.5 sm:hidden"
+                  >
+                    {lang === 'ar'
+                      ? 'اسحب الشريط يميناً أو يساراً لعرض كامل الأوراق'
+                      : 'Swipe cards horizontally to see your full hand'}
+                  </div>
+                )}
               </div>
             )}
           </div>

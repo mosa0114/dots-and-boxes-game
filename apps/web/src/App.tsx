@@ -2467,10 +2467,14 @@ export const App: React.FC = () => {
       disableTwoPlayerGames={disableTwoPlayerGames}
       badgesCount={guestProfile.stats.badges.length}
       onChangeGame={handleCornerGameSwitch}
-      onOpenProfile={() => {
-        setProfileEditMode(false);
-        setProfileOpen(true);
-      }}
+      onOpenProfile={
+        showHub
+          ? undefined
+          : () => {
+              setProfileEditMode(false);
+              setProfileOpen(true);
+            }
+      }
       onOpenRules={() => setRulesModalTab('rules')}
       onOpenLegal={() => setRulesModalTab('legal')}
       showInstallBtn={!pwaInstall.isInstalled}
