@@ -24,11 +24,13 @@ import {
   Download,
 } from 'lucide-react';
 import type { GameType } from '@dots/engine';
+import type { ArenaSkinId } from '../guestProfile';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 
 interface NotebookShellProps {
   lang: Lang;
   theme: BoardTheme;
+  arenaSkin?: ArenaSkinId;
   muted: boolean;
   activeGame: GameType;
   isHubView?: boolean;
@@ -52,6 +54,7 @@ interface NotebookShellProps {
 export const NotebookShell: React.FC<NotebookShellProps> = ({
   lang,
   theme,
+  arenaSkin = 'default',
   muted,
   activeGame,
   isHubView = false,
@@ -196,7 +199,13 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
   // Full-bleed immersive card room for UNO & Rummy 51 (eliminates double-nested notebook paper border!)
   const isImmersiveCardMatch = inActiveMatch && (activeGame === 'uno' || activeGame === 'rummy51');
   const immersiveBg =
-    activeGame === 'uno' ? 'arena-shell-uno text-white' : 'arena-shell-rummy text-white';
+    arenaSkin === 'midnight_velvet'
+      ? 'arena-shell-midnight text-white'
+      : arenaSkin === 'mahogany_club'
+        ? 'arena-shell-mahogany text-white'
+        : activeGame === 'uno'
+          ? 'arena-shell-uno text-white'
+          : 'arena-shell-rummy text-white';
   const matchBtnCls = isImmersiveCardMatch
     ? 'border-white/20 bg-black/30 text-white hover:bg-black/50'
     : btnBase;

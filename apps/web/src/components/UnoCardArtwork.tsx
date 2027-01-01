@@ -1,5 +1,6 @@
 import React from 'react';
 import type { UnoCard, UnoColor } from '@dots/engine';
+import type { CardBackSkinId } from '../guestProfile';
 import type { Lang } from '../i18n';
 
 export const UNO_COLOR_PALETTE: Record<
@@ -300,28 +301,83 @@ export const UnoCardSvg = React.memo<{
   );
 });
 
-/** Authentic Black & Crimson UNO Card Back SVG (unique gradient IDs per instance — never breaks across responsive breakpoints!) */
-export const UnoCardBackSvg = React.memo<{ className?: string }>(({ className = 'w-full h-full' }) => {
+/** Authentic Black & Crimson UNO Card Back SVG with Cosmetics Skin support (unique gradient IDs per instance!) */
+export const UnoCardBackSvg = React.memo<{
+  className?: string;
+  skin?: CardBackSkinId;
+}>(({ className = 'w-full h-full', skin = 'classic' }) => {
   const uid = React.useId().replace(/:/g, '');
   const bgId = `ubb_${uid}`;
   const ovalId = `ubo_${uid}`;
+  const palette =
+    skin === 'royal_gold'
+      ? {
+          frame: '#FDE68A',
+          bg0: '#1C1917',
+          bg1: '#0C0A09',
+          bg2: '#000000',
+          ov0: '#F59E0B',
+          ov1: '#B45309',
+          stroke: '#FEF3C7',
+          text: '#FFFBEB',
+        }
+      : skin === 'neon_cyber'
+        ? {
+            frame: '#67E8F9',
+            bg0: '#1E1B4B',
+            bg1: '#312E81',
+            bg2: '#090D1F',
+            ov0: '#E879F9',
+            ov1: '#06B6D4',
+            stroke: '#A5F3FC',
+            text: '#FFFFFF',
+          }
+        : skin === 'emerald_arabesque'
+          ? {
+              frame: '#FDE047',
+              bg0: '#065F46',
+              bg1: '#064E3B',
+              bg2: '#022C22',
+              ov0: '#10B981',
+              ov1: '#047857',
+              stroke: '#FCD34D',
+              text: '#FEF08A',
+            }
+          : {
+              frame: '#FFFFFF',
+              bg0: '#1E293B',
+              bg1: '#0F172A',
+              bg2: '#020617',
+              ov0: '#F43F5E',
+              ov1: '#BE123C',
+              stroke: '#FDE047',
+              text: '#FACC15',
+            };
   return (
     <svg viewBox="0 0 100 150" className={className} aria-hidden="true">
       <defs>
         <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#1E293B" />
-          <stop offset="55%" stopColor="#0F172A" />
-          <stop offset="100%" stopColor="#020617" />
+          <stop offset="0%" stopColor={palette.bg0} />
+          <stop offset="55%" stopColor={palette.bg1} />
+          <stop offset="100%" stopColor={palette.bg2} />
         </linearGradient>
         <linearGradient id={ovalId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#F43F5E" />
-          <stop offset="100%" stopColor="#BE123C" />
+          <stop offset="0%" stopColor={palette.ov0} />
+          <stop offset="100%" stopColor={palette.ov1} />
         </linearGradient>
       </defs>
-      <rect x="0" y="0" width="100" height="150" rx="13" fill="#FFFFFF" />
+      <rect x="0" y="0" width="100" height="150" rx="13" fill={palette.frame} />
       <rect x="5" y="5" width="90" height="140" rx="9" fill={`url(#${bgId})`} />
       <g transform="rotate(-26 50 75)">
-        <ellipse cx="50" cy="75" rx="34" ry="51" fill={`url(#${ovalId})`} stroke="#FDE047" strokeWidth="2.5" />
+        <ellipse
+          cx="50"
+          cy="75"
+          rx="34"
+          ry="51"
+          fill={`url(#${ovalId})`}
+          stroke={palette.stroke}
+          strokeWidth="2.5"
+        />
       </g>
       <g transform="rotate(-18 50 78)">
         <text
@@ -340,7 +396,7 @@ export const UnoCardBackSvg = React.memo<{ className?: string }>(({ className = 
           x="49.5"
           y="85.5"
           textAnchor="middle"
-          fill="#FACC15"
+          fill={palette.text}
           stroke="#0F172A"
           strokeWidth="1.4"
           fontSize="27"

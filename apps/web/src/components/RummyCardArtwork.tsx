@@ -1,5 +1,6 @@
 import React from 'react';
 import { validateRummyMeld, type RummyCard, type RummySuit } from '@dots/engine';
+import type { CardBackSkinId } from '../guestProfile';
 
 export const SUIT_GLYPH: Record<RummySuit | 'joker', string> = {
   spades: '♠',
@@ -298,27 +299,39 @@ export const RummyCardSvg = React.memo<{
   );
 });
 
-/** Ornate Levantine Crimson & Gold Playing Card Back SVG */
-export const RummyCardBackSvg = React.memo<{ className?: string }>(({ className = 'w-full h-full' }) => {
+/** Ornate Levantine Playing Card Back SVG with Cosmetics Skin support */
+export const RummyCardBackSvg = React.memo<{
+  className?: string;
+  skin?: CardBackSkinId;
+}>(({ className = 'w-full h-full', skin = 'classic' }) => {
   const uid = React.useId().replace(/:/g, '');
+  const pal =
+    skin === 'royal_gold'
+      ? { frame: '#FEF3C7', border: '#D97706', bg0: '#292524', bg1: '#1C1917', bg2: '#09090B', accent: '#FBBF24' }
+      : skin === 'neon_cyber'
+        ? { frame: '#E0F2FE', border: '#22D3EE', bg0: '#312E81', bg1: '#1E1B4B', bg2: '#090D1F', accent: '#E879F9' }
+        : skin === 'emerald_arabesque'
+          ? { frame: '#FEFCE8', border: '#F59E0B', bg0: '#047857', bg1: '#065F46', bg2: '#022C22', accent: '#FDE047' }
+          : { frame: '#FEFCE8', border: '#F59E0B', bg0: '#9F1239', bg1: '#7F1D1D', bg2: '#450A0A', accent: '#FDE047' };
   return (
     <svg viewBox="0 0 100 144" className={className} aria-hidden="true">
       <defs>
         <linearGradient id={`rb_bg_${uid}`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#9F1239" />
-          <stop offset="55%" stopColor="#7F1D1D" />
-          <stop offset="100%" stopColor="#450A0A" />
+          <stop offset="0%" stopColor={pal.bg0} />
+          <stop offset="55%" stopColor={pal.bg1} />
+          <stop offset="100%" stopColor={pal.bg2} />
         </linearGradient>
       </defs>
-      <rect x="1" y="1" width="98" height="142" rx="11" fill="#FEFCE8" stroke="#F59E0B" strokeWidth="2" />
+      <rect x="1" y="1" width="98" height="142" rx="11" fill={pal.frame} stroke={pal.border} strokeWidth="2" />
       <rect x="6" y="6" width="88" height="132" rx="7" fill={`url(#rb_bg_${uid})`} />
-      <rect x="12" y="12" width="76" height="120" rx="5" fill="none" stroke="#FCD34D" strokeWidth="1.5" strokeDasharray="4 3" opacity="0.85" />
+      <rect x="12" y="12" width="76" height="120" rx="5" fill="none" stroke={pal.accent} strokeWidth="1.5" strokeDasharray="4 3" opacity="0.85" />
       {/* Gold Arabic Star / Diamond Center Medallion */}
-      <polygon points="50,36 70,72 50,108 30,72" fill="none" stroke="#FDE047" strokeWidth="2.2" />
-      <polygon points="50,48 62,72 50,96 38,72" fill="#FDE047" opacity="0.22" />
-      <text x="50" y="79" textAnchor="middle" fill="#FDE047" fontSize="22" fontWeight="900" fontFamily="serif">
+      <polygon points="50,36 70,72 50,108 30,72" fill="none" stroke={pal.accent} strokeWidth="2.2" />
+      <polygon points="50,48 62,72 50,96 38,72" fill={pal.accent} opacity="0.22" />
+      <text x="50" y="79" textAnchor="middle" fill={pal.accent} fontSize="22" fontWeight="900" fontFamily="serif">
         51
       </text>
     </svg>
   );
 });
+

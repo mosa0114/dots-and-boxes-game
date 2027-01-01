@@ -593,6 +593,15 @@ body {
   animation: card-land 240ms var(--ease-spring);
 }
 
+/* Premium Unlockable Card Arena Table Skins (Zero extra GPU layers) */
+.arena-shell-midnight {
+  background: radial-gradient(ellipse at 50% 35%, #312e81 0%, #1e1b4b 48%, #090d1f 100%);
+}
+
+.arena-shell-mahogany {
+  background: radial-gradient(ellipse at 50% 35%, #7f1d1d 0%, #450a0a 52%, #1c0505 100%);
+}
+
 /* Respect User OS Reduced Motion Preference */
 @media (prefers-reduced-motion: reduce) {
   *,

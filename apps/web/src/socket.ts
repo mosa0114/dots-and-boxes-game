@@ -60,6 +60,8 @@ export interface RoomSettings {
   unoAllowStacking?: boolean;
   seriesTargetWins?: number | null;
   maxPlayers: number;
+  isPublic?: boolean;
+  antiAfkSeconds?: number | null;
 }
 
 export interface SeriesPlayerStats {

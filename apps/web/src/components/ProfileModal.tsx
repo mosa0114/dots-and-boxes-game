@@ -12,9 +12,19 @@ import {
   Spade,
   Pencil,
   Check,
+  Coins,
+  Copy,
+  KeyRound,
+  Upload,
 } from 'lucide-react';
 import { getRankTier, INITIAL_ELO, PEN_COLORS } from '@dots/engine';
-import { BADGE_CATALOG, type GuestProfile } from '../guestProfile';
+import {
+  BADGE_CATALOG,
+  exportProfileBackupCode,
+  getAvatarFrameRingClass,
+  importProfileBackupCode,
+  type GuestProfile,
+} from '../guestProfile';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 
 interface ProfileModalProps {
@@ -23,6 +33,7 @@ interface ProfileModalProps {
   lang: Lang;
   initialEditing?: boolean;
   onUpdateProfile?: (patch: { name?: string; initial?: string; color?: string }) => void;
+  onRestoreProfile?: (profile: GuestProfile) => void;
   onClose: () => void;
 }
 
@@ -32,6 +43,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   lang,
   initialEditing = false,
   onUpdateProfile,
+  onRestoreProfile,
   onClose,
 }) => {
   const t = TRANSLATIONS[lang];
@@ -45,6 +57,44 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [editInitial, setEditInitial] = useState(profile.initial);
   const [editColor, setEditColor] = useState(profile.color || PEN_COLORS[0].hex);
   const [savedFeedback, setSavedFeedback] = useState(false);
+  const [showBackup, setShowBackup] = useState(false);
+  const [copiedBackup, setCopiedBackup] = useState(false);
+  const [restoreInput, setRestoreInput] = useState('');
+  const [restoreStatus, setRestoreStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  const handleCopyBackup = async () => {
+    const code = exportProfileBackupCode(profile);
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedBackup(true);
+      window.setTimeout(() => setCopiedBackup(false), 2000);
+    } catch {
+      setRestoreStatus({ ok: false, msg: lang === 'ar' ? 'انسخ الكود يدوياً من الحقل' : 'Copy manually' });
+    }
+  };
+
+  const handleRestoreCode = () => {
+    const res = importProfileBackupCode(restoreInput);
+    if (!res.ok) {
+      setRestoreStatus({
+        ok: false,
+        msg:
+          lang === 'ar'
+            ? 'كود الاستعادة غير صالح — تأكد أنه يبدأ بـ DBV1:'
+            : 'Invalid backup code — must start with DBV1:',
+      });
+      return;
+    }
+    onRestoreProfile?.(res.profile);
+    setRestoreInput('');
+    setRestoreStatus({
+      ok: true,
+      msg:
+        lang === 'ar'
+          ? `تمت استعادة حساب «${res.profile.name || res.profile.guestId}» بنجاح! ✨`
+          : `Restored "${res.profile.name || res.profile.guestId}" successfully! ✨`,
+    });
+  };
 
   const handleSaveIdentity = (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,7 +140,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         <div className="flex items-center justify-between border-b pb-3 border-current/10">
           <div className="flex items-center gap-2.5 min-w-0">
             <span
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-lg font-extrabold text-white shadow-xs font-hand-ar"
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-lg font-extrabold text-white shadow-xs font-hand-ar ${getAvatarFrameRingClass(profile.cosmetics?.equippedFrame)}`}
               style={{ backgroundColor: editing ? editColor : profile.color }}
             >
               {(editing ? editInitial : profile.initial) ||
@@ -114,7 +164,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   {profile.guestId}
                 </code>
                 <span>•</span>
-                <span>{t.profileNoLoginHint}</span>
+                <span className="inline-flex items-center gap-0.5 font-black text-amber-500">
+                  <Coins className="h-3 w-3" /> {profile.coins}
+                </span>
               </div>
             </div>
           </div>
@@ -339,6 +391,95 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             })}
           </div>
         </div>
+
+        {/* Portable Account Backup / Restore (No Login Needed!) */}
+        {onRestoreProfile && (
+          <div className="border-t pt-3 border-current/10 space-y-2.5">
+            <button
+              type="button"
+              data-testid="profile-backup-toggle"
+              onClick={() => setShowBackup((s) => !s)}
+              className={`w-full flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-extrabold cursor-pointer ${
+                isChalk
+                  ? 'border-white/15 bg-black/20 hover:bg-black/30'
+                  : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <KeyRound className="h-3.5 w-3.5 text-blue-500" />
+                {lang === 'ar' ? 'نقل وحفظ الحساب لهاتف آخر (كود الاستعادة)' : 'Backup / Transfer Account Code'}
+              </span>
+              <span className="opacity-65">{showBackup ? '▲' : '▼'}</span>
+            </button>
+
+            {showBackup && (
+              <div
+                data-testid="profile-backup-panel"
+                className={`rounded-xl border p-3 space-y-2.5 ${
+                  isChalk ? 'border-white/15 bg-black/25' : 'border-slate-200 bg-white'
+                }`}
+              >
+                <p className="text-[11px] opacity-75 leading-relaxed">
+                  {lang === 'ar'
+                    ? 'احفظ كود حسابك لنقل نقاط ELO والأوسمة والعملات والمقتنيات لأي هاتف آخر بدون تسجيل دخول.'
+                    : 'Copy your portable backup code to move ELO, badges, coins & skins to any other phone with zero login.'}
+                </p>
+                <button
+                  type="button"
+                  data-testid="profile-copy-backup-btn"
+                  onClick={handleCopyBackup}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-xs font-extrabold text-white hover:bg-blue-700 cursor-pointer"
+                >
+                  {copiedBackup ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedBackup
+                    ? lang === 'ar'
+                      ? 'تم نسخ كود الاستعادة ✓'
+                      : 'Backup Code Copied ✓'
+                    : lang === 'ar'
+                      ? 'نسخ كود حسابي الاحتياطي'
+                      : 'Copy My Backup Code'}
+                </button>
+
+                <div className="flex gap-1.5 pt-1">
+                  <input
+                    type="text"
+                    dir="ltr"
+                    data-testid="profile-restore-input"
+                    value={restoreInput}
+                    onChange={(e) => {
+                      setRestoreInput(e.target.value);
+                      setRestoreStatus(null);
+                    }}
+                    placeholder="DBV1:eyJndWVzdElk..."
+                    className={`flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] outline-none ${inputCls}`}
+                  />
+                  <button
+                    type="button"
+                    data-testid="profile-restore-btn"
+                    disabled={!restoreInput.trim()}
+                    onClick={handleRestoreCode}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-700 disabled:opacity-45 cursor-pointer"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    {lang === 'ar' ? 'استعادة' : 'Restore'}
+                  </button>
+                </div>
+
+                {restoreStatus && (
+                  <div
+                    className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${
+                      restoreStatus.ok
+                        ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
+                        : 'bg-rose-500/20 text-rose-600 dark:text-rose-300'
+                    }`}
+                  >
+                    {restoreStatus.msg}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

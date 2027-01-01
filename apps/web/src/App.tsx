@@ -72,12 +72,20 @@ import {
   type RoomTransport,
 } from './roomTransport';
 import {
+  claimDailyLoginReward,
+  claimDailyQuestReward,
   clearGuestFields,
   loadGuestProfile,
+  purchaseOrEquipCosmetic,
   recordGuestMatchResult,
   updateGuestIdentity,
   type GuestProfile,
 } from './guestProfile';
+import {
+  submitLeaderboardScore,
+  subscribePublicRooms,
+  type PublicRoomListing,
+} from './firebaseLeaderboard';
 import { VoiceChatManager, type VoiceStateSnapshot } from './voiceChat';
 import { disposeAIWorker, requestAIMove } from './aiClient';
 import {
@@ -93,6 +101,8 @@ import { NotebookShell } from './components/NotebookShell';
 import { GameHub } from './components/GameHub';
 import { SetupPanel } from './components/SetupPanel';
 import { ScoreBar, type ScoreBarGameView } from './components/ScoreBar';
+import { QuestsShopModal } from './components/QuestsShopModal';
+import { LeaderboardModal } from './components/LeaderboardModal';
 import { GameOverModal, type GameOverStateView } from './components/GameOverModal';
 import { RoomCommsBar } from './components/RoomCommsBar';
 import { ConfirmExitModal } from './components/ConfirmExitModal';
@@ -286,6 +296,10 @@ export const App: React.FC = () => {
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileEditMode, setProfileEditMode] = useState(false);
   const [rulesModalTab, setRulesModalTab] = useState<RulesModalTab | null>(null);
+  const [questsShopTab, setQuestsShopTab] = useState<'quests' | 'shop' | null>(null);
+  const [leaderboardTab, setLeaderboardTab] = useState<'quickmatch' | 'leaderboard' | null>(null);
+  const [publicRooms, setPublicRooms] = useState<PublicRoomListing[]>([]);
+  const [quickMatchBusy, setQuickMatchBusy] = useState(false);
   const pwaInstall = usePwaInstall();
   const [hubQuickJoinError, setHubQuickJoinError] = useState<string | null>(null);
   const [hubQuickJoinBusy, setHubQuickJoinBusy] = useState(false);
@@ -702,6 +716,28 @@ export const App: React.FC = () => {
     t.playerLeftToast,
     t.hostClosedRoomToast,
   ]);
+
+  // Record finished online match into zero-login Guest Account stats & badges (players only)
+  const prevGamesPlayedRef = useRef<number>(guestProfile.stats.gamesPlayed);
+  useEffect(() => {
+    if (guestProfile.stats.gamesPlayed > prevGamesPlayedRef.current) {
+      prevGamesPlayedRef.current = guestProfile.stats.gamesPlayed;
+      submitLeaderboardScore(guestProfile, activeGame);
+    } else {
+      prevGamesPlayedRef.current = guestProfile.stats.gamesPlayed;
+    }
+  }, [guestProfile, activeGame]);
+
+  // Subscribe to live public open rooms list only while on Hub / Setup / Leaderboard modal
+  useEffect(() => {
+    if (transportMode !== 'firebase' || !serverConnected) {
+      setPublicRooms([]);
+      return;
+    }
+    if (onlineRoom) return;
+    const unsub = subscribePublicRooms(setPublicRooms);
+    return () => unsub();
+  }, [transportMode, serverConnected, onlineRoom]);
 
   // Record finished online match into zero-login Guest Account stats & badges (players only)
   useEffect(() => {
@@ -2041,6 +2077,8 @@ export const App: React.FC = () => {
     hasOnlineRoom: Boolean(onlineRoom),
     profileOpen,
     rulesOpen: Boolean(rulesModalTab),
+    questsOpen: Boolean(questsShopTab),
+    leaderboardOpen: Boolean(leaderboardTab),
     installOpen: pwaInstall.showGuideModal,
     exitOpen: Boolean(pendingExitAction),
     leaveOnline: handleLeaveOnlineRoom,
@@ -2053,6 +2091,8 @@ export const App: React.FC = () => {
     hasOnlineRoom: Boolean(onlineRoom),
     profileOpen,
     rulesOpen: Boolean(rulesModalTab),
+    questsOpen: Boolean(questsShopTab),
+    leaderboardOpen: Boolean(leaderboardTab),
     installOpen: pwaInstall.showGuideModal,
     exitOpen: Boolean(pendingExitAction),
     leaveOnline: handleLeaveOnlineRoom,
@@ -2082,6 +2122,16 @@ export const App: React.FC = () => {
       }
       if (snap.rulesOpen) {
         setRulesModalTab(null);
+        window.history.pushState({ agyView: snap.logicalView }, '', window.location.href);
+        return;
+      }
+      if (snap.questsOpen) {
+        setQuestsShopTab(null);
+        window.history.pushState({ agyView: snap.logicalView }, '', window.location.href);
+        return;
+      }
+      if (snap.leaderboardOpen) {
+        setLeaderboardTab(null);
         window.history.pushState({ agyView: snap.logicalView }, '', window.location.href);
         return;
       }
@@ -2251,6 +2301,7 @@ export const App: React.FC = () => {
     <NotebookShell
       lang={lang}
       theme={theme}
+      arenaSkin={guestProfile.cosmetics?.equippedArenaSkin ?? 'default'}
       muted={muted}
       activeGame={activeGame}
       isHubView={showHub && !onlineRoom && !inActiveMatch}
@@ -2307,9 +2358,12 @@ export const App: React.FC = () => {
             theme={theme}
             guestProfile={guestProfile}
             serverConnected={serverConnected}
+            publicRoomsCount={publicRooms.length}
             quickJoinError={hubQuickJoinError}
             quickJoinBusy={hubQuickJoinBusy}
             onClearQuickJoinError={() => setHubQuickJoinError(null)}
+            onOpenQuestsShop={(tab = 'quests') => setQuestsShopTab(tab)}
+            onOpenLeaderboard={(tab = 'quickmatch') => setLeaderboardTab(tab)}
             onSelectGame={(g) => {
               setActiveGame(g);
               setShowHub(false);
@@ -3031,6 +3085,7 @@ export const App: React.FC = () => {
             theme={theme}
             lang={lang}
             spectatorMode={isSpectator}
+            turnDeadline={onlineRoom.turnDeadline}
           />
 
           <div className="mt-4 flex flex-wrap items-center gap-1 border-t pt-3 border-current/10">
@@ -3109,6 +3164,8 @@ export const App: React.FC = () => {
             roundNumber={onlineRoom.roundNumber}
             seriesStats={onlineRoom.seriesStats}
             seriesTargetWins={onlineRoom.settings.seriesTargetWins ?? null}
+            turnDeadline={onlineRoom.turnDeadline}
+            cardBackSkin={guestProfile.cosmetics?.equippedCardBack ?? 'classic'}
           />
 
           <div className="mt-4 flex flex-wrap items-center gap-1 border-t pt-3 border-current/10">
@@ -3188,6 +3245,8 @@ export const App: React.FC = () => {
             roundNumber={onlineRoom.roundNumber}
             seriesStats={onlineRoom.seriesStats}
             seriesTargetWins={onlineRoom.settings.seriesTargetWins ?? null}
+            turnDeadline={onlineRoom.turnDeadline}
+            cardBackSkin={guestProfile.cosmetics?.equippedCardBack ?? 'classic'}
           />
 
           <div className="mt-4 flex flex-wrap items-center gap-1 border-t pt-3 border-current/10">
@@ -3312,6 +3371,7 @@ export const App: React.FC = () => {
             roundNumber={localRoundNumber}
             seriesStats={localSeriesStats}
             seriesTargetWins={localSeriesTargetWins}
+            cardBackSkin={guestProfile.cosmetics?.equippedCardBack ?? 'classic'}
           />
 
           {localUnoState.status === 'finished' && (
@@ -3358,6 +3418,7 @@ export const App: React.FC = () => {
             roundNumber={localRoundNumber}
             seriesStats={localSeriesStats}
             seriesTargetWins={localSeriesTargetWins}
+            cardBackSkin={guestProfile.cosmetics?.equippedCardBack ?? 'classic'}
           />
 
           {localRummy51State.status === 'finished' && (
@@ -3388,7 +3449,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Global Modals: Profile/Stats & Exit Confirmation Guard */}
+      {/* Global Modals: Profile/Stats, Quests/Shop, QuickMatch/Leaderboard & Exit Guard */}
       {profileOpen && (
         <ProfileModal
           profile={guestProfile}
@@ -3396,10 +3457,115 @@ export const App: React.FC = () => {
           lang={lang}
           initialEditing={profileEditMode}
           onUpdateProfile={(patch) => setGuestProfile(updateGuestIdentity(patch))}
+          onRestoreProfile={(restored) => setGuestProfile(restored)}
           onClose={() => {
             setProfileOpen(false);
             setProfileEditMode(false);
           }}
+        />
+      )}
+
+      {questsShopTab && (
+        <QuestsShopModal
+          profile={guestProfile}
+          theme={theme}
+          lang={lang}
+          initialTab={questsShopTab}
+          onClaimDailyLogin={() => {
+            const res = claimDailyLoginReward();
+            setGuestProfile(res.profile);
+            if (res.coinsEarned > 0) playNotifyChime();
+          }}
+          onClaimQuest={(qid) => {
+            const res = claimDailyQuestReward(qid);
+            setGuestProfile(res.profile);
+            if (res.coinsEarned > 0) playWinFanfare();
+          }}
+          onPurchaseOrEquip={(cat, id) => {
+            const res = purchaseOrEquipCosmetic(cat, id);
+            setGuestProfile(res.profile);
+            if (res.ok) playNotifyChime();
+            return { ok: res.ok, reason: res.reason };
+          }}
+          onClose={() => setQuestsShopTab(null)}
+        />
+      )}
+
+      {leaderboardTab && (
+        <LeaderboardModal
+          profile={guestProfile}
+          theme={theme}
+          lang={lang}
+          initialTab={leaderboardTab}
+          initialGame={activeGame}
+          serverConnected={serverConnected}
+          publicRooms={publicRooms}
+          quickMatchBusy={quickMatchBusy}
+          onQuickMatch={async (gameType) => {
+            if (!transportRef.current || quickMatchBusy) return;
+            setQuickMatchBusy(true);
+            setErrorText(null);
+            try {
+              const name = guestProfile.name.trim() || (lang === 'ar' ? 'لاعب' : 'Player');
+              const initial =
+                gameType === 'chess'
+                  ? '♔'
+                  : gameType === 'xo'
+                    ? 'X'
+                    : guestProfile.initial.trim() || Array.from(name)[0] || '★';
+              const res = await transportRef.current.quickMatch(
+                gameType,
+                {
+                  guestId: guestProfile.guestId,
+                  name,
+                  initial,
+                  color: guestProfile.color,
+                },
+                {
+                  gameType,
+                  boxRows: 4,
+                  boxCols: 4,
+                  variant: 'classic',
+                  blitzSeconds: gameType === 'dots' || gameType === 'xo' ? 20 : null,
+                  antiAfkSeconds: 20,
+                  maxPlayers: gameType === 'chess' || gameType === 'xo' ? 2 : 4,
+                  isPublic: true,
+                },
+              );
+              if (res.ok && res.code && res.playerId && res.token && res.room) {
+                setActiveGame(gameType);
+                setMyPlayerId(res.playerId);
+                setOnlineRoom(res.room);
+                setShowHub(false);
+                setLeaderboardTab(null);
+                saveRoomSession({ code: res.code, playerId: res.playerId, token: res.token });
+                const basePath = window.location.pathname || '/';
+                window.history.replaceState({}, '', `${basePath}?room=${res.code}&game=${gameType}`);
+                playNotifyChime();
+              }
+            } finally {
+              setQuickMatchBusy(false);
+            }
+          }}
+          onJoinPublicRoom={async (code, gameType) => {
+            const name = guestProfile.name.trim() || (lang === 'ar' ? 'لاعب' : 'Player');
+            const initial =
+              gameType === 'chess'
+                ? '♚'
+                : gameType === 'xo'
+                  ? 'O'
+                  : guestProfile.initial.trim() || Array.from(name)[0] || '★';
+            setActiveGame(gameType);
+            setLeaderboardTab(null);
+            setShowHub(false);
+            await handleJoinOnlineRoom(code, {
+              guestId: guestProfile.guestId,
+              name,
+              initial,
+              color: guestProfile.color,
+            });
+          }}
+          onClose={() => setLeaderboardTab(null)}
         />
       )}
 

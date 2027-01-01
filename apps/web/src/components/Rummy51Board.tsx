@@ -7,7 +7,9 @@ import {
   type RummyTableMeld,
 } from '@dots/engine';
 import type { BoardTheme, Lang } from '../i18n';
+import type { CardBackSkinId } from '../guestProfile';
 import type { Rummy51PlayerAction, SeriesPlayerStats } from '../socket';
+import { TurnCountdownPill } from './TurnCountdownPill';
 import { playCardFlip, playUnoCardSlap, playUnoShout } from '../sound';
 import {
   RummyCardBackSvg,
@@ -30,6 +32,8 @@ interface Rummy51BoardProps {
   roundNumber?: number;
   seriesStats?: Record<string, SeriesPlayerStats>;
   seriesTargetWins?: number | null;
+  turnDeadline?: number | null;
+  cardBackSkin?: CardBackSkinId;
 }
 
 const GROUP_BADGE_COLORS = [
@@ -110,7 +114,8 @@ const RummyOpponentSeat = React.memo<{
   isTurn: boolean;
   seatEventText?: string | null;
   lang: Lang;
-}>(({ opp, count, opened, wins, isTurn, seatEventText, lang }) => {
+  cardBackSkin?: CardBackSkinId;
+}>(({ opp, count, opened, wins, isTurn, seatEventText, lang, cardBackSkin = 'classic' }) => {
   const vis = Math.max(0, Math.min(count, 5));
   const mid = (vis - 1) / 2;
   return (
@@ -159,7 +164,7 @@ const RummyOpponentSeat = React.memo<{
                 }}
                 className="inline-block w-[18px] h-[26px] rounded-[3px] shadow-md overflow-hidden"
               >
-                <RummyCardBackSvg />
+                <RummyCardBackSvg skin={cardBackSkin} />
               </span>
             );
           })}
@@ -196,6 +201,8 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
   roundNumber = 1,
   seriesStats,
   seriesTargetWins = null,
+  turnDeadline = null,
+  cardBackSkin = 'classic',
 }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [stagedGroups, setStagedGroups] = useState<string[][]>([]);
@@ -560,11 +567,14 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
               )}
             </div>
 
-            {myWins > 0 && (
-              <span className="rounded-full bg-amber-400/20 border border-amber-300/40 px-2 py-0.5 text-[10px] font-black text-amber-200">
-                🏆 {myWins}
-              </span>
-            )}
+            <div className="flex items-center gap-1.5">
+              <TurnCountdownPill deadline={turnDeadline} lang={lang} />
+              {myWins > 0 && (
+                <span className="rounded-full bg-amber-400/20 border border-amber-300/40 px-2 py-0.5 text-[10px] font-black text-amber-200">
+                  🏆 {myWins}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="w-full flex flex-wrap items-center justify-center gap-3 sm:gap-8">
@@ -578,6 +588,7 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
                 isTurn={currentPlayer?.id === opp.id && state.status === 'playing'}
                 seatEventText={seatEvent?.playerId === opp.id ? seatEvent.text : null}
                 lang={lang}
+                cardBackSkin={cardBackSkin}
               />
             ))}
           </div>
@@ -606,7 +617,7 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
               <span className="pointer-events-none absolute inset-0 translate-x-[4px] translate-y-[5px] rounded-[11px] bg-rose-950 border border-amber-300/60" />
               <span className="pointer-events-none absolute inset-0 translate-x-[2px] translate-y-[2.5px] rounded-[11px] bg-rose-900 border border-amber-200/80" />
               <span className="relative block w-full h-full">
-                <RummyCardBackSvg />
+                <RummyCardBackSvg skin={cardBackSkin} />
               </span>
               <span
                 className={`absolute -bottom-2.5 inset-x-1 py-0.5 rounded-full text-[10px] font-black text-center shadow border border-white/40 ${

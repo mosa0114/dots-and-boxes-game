@@ -7,6 +7,7 @@ import {
 } from '@dots/engine';
 import type { BoardTheme, Lang } from '../i18n';
 import { playDiceRoll, playLadderClimb, playSnakeSlide } from '../sound';
+import { TurnCountdownPill } from './TurnCountdownPill';
 
 interface SnakesBoardProps {
   state: SnakesState;
@@ -17,6 +18,7 @@ interface SnakesBoardProps {
   lang: Lang;
   aiThinking?: boolean;
   spectatorMode?: boolean;
+  turnDeadline?: number | null;
 }
 
 const SNAKE_PALETTES = [
@@ -318,6 +320,7 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
   lang,
   aiThinking = false,
   spectatorMode = false,
+  turnDeadline = null,
 }) => {
   const isChalk = theme === 'chalkboard';
   const [displayPositions, setDisplayPositions] = useState<Record<string, number>>(state.positions);
@@ -549,6 +552,11 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
       data-animating={animating ? 'true' : 'false'}
     >
       {/* ZONE 1 (Top): Clean Race Progress Strip — Single Authoritative Turn Indicator */}
+      {turnDeadline && (
+        <div className="flex justify-end">
+          <TurnCountdownPill deadline={turnDeadline} lang={lang} darkSurface={isChalk} />
+        </div>
+      )}
       <div
         className={`grid gap-2 ${
           state.players.length <= 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'

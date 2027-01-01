@@ -589,6 +589,7 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
       threeSixesPenalty: room.settings.snakesTripleSixPenalty ?? true,
       extraTurnOnSix: room.settings.snakesExtraTurnOnSix ?? true,
     });
+    const afk = room.settings.antiAfkSeconds ?? null;
     return {
       ...room,
       ...clearStates,
@@ -597,7 +598,7 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
       roundNumber: nextRound,
       status: 'playing',
       snakesStateJson: JSON.stringify(ss),
-      turnDeadline: null,
+      turnDeadline: afk ? now + afk * 1000 : null,
       updatedAt: now,
     };
   }
@@ -607,6 +608,7 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
       players: ordered,
       allowStacking: room.settings.unoAllowStacking ?? true,
     });
+    const afk = room.settings.antiAfkSeconds ?? null;
     return {
       ...room,
       ...clearStates,
@@ -615,13 +617,14 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
       roundNumber: nextRound,
       status: 'playing',
       unoStateJson: JSON.stringify(us),
-      turnDeadline: null,
+      turnDeadline: afk ? now + afk * 1000 : null,
       updatedAt: now,
     };
   }
 
   if (room.settings.gameType === 'rummy51' && ordered.length >= 2) {
     const rs = createRummy51State({ players: ordered });
+    const afk = room.settings.antiAfkSeconds ?? null;
     return {
       ...room,
       ...clearStates,
@@ -630,7 +633,7 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
       roundNumber: nextRound,
       status: 'playing',
       rummy51StateJson: JSON.stringify(rs),
-      turnDeadline: null,
+      turnDeadline: afk ? now + afk * 1000 : null,
       updatedAt: now,
     };
   }
@@ -754,6 +757,43 @@ export class FirebaseRoomController {
     return ref(this.db, `rooms/${code.toUpperCase()}`);
   }
 
+  private publicRoomRef(code: string) {
+    return ref(this.db, `publicRooms/${code.toUpperCase()}`);
+  }
+
+  private syncPublicListing(room: StoredFirebaseRoom) {
+    if (!this.isHostRole || !room.code) return;
+    const pRef = this.publicRoomRef(room.code);
+    const playersArr = toPlayersArray(room.players);
+    const shouldList =
+      Boolean(room.settings?.isPublic) &&
+      room.status === 'lobby' &&
+      playersArr.length > 0 &&
+      playersArr.length < (room.settings.maxPlayers || 2);
+
+    if (!shouldList) {
+      remove(pRef).catch(() => {});
+      return;
+    }
+
+    const host = playersArr.find((p) => p.isHost) ?? playersArr[0];
+    onDisconnect(pRef)
+      .remove()
+      .catch(() => {});
+    set(pRef, {
+      code: room.code.toUpperCase(),
+      gameType: normalizeRoomGameType(room.settings.gameType),
+      hostName: host?.name ?? 'لاعب',
+      hostInitial: host?.initial ?? '★',
+      hostColor: host?.color ?? '#2563EB',
+      playerCount: playersArr.length,
+      maxPlayers: room.settings.maxPlayers || 2,
+      antiAfkSeconds: room.settings.antiAfkSeconds ?? null,
+      status: 'lobby',
+      updatedAt: Date.now(),
+    }).catch(() => {});
+  }
+
   private presenceRef(code: string, playerId: string) {
     return ref(this.db, `rooms/${code.toUpperCase()}/presence/${playerId}`);
   }
@@ -789,6 +829,84 @@ export class FirebaseRoomController {
         if (!current.turnDeadline || Date.now() < current.turnDeadline) return current;
 
         const now = Date.now();
+        const afkSec = current.settings.antiAfkSeconds ?? null;
+
+        if (current.snakesStateJson) {
+          const ss = JSON.parse(current.snakesStateJson) as SnakesState;
+          const curPlayer = ss.players[ss.currentPlayerIndex];
+          if (!curPlayer) return current;
+          const res = rollSnakesDice(ss, curPlayer.id);
+          if (!res.ok) return current;
+          const finished = res.state.status === 'finished';
+          return {
+            ...current,
+            snakesStateJson: JSON.stringify(res.state),
+            status: finished ? 'finished' : 'playing',
+            seriesStats: finished
+              ? accumulateWinnerSeriesStats(current.seriesStats, res.state.players, res.state.winnerIds)
+              : (current.seriesStats ?? null),
+            turnDeadline: finished ? null : afkSec ? now + afkSec * 1000 : null,
+            lastToast: { id: `to_${now}_${randomHex(3)}`, type: 'timeout', ts: now },
+            updatedAt: now,
+          };
+        }
+
+        if (current.unoStateJson) {
+          const us = JSON.parse(current.unoStateJson) as UnoState;
+          const curPlayer = us.players[us.currentPlayerIndex];
+          if (!curPlayer) return current;
+          const res = us.pendingWild4Challenge
+            ? challengeUnoWild4(us, us.pendingWild4Challenge.targetId, false)
+            : us.drawnPlayableCardId
+              ? passAfterUnoDraw(us, curPlayer.id)
+              : drawUnoCard(us, curPlayer.id);
+          if (!res.ok) return current;
+          const finished = res.state.status === 'finished';
+          return {
+            ...current,
+            unoStateJson: JSON.stringify(res.state),
+            status: finished ? 'finished' : 'playing',
+            seriesStats: finished
+              ? accumulateWinnerSeriesStats(current.seriesStats, res.state.players, res.state.winnerIds)
+              : (current.seriesStats ?? null),
+            turnDeadline: finished ? null : afkSec ? now + afkSec * 1000 : null,
+            lastToast: { id: `to_${now}_${randomHex(3)}`, type: 'timeout', ts: now },
+            updatedAt: now,
+          };
+        }
+
+        if (current.rummy51StateJson) {
+          let rs = JSON.parse(current.rummy51StateJson) as Rummy51State;
+          const curPlayer = rs.players[rs.currentPlayerIndex];
+          if (!curPlayer) return current;
+          if (rs.turnPhase === 'draw') {
+            const drawRes = drawRummyCard(rs, curPlayer.id, 'stock');
+            if (!drawRes.ok) return current;
+            rs = drawRes.state;
+          }
+          if (rs.status === 'playing' && rs.turnPhase === 'play') {
+            const hand = rs.hands[curPlayer.id] ?? [];
+            const nonJokers = hand.filter((c) => c.suit !== 'joker');
+            const pool = nonJokers.length > 0 ? nonJokers : hand;
+            const victim = [...pool].sort((a, b) => b.rank - a.rank)[0];
+            if (victim) {
+              const discRes = discardRummyCard(rs, curPlayer.id, victim.id);
+              if (discRes.ok) rs = discRes.state;
+            }
+          }
+          const finished = rs.status === 'finished';
+          return {
+            ...current,
+            rummy51StateJson: JSON.stringify(rs),
+            status: finished ? 'finished' : 'playing',
+            seriesStats: finished
+              ? accumulateWinnerSeriesStats(current.seriesStats, rs.players, rs.winnerIds)
+              : (current.seriesStats ?? null),
+            turnDeadline: finished ? null : afkSec ? now + afkSec * 1000 : null,
+            lastToast: { id: `to_${now}_${randomHex(3)}`, type: 'timeout', ts: now },
+            updatedAt: now,
+          };
+        }
 
         if (current.chessStateJson) {
           const cs = JSON.parse(current.chessStateJson) as ChessState;
@@ -960,6 +1078,7 @@ export class FirebaseRoomController {
       }
 
       this.scheduleBlitzWatch(val);
+      this.syncPublicListing(val);
       const effectiveViewer = me ? me.id : null;
       this.callbacks.onRoomState(serializePublicRoom(val, effectiveViewer));
     });
@@ -1054,6 +1173,11 @@ export class FirebaseRoomController {
             ? Math.min(5, Math.floor(settingsInput.seriesTargetWins))
             : null,
         maxPlayers: twoPlayerOnly ? 2 : Math.max(2, Math.min(4, settingsInput.maxPlayers || 2)),
+        isPublic: Boolean(settingsInput.isPublic),
+        antiAfkSeconds:
+          settingsInput.antiAfkSeconds && settingsInput.antiAfkSeconds >= 10
+            ? Math.min(60, Math.floor(settingsInput.antiAfkSeconds))
+            : null,
       };
 
       const newRoom: StoredFirebaseRoom = {
@@ -1489,6 +1613,15 @@ export class FirebaseRoomController {
       if (patch.maxPlayers !== undefined) {
         s.maxPlayers = Math.max(playersArr.length, Math.min(4, Math.floor(patch.maxPlayers)));
       }
+      if (patch.isPublic !== undefined) {
+        s.isPublic = Boolean(patch.isPublic);
+      }
+      if (patch.antiAfkSeconds !== undefined) {
+        s.antiAfkSeconds =
+          patch.antiAfkSeconds && patch.antiAfkSeconds >= 10
+            ? Math.min(60, Math.floor(patch.antiAfkSeconds))
+            : null;
+      }
       return {
         ...current,
         settings: s,
@@ -1719,7 +1852,9 @@ export class FirebaseRoomController {
       }
       const res = rollSnakesDice(ss, pid);
       if (!res.ok) return current;
+      const now = Date.now();
       const finished = res.state.status === 'finished';
+      const afk = current.settings.antiAfkSeconds ?? null;
       return {
         ...current,
         snakesStateJson: JSON.stringify(res.state),
@@ -1727,8 +1862,8 @@ export class FirebaseRoomController {
         seriesStats: finished
           ? accumulateWinnerSeriesStats(current.seriesStats, res.state.players, res.state.winnerIds)
           : (current.seriesStats ?? null),
-        turnDeadline: null,
-        updatedAt: Date.now(),
+        turnDeadline: finished ? null : afk ? now + afk * 1000 : null,
+        updatedAt: now,
       };
     }).catch(() => {});
   }
@@ -1765,7 +1900,9 @@ export class FirebaseRoomController {
                   ? catchUnoPlayer(us, pid)
                   : challengeUnoWild4(us, pid, action.doChallenge);
       if (!res.ok) return current;
+      const now = Date.now();
       const finished = res.state.status === 'finished';
+      const afk = current.settings.antiAfkSeconds ?? null;
       return {
         ...current,
         unoStateJson: JSON.stringify(res.state),
@@ -1773,8 +1910,8 @@ export class FirebaseRoomController {
         seriesStats: finished
           ? accumulateWinnerSeriesStats(current.seriesStats, res.state.players, res.state.winnerIds)
           : (current.seriesStats ?? null),
-        turnDeadline: null,
-        updatedAt: Date.now(),
+        turnDeadline: finished ? null : afk ? now + afk * 1000 : null,
+        updatedAt: now,
       };
     }).catch(() => {});
   }
@@ -1804,7 +1941,10 @@ export class FirebaseRoomController {
                 ? swapRummyJoker(rs, pid, action.cardId, action.meldId)
                 : discardRummyCard(rs, pid, action.cardId);
       if (!res.ok) return current;
+      const now = Date.now();
       const finished = res.state.status === 'finished';
+      const afk = current.settings.antiAfkSeconds ?? null;
+      const turnChanged = res.state.currentPlayerIndex !== rs.currentPlayerIndex;
       return {
         ...current,
         rummy51StateJson: JSON.stringify(res.state),
@@ -1812,8 +1952,14 @@ export class FirebaseRoomController {
         seriesStats: finished
           ? accumulateWinnerSeriesStats(current.seriesStats, res.state.players, res.state.winnerIds)
           : (current.seriesStats ?? null),
-        turnDeadline: null,
-        updatedAt: Date.now(),
+        turnDeadline: finished
+          ? null
+          : afk
+            ? turnChanged || !current.turnDeadline
+              ? now + afk * 1000
+              : current.turnDeadline
+            : null,
+        updatedAt: now,
       };
     }).catch(() => {});
   }
@@ -2006,6 +2152,7 @@ export class FirebaseRoomController {
     this.detachRoomListener();
 
     if (wasHost) {
+      remove(this.publicRoomRef(code)).catch(() => {});
       // Mark room closed so guests get instant notification, then clean up node
       runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
         if (!current) return current;
@@ -2058,6 +2205,61 @@ export class FirebaseRoomController {
         };
       }).catch(() => {});
     }
+  }
+
+  /** 1-Tap Quick Match: joins an open public lobby for `gameType`, or creates a fresh public lobby with 20s Anti-AFK */
+  async quickMatch(
+    gameType: GameType,
+    playerInput: PlayerInput,
+    baseSettings: RoomSettings,
+  ): Promise<JoinAck> {
+    try {
+      const snap = await get(ref(this.db, 'publicRooms'));
+      const raw = snap.val() as Record<
+        string,
+        {
+          code: string;
+          gameType: GameType;
+          playerCount: number;
+          maxPlayers: number;
+          status: string;
+          updatedAt: number;
+        }
+      > | null;
+      const now = Date.now();
+      if (raw && typeof raw === 'object') {
+        const candidates = Object.values(raw)
+          .filter(
+            (r) =>
+              r &&
+              r.code &&
+              r.status === 'lobby' &&
+              r.gameType === gameType &&
+              r.playerCount > 0 &&
+              r.playerCount < r.maxPlayers &&
+              now - (r.updatedAt || 0) < 15 * 60 * 1000,
+          )
+          .sort((a, b) => b.updatedAt - a.updatedAt);
+
+        for (const cand of candidates.slice(0, 5)) {
+          const joined = await this.joinRoom(cand.code, playerInput);
+          if (joined.ok) return joined;
+        }
+      }
+    } catch {
+      // Fall back to hosting a new public room
+    }
+
+    return this.createRoom(playerInput, {
+      ...baseSettings,
+      gameType,
+      isPublic: true,
+      antiAfkSeconds: baseSettings.antiAfkSeconds ?? 20,
+      blitzSeconds:
+        gameType === 'dots' || gameType === 'xo' || gameType === 'chess'
+          ? (baseSettings.blitzSeconds ?? 20)
+          : null,
+    });
   }
 
   destroy() {

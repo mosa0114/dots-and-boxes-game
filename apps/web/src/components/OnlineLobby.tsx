@@ -168,6 +168,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           <div>
             <div className="text-xs font-bold opacity-75">{t.roomCode}</div>
             <div
+              data-testid="lobby-room-code"
               className={`font-mono text-3xl font-extrabold tracking-[0.22em] ${
                 isChalk ? 'text-amber-300' : 'text-blue-600'
               }`}
@@ -608,6 +609,56 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                 );
               })}
             </div>
+          </div>
+
+          {/* Public Open Room Toggle + Anti-AFK Turn Timer for Card/Board Games */}
+          <div className="space-y-2.5 border-t pt-2.5 border-current/10 text-xs">
+            <label className="flex items-center justify-between gap-2 cursor-pointer font-bold">
+              <span>
+                🌐{' '}
+                {lang === 'ar'
+                  ? 'غرفة عامة مفتوحة (تظهر للجميع في المباراة السريعة)'
+                  : 'Public Open Room (visible in Quick Match)'}
+              </span>
+              <input
+                type="checkbox"
+                data-testid="lobby-public-toggle"
+                checked={Boolean(room.settings.isPublic)}
+                onChange={(e) => onUpdateSettings({ isPublic: e.target.checked })}
+                className="h-4 w-4 accent-emerald-600"
+              />
+            </label>
+
+            {(room.settings.gameType === 'uno' ||
+              room.settings.gameType === 'rummy51' ||
+              room.settings.gameType === 'snakes') && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold opacity-80">
+                  ⏱ {lang === 'ar' ? 'مؤقت الدور التلقائي (Anti-AFK)' : 'Turn Timer (Anti-AFK)'}
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {([null, 15, 20, 30] as (number | null)[]).map((sec) => {
+                    const active = (room.settings.antiAfkSeconds ?? null) === sec;
+                    return (
+                      <button
+                        key={String(sec)}
+                        type="button"
+                        onClick={() => onUpdateSettings({ antiAfkSeconds: sec })}
+                        className={`rounded-md border px-2.5 py-1 font-semibold transition cursor-pointer ${
+                          active
+                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                            : isChalk
+                              ? 'border-white/20 bg-white/10'
+                              : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {sec === null ? (lang === 'ar' ? 'بدون' : 'Off') : `${sec}s`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </section>
       )}

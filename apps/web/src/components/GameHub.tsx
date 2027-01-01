@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
-import { Award, LogIn, Play, Trophy, Users } from 'lucide-react';
+import { Award, Coins, Gift, LogIn, Play, Trophy, Users, Zap } from 'lucide-react';
 import { getRankTier, INITIAL_ELO, type GameType } from '@dots/engine';
-import type { GuestProfile } from '../guestProfile';
+import {
+  countClaimableRewards,
+  getAvatarFrameRingClass,
+  type GuestProfile,
+} from '../guestProfile';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 import { normalizeRoomCode } from '../firebaseRoom';
 
@@ -10,12 +14,15 @@ interface GameHubProps {
   theme: BoardTheme;
   guestProfile: GuestProfile;
   serverConnected: boolean;
+  publicRoomsCount?: number;
   quickJoinError?: string | null;
   quickJoinBusy?: boolean;
   onSelectGame: (game: GameType) => void;
   onQuickJoinCode: (code: string) => void;
   onClearQuickJoinError?: () => void;
   onOpenProfile: () => void;
+  onOpenQuestsShop?: (tab?: 'quests' | 'shop') => void;
+  onOpenLeaderboard?: (tab?: 'quickmatch' | 'leaderboard') => void;
 }
 
 interface HubCardSpec {
@@ -192,16 +199,20 @@ export const GameHub: React.FC<GameHubProps> = ({
   theme,
   guestProfile,
   serverConnected,
+  publicRoomsCount = 0,
   quickJoinError = null,
   quickJoinBusy = false,
   onSelectGame,
   onQuickJoinCode,
   onClearQuickJoinError,
   onOpenProfile,
+  onOpenQuestsShop,
+  onOpenLeaderboard,
 }) => {
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
   const [quickCode, setQuickCode] = useState('');
+  const claimableCount = countClaimableRewards(guestProfile);
 
   // Highest ELO across all 6 games
   const topElo = Math.max(
@@ -310,7 +321,7 @@ export const GameHub: React.FC<GameHubProps> = ({
           className="flex items-center gap-3 text-start group cursor-pointer"
         >
           <span
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-lg font-extrabold text-white shadow-sm transition-transform group-hover:scale-105 font-hand-ar"
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-lg font-extrabold text-white shadow-sm transition-transform group-hover:scale-105 font-hand-ar ${getAvatarFrameRingClass(guestProfile.cosmetics?.equippedFrame)}`}
             style={{ backgroundColor: guestProfile.color }}
           >
             {guestProfile.initial || (guestProfile.name ? Array.from(guestProfile.name)[0] : '★')}
@@ -335,7 +346,7 @@ export const GameHub: React.FC<GameHubProps> = ({
                 {topTier.icon} {lang === 'ar' ? topTier.labelAr : topTier.labelEn} · {topElo}
               </span>
             </div>
-            <div className="mt-0.5 flex items-center gap-2 text-[11px] font-semibold opacity-75">
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] font-semibold opacity-75">
               <span className="inline-flex items-center gap-1">
                 <Trophy className="h-3 w-3 text-amber-500" />
                 {guestProfile.stats.wins} {t.guestStatsWins}
@@ -344,6 +355,14 @@ export const GameHub: React.FC<GameHubProps> = ({
               <span className="inline-flex items-center gap-1">
                 <Award className="h-3 w-3 text-blue-500" />
                 {guestProfile.stats.badges.length} {lang === 'ar' ? 'أوسمة' : 'badges'}
+              </span>
+              <span>•</span>
+              <span
+                data-testid="hub-coins-pill"
+                className="inline-flex items-center gap-1 font-black text-amber-600 dark:text-amber-300 opacity-100"
+              >
+                <Coins className="h-3 w-3 text-amber-500" />
+                {guestProfile.coins}
               </span>
             </div>
           </div>
@@ -392,6 +411,64 @@ export const GameHub: React.FC<GameHubProps> = ({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Compact Quick-Action Strip: Quick Match, Daily Quests & Free Shop, Leaderboard */}
+      <div className="grid grid-cols-3 gap-2">
+        <button
+          type="button"
+          data-testid="hub-quickmatch-btn"
+          onClick={() => onOpenLeaderboard?.('quickmatch')}
+          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold transition hover:-translate-y-0.5 cursor-pointer ${
+            isChalk
+              ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+          }`}
+        >
+          <Zap className="h-4 w-4 text-emerald-500 shrink-0" />
+          <span className="truncate">{lang === 'ar' ? 'مباراة سريعة' : 'Quick Match'}</span>
+          {publicRoomsCount > 0 && (
+            <span className="rounded-full bg-emerald-600 px-1.5 py-0.2 text-[10px] font-black text-white">
+              {publicRoomsCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          data-testid="hub-quests-shop-btn"
+          onClick={() => onOpenQuestsShop?.('quests')}
+          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold transition hover:-translate-y-0.5 cursor-pointer ${
+            isChalk
+              ? 'border-amber-300/35 bg-amber-400/15 text-amber-100 hover:bg-amber-400/25'
+              : 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100'
+          }`}
+        >
+          <Gift className="h-4 w-4 text-amber-500 shrink-0" />
+          <span className="truncate">{lang === 'ar' ? 'المهام والمتجر' : 'Quests & Shop'}</span>
+          {claimableCount > 0 && (
+            <span
+              data-testid="hub-rewards-badge"
+              className="absolute -top-1.5 -end-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black text-white shadow animate-pulse"
+            >
+              {claimableCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          data-testid="hub-leaderboard-btn"
+          onClick={() => onOpenLeaderboard?.('leaderboard')}
+          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold transition hover:-translate-y-0.5 cursor-pointer ${
+            isChalk
+              ? 'border-blue-300/35 bg-blue-500/15 text-blue-100 hover:bg-blue-500/25'
+              : 'border-blue-200 bg-blue-50 text-blue-900 hover:bg-blue-100'
+          }`}
+        >
+          <Trophy className="h-4 w-4 text-blue-500 shrink-0" />
+          <span className="truncate">{lang === 'ar' ? 'الصدارة' : 'Rankings'}</span>
+        </button>
       </div>
 
       {/* Category 1: Board & Strategy */}

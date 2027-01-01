@@ -7,7 +7,9 @@ import {
   type UnoState,
 } from '@dots/engine';
 import type { BoardTheme, Lang } from '../i18n';
+import type { CardBackSkinId } from '../guestProfile';
 import type { SeriesPlayerStats, UnoPlayerAction } from '../socket';
+import { TurnCountdownPill } from './TurnCountdownPill';
 import {
   playCardFlip,
   playUnoCardSlap,
@@ -38,6 +40,8 @@ interface UnoBoardProps {
   roundNumber?: number;
   seriesStats?: Record<string, SeriesPlayerStats>;
   seriesTargetWins?: number | null;
+  turnDeadline?: number | null;
+  cardBackSkin?: CardBackSkinId;
 }
 
 const COLOR_SORT_ORDER: Record<UnoColor | 'wild', number> = {
@@ -117,6 +121,7 @@ const OpponentUnoSeat = React.memo<{
   onCatch?: () => void;
   compact?: boolean;
   lang: Lang;
+  cardBackSkin?: CardBackSkinId;
 }>(({
   opp,
   count,
@@ -128,6 +133,7 @@ const OpponentUnoSeat = React.memo<{
   onCatch,
   compact = false,
   lang,
+  cardBackSkin = 'classic',
 }) => {
   const visibleCards = Math.max(0, Math.min(count, compact ? 5 : 6));
   const mid = (visibleCards - 1) / 2;
@@ -200,7 +206,7 @@ const OpponentUnoSeat = React.memo<{
                   count === 1 ? 'ring-2 ring-rose-500' : ''
                 }`}
               >
-                <UnoCardBackSvg />
+                <UnoCardBackSvg skin={cardBackSkin} />
               </span>
             );
           })}
@@ -250,6 +256,8 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
   roundNumber = 1,
   seriesStats,
   seriesTargetWins = null,
+  turnDeadline = null,
+  cardBackSkin = 'classic',
 }) => {
   const [pendingWildCard, setPendingWildCard] = useState<UnoCard | null>(null);
   const [revealedForPlayerId, setRevealedForPlayerId] = useState<string | null>(viewerPlayerId);
@@ -602,6 +610,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
         onCatch={isVulnerable ? () => onAction({ type: 'catch-uno' }) : undefined}
         compact={compact}
         lang={lang}
+        cardBackSkin={cardBackSkin}
       />
     );
   };
@@ -662,6 +671,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
+              <TurnCountdownPill deadline={turnDeadline} lang={lang} />
               {state.allowStacking && (
                 <span
                   data-testid="uno-stacking-badge"
@@ -732,7 +742,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
               <span className="pointer-events-none absolute inset-0 translate-x-[5px] translate-y-[6px] rounded-[13px] bg-slate-900 border border-white/55" />
               <span className="pointer-events-none absolute inset-0 translate-x-[2.5px] translate-y-[3px] rounded-[13px] bg-slate-800 border border-white/80" />
               <span className="relative block w-full h-full">
-                <UnoCardBackSvg />
+                <UnoCardBackSvg skin={cardBackSkin} />
               </span>
 
               <span

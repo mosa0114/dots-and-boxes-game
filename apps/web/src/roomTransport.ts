@@ -46,6 +46,7 @@ export interface RoomTransport {
   mode: TransportMode;
   peekRoomGameType: (code: string) => Promise<GameType | null>;
   createRoom: (player: PlayerInput, settings: RoomSettings) => Promise<JoinAck>;
+  quickMatch: (gameType: GameType, player: PlayerInput, settings: RoomSettings) => Promise<JoinAck>;
   joinRoom: (code: string, player: PlayerInput, token?: string) => Promise<JoinAck>;
   joinAsSpectator: (code: string, player: PlayerInput, token?: string) => Promise<JoinAck>;
   toggleSpectatorQueue: () => void;
@@ -92,6 +93,7 @@ export function createRoomTransport(
       mode: 'firebase',
       peekRoomGameType: (code) => fb.peekRoomGameType(code),
       createRoom: (player, settings) => fb.createRoom(player, settings),
+      quickMatch: (gameType, player, settings) => fb.quickMatch(gameType, player, settings),
       joinRoom: (code, player, token) => fb.joinRoom(code, player, token),
       joinAsSpectator: (code, player, token) => fb.joinAsSpectator(code, player, token),
       toggleSpectatorQueue: () => fb.toggleSpectatorQueue(),
@@ -166,6 +168,15 @@ export function createRoomTransport(
       if (!s) return { ok: false, error: 'CONNECTION_FAILED' };
       return new Promise<JoinAck>((resolve) => {
         s.emit('room:create', { player, settings }, (res: JoinAck) =>
+          resolve(res ?? { ok: false, error: 'CONNECTION_FAILED' }),
+        );
+      });
+    },
+    quickMatch: async (gameType, player, settings) => {
+      const s = socketRef ?? (await socketReady);
+      if (!s) return { ok: false, error: 'CONNECTION_FAILED' };
+      return new Promise<JoinAck>((resolve) => {
+        s.emit('room:create', { player, settings: { ...settings, gameType, isPublic: true } }, (res: JoinAck) =>
           resolve(res ?? { ok: false, error: 'CONNECTION_FAILED' }),
         );
       });

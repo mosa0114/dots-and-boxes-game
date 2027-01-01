@@ -7,6 +7,32 @@
         ".read": "$roomCode.matches(/^[A-Z0-9]{4,6}$/)",
         ".write": "$roomCode.matches(/^[A-Z0-9]{4,6}$/) && (!newData.exists() || (newData.hasChildren(['code', 'status', 'settings', 'updatedAt']) && newData.child('code').val() === $roomCode))"
       }
+    },
+    "publicRooms": {
+      ".read": true,
+      "$roomCode": {
+        ".write": "$roomCode.matches(/^[A-Z0-9]{4,6}$/) && (!newData.exists() || (newData.hasChildren(['code', 'gameType', 'hostName', 'playerCount', 'maxPlayers', 'status', 'updatedAt']) && newData.child('code').val() === $roomCode && newData.child('hostName').isString() && newData.child('hostName').val().length <= 24 && newData.child('playerCount').isNumber() && newData.child('maxPlayers').isNumber()))"
+      }
+    },
+    "leaderboards": {
+      "global": {
+        "$gameType": {
+          ".read": "$gameType.matches(/^(dots|xo|chess|snakes|uno|rummy51)$/)",
+          "$guestId": {
+            ".write": "$gameType.matches(/^(dots|xo|chess|snakes|uno|rummy51)$/) && $guestId.matches(/^[A-Za-z0-9_-]{3,24}$/) && newData.hasChildren(['guestId', 'name', 'elo', 'wins', 'played', 'updatedAt']) && newData.child('name').isString() && newData.child('name').val().length <= 24 && newData.child('elo').isNumber() && newData.child('elo').val() >= 400 && newData.child('elo').val() <= 3500"
+          }
+        }
+      },
+      "weekly": {
+        "$weekKey": {
+          "$gameType": {
+            ".read": "$weekKey.matches(/^[0-9]{4}-W[0-9]{2}$/) && $gameType.matches(/^(dots|xo|chess|snakes|uno|rummy51)$/)",
+            "$guestId": {
+              ".write": "$weekKey.matches(/^[0-9]{4}-W[0-9]{2}$/) && $gameType.matches(/^(dots|xo|chess|snakes|uno|rummy51)$/) && $guestId.matches(/^[A-Za-z0-9_-]{3,24}$/) && newData.hasChildren(['guestId', 'name', 'elo', 'wins', 'played', 'updatedAt']) && newData.child('name').isString() && newData.child('name').val().length <= 24 && newData.child('elo').isNumber() && newData.child('elo').val() >= 400 && newData.child('elo').val() <= 3500"
+            }
+          }
+        }
+      }
     }
   }
 }
