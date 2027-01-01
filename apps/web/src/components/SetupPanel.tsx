@@ -657,17 +657,17 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         )}
       </div>
 
-      {/* Clean Unclipped 1-Line Game Guide (Lucide icon, no raw emoji, full readability on mobile!) */}
+      {/* Crisp 1-Line Game Explanation Pill (Zero Wall-of-Text!) */}
       <div
         data-testid="setup-one-line-guide"
-        className={`rounded-xl border px-3.5 py-2.5 text-[12.5px] leading-relaxed font-medium flex items-start gap-2 ${
+        className={`rounded-xl border px-3 py-2 text-xs font-semibold flex items-center gap-2 ${
           isChalk
-            ? 'border-white/10 bg-white/[0.04] text-slate-200'
-            : 'border-slate-200/80 bg-slate-50/90 text-slate-700'
+            ? 'border-white/10 bg-black/25 text-amber-100'
+            : 'border-blue-100 bg-blue-50/70 text-slate-700'
         }`}
       >
-        <HelpCircle className="h-4 w-4 mt-0.5 shrink-0 opacity-60" />
-        <span>
+        <span className="text-base shrink-0">{GAME_REGISTRY_MAP[activeGame]?.emoji}</span>
+        <span className="truncate">
           {lang === 'ar'
             ? GAME_REGISTRY_MAP[activeGame]?.quickRuleAr
             : GAME_REGISTRY_MAP[activeGame]?.quickRuleEn}
@@ -822,28 +822,52 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
 
       {/* Online Sub-Tabs: Clean Separation Between Create Room vs Join with Code */}
       {mode === 'online' && (
-        <ElasticTabs
-          isChalk={isChalk}
-          activeId={onlineSubTab}
-          onChange={(id) => {
-            setOnlineSubTab(id);
-            setValidationError(null);
-          }}
-          items={[
-            {
-              id: 'create',
-              label: t.createRoom,
-              icon: <PlusCircle className="h-3.5 w-3.5" />,
-              testId: 'online-tab-create',
-            },
-            {
-              id: 'join',
-              label: t.joinRoomBtn,
-              icon: <LogIn className="h-3.5 w-3.5" />,
-              testId: 'online-tab-join',
-            },
-          ]}
-        />
+        <div
+          className={`grid grid-cols-2 gap-1.5 rounded-xl border p-1 ${
+            isChalk ? 'border-white/15 bg-black/25' : 'border-slate-300/80 bg-slate-100/80'
+          }`}
+        >
+          <button
+            type="button"
+            data-testid="online-tab-create"
+            onClick={() => {
+              setOnlineSubTab('create');
+              setValidationError(null);
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
+              onlineSubTab === 'create'
+                ? isChalk
+                  ? 'bg-amber-300 text-slate-950 shadow-xs'
+                  : 'bg-blue-600 text-white shadow-xs'
+                : isChalk
+                  ? 'text-white/75 hover:bg-white/10'
+                  : 'text-slate-600 hover:bg-white/70'
+            }`}
+          >
+            <PlusCircle className="h-4 w-4" />
+            <span>{t.createRoom}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="online-tab-join"
+            onClick={() => {
+              setOnlineSubTab('join');
+              setValidationError(null);
+            }}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
+              onlineSubTab === 'join'
+                ? isChalk
+                  ? 'bg-emerald-400 text-slate-950 shadow-xs'
+                  : 'bg-emerald-600 text-white shadow-xs'
+                : isChalk
+                  ? 'text-white/75 hover:bg-white/10'
+                  : 'text-slate-600 hover:bg-white/70'
+            }`}
+          >
+            <LogIn className="h-4 w-4" />
+            <span>{t.joinRoomBtn}</span>
+          </button>
+        </div>
       )}
 
       {/* Join Existing Online Room Card (Only shown on Join sub-tab!) */}
