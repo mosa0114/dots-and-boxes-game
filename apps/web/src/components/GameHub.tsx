@@ -24,6 +24,7 @@ interface GameHubProps {
   onOpenProfile: () => void;
   onOpenQuestsShop?: (tab?: 'quests' | 'shop') => void;
   onOpenLeaderboard?: (tab?: 'quickmatch' | 'leaderboard') => void;
+  onOpenFriends?: () => void;
 }
 
 interface HubCardSpec {
@@ -238,6 +239,7 @@ export const GameHub: React.FC<GameHubProps> = ({
   onOpenProfile,
   onOpenQuestsShop,
   onOpenLeaderboard,
+  onOpenFriends,
 }) => {
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
@@ -450,18 +452,18 @@ export const GameHub: React.FC<GameHubProps> = ({
       </div>
 
       {/* Compact Quick-Action Strip with Magnetic Hover + Squash */}
-      <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <MagneticButton
           type="button"
           data-testid="hub-quickmatch-btn"
           onClick={() => onOpenLeaderboard?.('quickmatch')}
-          className={`relative flex items-center justify-center gap-1 sm:gap-1.5 rounded-2xl border px-1.5 sm:px-2.5 py-2.5 text-[11px] sm:text-xs font-extrabold cursor-pointer ${
+          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold cursor-pointer ${
             isChalk
               ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25'
               : 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
           }`}
         >
-          <Zap className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-500 shrink-0" />
+          <Zap className="h-4 w-4 text-emerald-500 shrink-0" />
           <span className="whitespace-nowrap">{lang === 'ar' ? 'مباراة سريعة' : 'Quick Match'}</span>
           {publicRoomsCount > 0 && (
             <span className="rounded-full bg-emerald-600 px-1.5 py-0.2 text-[10px] font-black text-white">
@@ -472,15 +474,34 @@ export const GameHub: React.FC<GameHubProps> = ({
 
         <MagneticButton
           type="button"
+          data-testid="hub-friends-btn"
+          onClick={() => onOpenFriends?.()}
+          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold cursor-pointer ${
+            isChalk
+              ? 'border-violet-400/35 bg-violet-500/15 text-violet-100 hover:bg-violet-500/25'
+              : 'border-violet-200 bg-violet-50 text-violet-900 hover:bg-violet-100'
+          }`}
+        >
+          <Users className="h-4 w-4 text-violet-500 shrink-0" />
+          <span className="whitespace-nowrap">{lang === 'ar' ? 'الأصدقاء' : 'Friends'}</span>
+          {guestProfile.friends.length > 0 && (
+            <span className="rounded-full bg-violet-600 px-1.5 py-0.2 text-[10px] font-black text-white">
+              {guestProfile.friends.length}
+            </span>
+          )}
+        </MagneticButton>
+
+        <MagneticButton
+          type="button"
           data-testid="hub-quests-shop-btn"
           onClick={() => onOpenQuestsShop?.('quests')}
-          className={`relative flex items-center justify-center gap-1 sm:gap-1.5 rounded-2xl border px-1.5 sm:px-2.5 py-2.5 text-[11px] sm:text-xs font-extrabold cursor-pointer ${
+          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold cursor-pointer ${
             isChalk
               ? 'border-amber-300/35 bg-amber-400/15 text-amber-100 hover:bg-amber-400/25'
               : 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100'
           }`}
         >
-          <Gift className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-amber-500 shrink-0" />
+          <Gift className="h-4 w-4 text-amber-500 shrink-0" />
           <span className="whitespace-nowrap">{lang === 'ar' ? 'المتجر والمهام' : 'Shop & Quests'}</span>
           {claimableCount > 0 && (
             <span
@@ -496,13 +517,13 @@ export const GameHub: React.FC<GameHubProps> = ({
           type="button"
           data-testid="hub-leaderboard-btn"
           onClick={() => onOpenLeaderboard?.('leaderboard')}
-          className={`relative flex items-center justify-center gap-1 sm:gap-1.5 rounded-2xl border px-1.5 sm:px-2.5 py-2.5 text-[11px] sm:text-xs font-extrabold cursor-pointer ${
+          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold cursor-pointer ${
             isChalk
               ? 'border-blue-300/35 bg-blue-500/15 text-blue-100 hover:bg-blue-500/25'
               : 'border-blue-200 bg-blue-50 text-blue-900 hover:bg-blue-100'
           }`}
         >
-          <Trophy className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-blue-500 shrink-0" />
+          <Trophy className="h-4 w-4 text-blue-500 shrink-0" />
           <span className="whitespace-nowrap">{lang === 'ar' ? 'الصدارة' : 'Rankings'}</span>
         </MagneticButton>
       </div>

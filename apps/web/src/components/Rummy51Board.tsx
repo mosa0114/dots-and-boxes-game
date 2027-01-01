@@ -34,6 +34,7 @@ interface Rummy51BoardProps {
   seriesStats?: Record<string, SeriesPlayerStats>;
   seriesTargetWins?: number | null;
   turnDeadline?: number | null;
+  serverClockOffsetMs?: number;
   cardBackSkin?: CardBackSkinId;
 }
 
@@ -203,6 +204,7 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
   seriesStats,
   seriesTargetWins = null,
   turnDeadline = null,
+  serverClockOffsetMs = 0,
   cardBackSkin = 'classic',
 }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -569,7 +571,12 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
-              <TurnCountdownPill deadline={turnDeadline} lang={lang} />
+              <TurnCountdownPill
+                deadline={turnDeadline}
+                serverClockOffsetMs={serverClockOffsetMs}
+                active={state.status === 'playing'}
+                lang={lang}
+              />
               {myWins > 0 && (
                 <span className="rounded-full bg-amber-400/20 border border-amber-300/40 px-2 py-0.5 text-[10px] font-black text-amber-200">
                   🏆 {myWins}

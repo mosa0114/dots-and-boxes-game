@@ -23,7 +23,12 @@ import {
   callUno,
   catchUnoPlayer,
   challengeUnoWild4,
+  chooseAIMove,
+  chooseChessAIMove,
   chooseLudoAIMove,
+  chooseRummy51AIMove,
+  chooseUnoAIMove,
+  chooseXOAIMove,
   createChessState,
   createGameState,
   createLudoState,
@@ -120,6 +125,7 @@ interface StoredRoomPlayer {
   initial: string;
   color: string;
   isHost: boolean;
+  isBot?: boolean;
   rematchReady: boolean;
 }
 
@@ -348,6 +354,7 @@ function accumulateChessSeriesStats(
 function serializePublicRoom(
   raw: StoredFirebaseRoom,
   viewerId: string | null = null,
+  serverNowMs: number = Date.now(),
 ): PublicRoomState {
   const playersArr = toPlayersArray(raw.players);
   const presence = raw.presence ?? {};
@@ -457,12 +464,14 @@ function serializePublicRoom(
     },
     players: playersArr.map((p) => ({
       id: p.id,
+      guestId: p.guestId || undefined,
       name: p.name,
       initial: p.initial,
       color: p.color,
-      connected: presence[p.id] !== false,
+      connected: p.isBot ? true : presence[p.id] !== false,
       isHost: p.isHost,
-      rematchReady: Boolean(p.rematchReady),
+      isBot: Boolean(p.isBot),
+      rematchReady: Boolean(p.rematchReady || p.isBot),
     })),
     spectators: spectatorsArr.map((s) => ({
       id: s.id,
@@ -479,7 +488,7 @@ function serializePublicRoom(
     rummy51State,
     ludoState,
     turnDeadline: raw.turnDeadline ?? null,
-    serverNow: Date.now(),
+    serverNow: serverNowMs,
     roundNumber: raw.roundNumber ?? 0,
     seriesStats,
     tournamentWinnerId,
@@ -582,11 +591,11 @@ function rotateWinnerStaysSpectator(room: StoredFirebaseRoom): {
   return { players: nextPlayers, spectators: nextSpectators };
 }
 
-function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
+function buildNewMatchState(room: StoredFirebaseRoom, serverOffsetMs = 0): StoredFirebaseRoom {
   const playersArr = toPlayersArray(room.players);
   const presence = room.presence ?? {};
   const nextRound = (room.roundNumber ?? 0) + 1;
-  const resetPlayers = playersArr.map((p) => ({ ...p, rematchReady: false }));
+  const resetPlayers = playersArr.map((p) => ({ ...p, rematchReady: Boolean(p.isBot) }));
 
   const offset = (nextRound - 1) % resetPlayers.length;
   const ordered: PlayerInfo[] = [];
@@ -597,11 +606,12 @@ function buildNewMatchState(room: StoredFirebaseRoom): StoredFirebaseRoom {
       name: rp.name,
       initial: rp.initial,
       color: rp.color,
-      connected: presence[rp.id] !== false,
+      isAI: Boolean(rp.isBot),
+      connected: rp.isBot ? true : presence[rp.id] !== false,
     });
   }
 
-  const now = Date.now();
+  const now = Date.now() + serverOffsetMs;
   const clearStates = {
     gameStateJson: null as string | null,
     xoStateJson: null as string | null,
@@ -772,11 +782,18 @@ export class FirebaseRoomController {
   private unsubRoom: Unsubscribe | null = null;
   private unsubVoiceSignals: Unsubscribe | null = null;
   private unsubConnected: Unsubscribe | null = null;
+  private unsubServerOffset: Unsubscribe | null = null;
+  private serverTimeOffsetMs = 0;
   private blitzTimer: number | null = null;
+  private botTimer: number | null = null;
   private lastReactionId: string | null = null;
   private lastToastId: string | null = null;
   private callbacks: FirebaseRoomCallbacks;
   private boundVisHandler: () => void;
+
+  private nowServer(): number {
+    return Date.now() + this.serverTimeOffsetMs;
+  }
 
   constructor(callbacks: FirebaseRoomCallbacks) {
     this.callbacks = callbacks;
@@ -790,6 +807,15 @@ export class FirebaseRoomController {
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.boundVisHandler);
     }
+
+    // Sync Firebase server clock offset so turn timers match across phones with skewed clocks!
+    const offsetRef = ref(this.db, '.info/serverTimeOffset');
+    this.unsubServerOffset = onValue(offsetRef, (snap) => {
+      const val = snap.val();
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        this.serverTimeOffsetMs = val;
+      }
+    });
 
     // Monitor Firebase WebSocket connection state (.info/connected)
     const connRef = ref(this.db, '.info/connected');
@@ -862,6 +888,320 @@ export class FirebaseRoomController {
     }
   }
 
+  private clearBotTimer() {
+    if (this.botTimer !== null) {
+      window.clearTimeout(this.botTimer);
+      this.botTimer = null;
+    }
+  }
+
+  private applyAutoMoveInTx(
+    current: StoredFirebaseRoom,
+    now: number,
+    isBotMove: boolean,
+  ): StoredFirebaseRoom {
+    const afkSec = current.settings.antiAfkSeconds ?? null;
+    const toastPatch = isBotMove
+      ? {}
+      : { lastToast: { id: `to_${now}_${randomHex(3)}`, type: 'timeout', ts: now } };
+
+    if (current.ludoStateJson) {
+      let ls = JSON.parse(current.ludoStateJson) as LudoState;
+      const curPlayer = ls.players[ls.currentPlayerIndex];
+      if (!curPlayer) return current;
+      if (ls.turnPhase === 'roll') {
+        const rr = rollLudoDice(ls, curPlayer.id);
+        if (!rr.ok) return current;
+        ls = rr.state;
+      }
+      if (ls.status === 'playing' && ls.turnPhase === 'move') {
+        const mover = ls.players[ls.currentPlayerIndex];
+        const ti = chooseLudoAIMove(ls, 'medium');
+        if (mover && ti !== null) {
+          const mm = moveLudoToken(ls, mover.id, ti);
+          if (mm.ok) ls = mm.state;
+        }
+      }
+      const finished = ls.status === 'finished';
+      return {
+        ...current,
+        ludoStateJson: JSON.stringify(ls),
+        status: finished ? 'finished' : 'playing',
+        seriesStats: finished
+          ? accumulateWinnerSeriesStats(current.seriesStats, ls.players, ls.winnerIds)
+          : (current.seriesStats ?? null),
+        turnDeadline: finished ? null : afkSec ? now + afkSec * 1000 : null,
+        ...toastPatch,
+        updatedAt: now,
+      };
+    }
+
+    if (current.snakesStateJson) {
+      const ss = JSON.parse(current.snakesStateJson) as SnakesState;
+      const curPlayer = ss.players[ss.currentPlayerIndex];
+      if (!curPlayer) return current;
+      const res = rollSnakesDice(ss, curPlayer.id);
+      if (!res.ok) return current;
+      const finished = res.state.status === 'finished';
+      return {
+        ...current,
+        snakesStateJson: JSON.stringify(res.state),
+        status: finished ? 'finished' : 'playing',
+        seriesStats: finished
+          ? accumulateWinnerSeriesStats(current.seriesStats, res.state.players, res.state.winnerIds)
+          : (current.seriesStats ?? null),
+        turnDeadline: finished ? null : afkSec ? now + afkSec * 1000 : null,
+        ...toastPatch,
+        updatedAt: now,
+      };
+    }
+
+    if (current.unoStateJson) {
+      const us = JSON.parse(current.unoStateJson) as UnoState;
+      const curPlayer = us.players[us.currentPlayerIndex];
+      if (!curPlayer) return current;
+      let res;
+      if (isBotMove) {
+        const dec = chooseUnoAIMove(us, 'medium');
+        if (!dec) return current;
+        if (dec.kind === 'play') {
+          let nextUs = us;
+          if (dec.shouldCallUno) {
+            const cRes = callUno(nextUs, curPlayer.id);
+            if (cRes.ok) nextUs = cRes.state;
+          }
+          res = playUnoCard(nextUs, curPlayer.id, dec.cardId, dec.chosenColor);
+        } else if (dec.kind === 'draw') {
+          res = drawUnoCard(us, curPlayer.id);
+        } else if (dec.kind === 'pass') {
+          res = passAfterUnoDraw(us, curPlayer.id);
+        } else if (dec.kind === 'challenge') {
+          res = challengeUnoWild4(
+            us,
+            us.pendingWild4Challenge?.targetId ?? curPlayer.id,
+            dec.acceptChallenge,
+          );
+        } else {
+          res = catchUnoPlayer(us, curPlayer.id);
+        }
+      } else {
+        res = us.pendingWild4Challenge
+          ? challengeUnoWild4(us, us.pendingWild4Challenge.targetId, false)
+          : us.drawnPlayableCardId
+            ? passAfterUnoDraw(us, curPlayer.id)
+            : drawUnoCard(us, curPlayer.id);
+      }
+      if (!res.ok) return current;
+      const finished = res.state.status === 'finished';
+      return {
+        ...current,
+        unoStateJson: JSON.stringify(res.state),
+        status: finished ? 'finished' : 'playing',
+        seriesStats: finished
+          ? accumulateWinnerSeriesStats(current.seriesStats, res.state.players, res.state.winnerIds)
+          : (current.seriesStats ?? null),
+        turnDeadline: finished ? null : afkSec ? now + afkSec * 1000 : null,
+        ...toastPatch,
+        updatedAt: now,
+      };
+    }
+
+    if (current.rummy51StateJson) {
+      let rs = JSON.parse(current.rummy51StateJson) as Rummy51State;
+      const curPlayer = rs.players[rs.currentPlayerIndex];
+      if (!curPlayer) return current;
+      if (isBotMove) {
+        const dec = chooseRummy51AIMove(rs, 'medium');
+        if (!dec) return current;
+        const r =
+          dec.kind === 'draw'
+            ? drawRummyCard(rs, curPlayer.id, dec.source)
+            : dec.kind === 'meld'
+              ? meldRummyGroups(rs, curPlayer.id, dec.groups)
+              : dec.kind === 'layoff'
+                ? layOffRummyCard(rs, curPlayer.id, dec.cardId, dec.meldId)
+                : dec.kind === 'swap-joker'
+                  ? swapRummyJoker(rs, curPlayer.id, dec.cardId, dec.meldId)
+                  : discardRummyCard(rs, curPlayer.id, dec.cardId);
+        if (!r.ok) return current;
+        rs = r.state;
+      } else {
+        if (rs.turnPhase === 'draw') {
+          const drawRes = drawRummyCard(rs, curPlayer.id, 'stock');
+          if (!drawRes.ok) return current;
+          rs = drawRes.state;
+        }
+        if (rs.status === 'playing' && rs.turnPhase === 'play') {
+          const hand = rs.hands[curPlayer.id] ?? [];
+          const nonJokers = hand.filter((c) => c.suit !== 'joker');
+          const pool = nonJokers.length > 0 ? nonJokers : hand;
+          const victim = [...pool].sort((a, b) => b.rank - a.rank)[0];
+          if (victim) {
+            const discRes = discardRummyCard(rs, curPlayer.id, victim.id);
+            if (discRes.ok) rs = discRes.state;
+          }
+        }
+      }
+      const finished = rs.status === 'finished';
+      return {
+        ...current,
+        rummy51StateJson: JSON.stringify(rs),
+        status: finished ? 'finished' : 'playing',
+        seriesStats: finished
+          ? accumulateWinnerSeriesStats(current.seriesStats, rs.players, rs.winnerIds)
+          : (current.seriesStats ?? null),
+        turnDeadline: finished ? null : afkSec ? now + afkSec * 1000 : null,
+        ...toastPatch,
+        updatedAt: now,
+      };
+    }
+
+    if (current.chessStateJson) {
+      const cs = JSON.parse(current.chessStateJson) as ChessState;
+      const curPlayer = cs.players[cs.currentPlayerIndex];
+      const aiMove = isBotMove ? chooseChessAIMove(cs.fen, 'medium') : null;
+      let moveInput: ChessMoveInput | null = aiMove;
+      if (!moveInput) {
+        const avail = getLegalChessMoves(cs.fen);
+        if (avail.length === 0) return current;
+        const randMove = avail[Math.floor(Math.random() * avail.length)];
+        moveInput = {
+          from: randMove.from,
+          to: randMove.to,
+          promotion: randMove.isPromotion ? ('q' as ChessPromotion) : undefined,
+        };
+      }
+      const res = applyChessMove(cs, moveInput, curPlayer.id);
+      if (!res.ok) return current;
+      const finished = res.state.status === 'finished';
+      return {
+        ...current,
+        chessStateJson: JSON.stringify(res.state),
+        status: finished ? 'finished' : 'playing',
+        seriesStats: finished
+          ? accumulateChessSeriesStats(current.seriesStats, res.state)
+          : (current.seriesStats ?? null),
+        turnDeadline: finished
+          ? null
+          : current.settings.blitzSeconds
+            ? now + current.settings.blitzSeconds * 1000
+            : null,
+        ...toastPatch,
+        updatedAt: now,
+      };
+    }
+
+    if (current.xoStateJson) {
+      const xs = JSON.parse(current.xoStateJson) as XOState;
+      const curPlayer = xs.players[xs.currentPlayerIndex];
+      const move = isBotMove ? chooseXOAIMove(xs, 'medium') : null;
+      const avail = getAvailableXOMoves(xs);
+      const picked = move ?? (avail.length > 0 ? avail[Math.floor(Math.random() * avail.length)] : null);
+      if (!picked) return current;
+      const res = applyXOMove(xs, picked, curPlayer.id);
+      if (!res.ok) return current;
+      const finished = res.state.status === 'finished';
+      return {
+        ...current,
+        xoStateJson: JSON.stringify(res.state),
+        status: finished ? 'finished' : 'playing',
+        seriesStats: finished
+          ? accumulateXOSeriesStats(current.seriesStats, res.state)
+          : (current.seriesStats ?? null),
+        turnDeadline: finished
+          ? null
+          : current.settings.blitzSeconds
+            ? now + current.settings.blitzSeconds * 1000
+            : null,
+        ...toastPatch,
+        updatedAt: now,
+      };
+    }
+
+    if (!current.gameStateJson) return current;
+    const gs = JSON.parse(current.gameStateJson) as GameState;
+    const curPlayer = gs.players[gs.currentPlayerIndex];
+    const picked = isBotMove ? chooseAIMove(gs, 'medium') : null;
+    const avail = getAvailableMoves(gs);
+    const move = picked ?? (avail.length > 0 ? avail[Math.floor(Math.random() * avail.length)] : null);
+    if (!move) return current;
+    const res = applyMove(gs, move, curPlayer.id);
+    if (!res.ok) return current;
+
+    const finished = res.state.status === 'finished';
+    return {
+      ...current,
+      gameStateJson: JSON.stringify(res.state),
+      status: finished ? 'finished' : 'playing',
+      seriesStats: finished
+        ? accumulateSeriesStats(current.seriesStats, res.state)
+        : (current.seriesStats ?? null),
+      turnDeadline: finished
+        ? null
+        : current.settings.blitzSeconds
+          ? now + current.settings.blitzSeconds * 1000
+          : null,
+      ...toastPatch,
+      updatedAt: now,
+    };
+  }
+
+  private getActiveTurnPlayerId(room: StoredFirebaseRoom): string | null {
+    try {
+      if (room.ludoStateJson) {
+        const s = JSON.parse(room.ludoStateJson) as LudoState;
+        return s.players[s.currentPlayerIndex]?.id ?? null;
+      }
+      if (room.snakesStateJson) {
+        const s = JSON.parse(room.snakesStateJson) as SnakesState;
+        return s.players[s.currentPlayerIndex]?.id ?? null;
+      }
+      if (room.unoStateJson) {
+        const s = JSON.parse(room.unoStateJson) as UnoState;
+        return s.pendingWild4Challenge?.targetId ?? s.players[s.currentPlayerIndex]?.id ?? null;
+      }
+      if (room.rummy51StateJson) {
+        const s = JSON.parse(room.rummy51StateJson) as Rummy51State;
+        return s.players[s.currentPlayerIndex]?.id ?? null;
+      }
+      if (room.chessStateJson) {
+        const s = JSON.parse(room.chessStateJson) as ChessState;
+        return s.players[s.currentPlayerIndex]?.id ?? null;
+      }
+      if (room.xoStateJson) {
+        const s = JSON.parse(room.xoStateJson) as XOState;
+        return s.players[s.currentPlayerIndex]?.id ?? null;
+      }
+      if (room.gameStateJson) {
+        const s = JSON.parse(room.gameStateJson) as GameState;
+        return s.players[s.currentPlayerIndex]?.id ?? null;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  private scheduleBotTurnIfHost(room: StoredFirebaseRoom) {
+    this.clearBotTimer();
+    if (!this.isHostRole || room.status !== 'playing' || !this.activeCode) return;
+    const activeId = this.getActiveTurnPlayerId(room);
+    if (!activeId) return;
+    const playersArr = toPlayersArray(room.players);
+    const activePlayer = playersArr.find((p) => p.id === activeId);
+    if (!activePlayer?.isBot) return;
+
+    const code = this.activeCode;
+    const expectedTurnId = activeId;
+    this.botTimer = window.setTimeout(() => {
+      runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+        if (!current || current.status !== 'playing') return current;
+        if (this.getActiveTurnPlayerId(current) !== expectedTurnId) return current;
+        return this.applyAutoMoveInTx(current, this.nowServer(), true);
+      }).catch(() => {});
+    }, 620);
+  }
+
   private scheduleBlitzWatch(room: StoredFirebaseRoom) {
     this.clearBlitzTimer();
     if (room.status !== 'playing' || !room.turnDeadline || !this.activeCode) return;
@@ -870,211 +1210,28 @@ export class FirebaseRoomController {
     const deadline = room.turnDeadline;
     // Host triggers at +350ms; guests act as backup at +1200ms in case host is briefly away
     const grace = this.isHostRole ? 350 : 1200;
-    const delay = Math.max(250, deadline - Date.now() + grace);
+    const delay = Math.max(250, deadline - this.nowServer() + grace);
 
     this.blitzTimer = window.setTimeout(() => {
       runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
         if (!current || current.status !== 'playing') return current;
-        if (!current.turnDeadline || Date.now() < current.turnDeadline) return current;
-
-        const now = Date.now();
-        const afkSec = current.settings.antiAfkSeconds ?? null;
-
-        if (current.ludoStateJson) {
-          let ls = JSON.parse(current.ludoStateJson) as LudoState;
-          const curPlayer = ls.players[ls.currentPlayerIndex];
-          if (!curPlayer) return current;
-          if (ls.turnPhase === 'roll') {
-            const rr = rollLudoDice(ls, curPlayer.id);
-            if (!rr.ok) return current;
-            ls = rr.state;
+        const now = this.nowServer();
+        if (!current.turnDeadline || now + 150 < current.turnDeadline) return current;
+        return this.applyAutoMoveInTx(current, now, false);
+      })
+        .then((res) => {
+          // Self-healing: if still stuck past deadline due to contention, retry cleanly in 1.2s
+          const latest = res.snapshot.val() as StoredFirebaseRoom | null;
+          if (
+            latest &&
+            latest.status === 'playing' &&
+            latest.turnDeadline === deadline &&
+            this.activeCode === code
+          ) {
+            this.blitzTimer = window.setTimeout(() => this.scheduleBlitzWatch(latest), 1200);
           }
-          if (ls.status === 'playing' && ls.turnPhase === 'move') {
-            const mover = ls.players[ls.currentPlayerIndex];
-            const ti = chooseLudoAIMove(ls, 'medium');
-            if (mover && ti !== null) {
-              const mm = moveLudoToken(ls, mover.id, ti);
-              if (mm.ok) ls = mm.state;
-            }
-          }
-          const finished = ls.status === 'finished';
-          return {
-            ...current,
-            ludoStateJson: JSON.stringify(ls),
-            status: finished ? 'finished' : 'playing',
-            seriesStats: finished
-              ? accumulateWinnerSeriesStats(current.seriesStats, ls.players, ls.winnerIds)
-              : (current.seriesStats ?? null),
-            turnDeadline: finished ? null : afkSec ? now + afkSec * 1000 : null,
-            lastToast: { id: `to_${now}_${randomHex(3)}`, type: 'timeout', ts: now },
-            updatedAt: now,
-          };
-        }
-
-        if (current.snakesStateJson) {
-          const ss = JSON.parse(current.snakesStateJson) as SnakesState;
-          const curPlayer = ss.players[ss.currentPlayerIndex];
-          if (!curPlayer) return current;
-          const res = rollSnakesDice(ss, curPlayer.id);
-          if (!res.ok) return current;
-          const finished = res.state.status === 'finished';
-          return {
-            ...current,
-            snakesStateJson: JSON.stringify(res.state),
-            status: finished ? 'finished' : 'playing',
-            seriesStats: finished
-              ? accumulateWinnerSeriesStats(current.seriesStats, res.state.players, res.state.winnerIds)
-              : (current.seriesStats ?? null),
-            turnDeadline: finished ? null : afkSec ? now + afkSec * 1000 : null,
-            lastToast: { id: `to_${now}_${randomHex(3)}`, type: 'timeout', ts: now },
-            updatedAt: now,
-          };
-        }
-
-        if (current.unoStateJson) {
-          const us = JSON.parse(current.unoStateJson) as UnoState;
-          const curPlayer = us.players[us.currentPlayerIndex];
-          if (!curPlayer) return current;
-          const res = us.pendingWild4Challenge
-            ? challengeUnoWild4(us, us.pendingWild4Challenge.targetId, false)
-            : us.drawnPlayableCardId
-              ? passAfterUnoDraw(us, curPlayer.id)
-              : drawUnoCard(us, curPlayer.id);
-          if (!res.ok) return current;
-          const finished = res.state.status === 'finished';
-          return {
-            ...current,
-            unoStateJson: JSON.stringify(res.state),
-            status: finished ? 'finished' : 'playing',
-            seriesStats: finished
-              ? accumulateWinnerSeriesStats(current.seriesStats, res.state.players, res.state.winnerIds)
-              : (current.seriesStats ?? null),
-            turnDeadline: finished ? null : afkSec ? now + afkSec * 1000 : null,
-            lastToast: { id: `to_${now}_${randomHex(3)}`, type: 'timeout', ts: now },
-            updatedAt: now,
-          };
-        }
-
-        if (current.rummy51StateJson) {
-          let rs = JSON.parse(current.rummy51StateJson) as Rummy51State;
-          const curPlayer = rs.players[rs.currentPlayerIndex];
-          if (!curPlayer) return current;
-          if (rs.turnPhase === 'draw') {
-            const drawRes = drawRummyCard(rs, curPlayer.id, 'stock');
-            if (!drawRes.ok) return current;
-            rs = drawRes.state;
-          }
-          if (rs.status === 'playing' && rs.turnPhase === 'play') {
-            const hand = rs.hands[curPlayer.id] ?? [];
-            const nonJokers = hand.filter((c) => c.suit !== 'joker');
-            const pool = nonJokers.length > 0 ? nonJokers : hand;
-            const victim = [...pool].sort((a, b) => b.rank - a.rank)[0];
-            if (victim) {
-              const discRes = discardRummyCard(rs, curPlayer.id, victim.id);
-              if (discRes.ok) rs = discRes.state;
-            }
-          }
-          const finished = rs.status === 'finished';
-          return {
-            ...current,
-            rummy51StateJson: JSON.stringify(rs),
-            status: finished ? 'finished' : 'playing',
-            seriesStats: finished
-              ? accumulateWinnerSeriesStats(current.seriesStats, rs.players, rs.winnerIds)
-              : (current.seriesStats ?? null),
-            turnDeadline: finished ? null : afkSec ? now + afkSec * 1000 : null,
-            lastToast: { id: `to_${now}_${randomHex(3)}`, type: 'timeout', ts: now },
-            updatedAt: now,
-          };
-        }
-
-        if (current.chessStateJson) {
-          const cs = JSON.parse(current.chessStateJson) as ChessState;
-          const avail = getLegalChessMoves(cs.fen);
-          if (avail.length === 0) return current;
-          const randMove = avail[Math.floor(Math.random() * avail.length)];
-          const curPlayer = cs.players[cs.currentPlayerIndex];
-          const res = applyChessMove(
-            cs,
-            {
-              from: randMove.from,
-              to: randMove.to,
-              promotion: randMove.isPromotion ? ('q' as ChessPromotion) : undefined,
-            },
-            curPlayer.id,
-          );
-          if (!res.ok) return current;
-          const finished = res.state.status === 'finished';
-          return {
-            ...current,
-            chessStateJson: JSON.stringify(res.state),
-            status: finished ? 'finished' : 'playing',
-            seriesStats: finished
-              ? accumulateChessSeriesStats(current.seriesStats, res.state)
-              : (current.seriesStats ?? null),
-            turnDeadline: finished
-              ? null
-              : current.settings.blitzSeconds
-                ? now + current.settings.blitzSeconds * 1000
-                : null,
-            lastToast: { id: `to_${now}_${randomHex(3)}`, type: 'timeout', ts: now },
-            updatedAt: now,
-          };
-        }
-
-        if (current.xoStateJson) {
-          const xs = JSON.parse(current.xoStateJson) as XOState;
-          const avail = getAvailableXOMoves(xs);
-          if (avail.length === 0) return current;
-          const randMove = avail[Math.floor(Math.random() * avail.length)];
-          const curPlayer = xs.players[xs.currentPlayerIndex];
-          const res = applyXOMove(xs, randMove, curPlayer.id);
-          if (!res.ok) return current;
-          const finished = res.state.status === 'finished';
-          return {
-            ...current,
-            xoStateJson: JSON.stringify(res.state),
-            status: finished ? 'finished' : 'playing',
-            seriesStats: finished
-              ? accumulateXOSeriesStats(current.seriesStats, res.state)
-              : (current.seriesStats ?? null),
-            turnDeadline: finished
-              ? null
-              : current.settings.blitzSeconds
-                ? now + current.settings.blitzSeconds * 1000
-                : null,
-            lastToast: { id: `to_${now}_${randomHex(3)}`, type: 'timeout', ts: now },
-            updatedAt: now,
-          };
-        }
-
-        if (!current.gameStateJson) return current;
-        const gs = JSON.parse(current.gameStateJson) as GameState;
-        const avail = getAvailableMoves(gs);
-        if (avail.length === 0) return current;
-
-        const randMove = avail[Math.floor(Math.random() * avail.length)];
-        const curPlayer = gs.players[gs.currentPlayerIndex];
-        const res = applyMove(gs, randMove, curPlayer.id);
-        if (!res.ok) return current;
-
-        const finished = res.state.status === 'finished';
-        return {
-          ...current,
-          gameStateJson: JSON.stringify(res.state),
-          status: finished ? 'finished' : 'playing',
-          seriesStats: finished
-            ? accumulateSeriesStats(current.seriesStats, res.state)
-            : (current.seriesStats ?? null),
-          turnDeadline: finished
-            ? null
-            : current.settings.blitzSeconds
-              ? now + current.settings.blitzSeconds * 1000
-              : null,
-          lastToast: { id: `to_${now}_${randomHex(3)}`, type: 'timeout', ts: now },
-          updatedAt: now,
-        };
-      }).catch(() => {});
+        })
+        .catch(() => {});
     }, delay);
   }
 
@@ -1158,14 +1315,16 @@ export class FirebaseRoomController {
       }
 
       this.scheduleBlitzWatch(val);
+      this.scheduleBotTurnIfHost(val);
       this.syncPublicListing(val);
       const effectiveViewer = me ? me.id : null;
-      this.callbacks.onRoomState(serializePublicRoom(val, effectiveViewer));
+      this.callbacks.onRoomState(serializePublicRoom(val, effectiveViewer, this.nowServer()));
     });
   }
 
   private detachRoomListener() {
     this.clearBlitzTimer();
+    this.clearBotTimer();
     if (this.activeCode && this.myPlayerId) {
       remove(ref(this.db, `rooms/${this.activeCode.toUpperCase()}/voiceActive/${this.myPlayerId}`)).catch(() => {});
     }
@@ -1696,7 +1855,10 @@ export class FirebaseRoomController {
             : null;
       }
       if (patch.maxPlayers !== undefined) {
-        s.maxPlayers = Math.max(playersArr.length, Math.min(4, Math.floor(patch.maxPlayers)));
+        const isTwoOnly = s.gameType === 'chess' || s.gameType === 'xo';
+        s.maxPlayers = isTwoOnly
+          ? 2
+          : Math.max(Math.max(2, playersArr.length), Math.min(4, Math.floor(patch.maxPlayers)));
       }
       if (patch.isPublic !== undefined) {
         s.isPublic = Boolean(patch.isPublic);
@@ -1729,7 +1891,7 @@ export class FirebaseRoomController {
       const playersArr = toPlayersArray(current.players);
       const host = playersArr.find((p) => p.id === pid && p.token === tok && p.isHost);
       if (!host || playersArr.length < 2) return current;
-      return buildNewMatchState({ ...current, players: playersArr });
+      return buildNewMatchState({ ...current, players: playersArr }, this.serverTimeOffsetMs);
     }).catch(() => {});
   }
 
@@ -1753,7 +1915,7 @@ export class FirebaseRoomController {
       const res = applyMove(gs, move, pid);
       if (!res.ok) return current;
 
-      const now = Date.now();
+      const now = this.nowServer();
       const finished = res.state.status === 'finished';
       return {
         ...current,
@@ -1792,7 +1954,7 @@ export class FirebaseRoomController {
       const res = applyXOMove(xs, move, pid);
       if (!res.ok) return current;
 
-      const now = Date.now();
+      const now = this.nowServer();
       const finished = res.state.status === 'finished';
       return {
         ...current,
@@ -1831,7 +1993,7 @@ export class FirebaseRoomController {
       const res = applyChessMove(cs, move, pid);
       if (!res.ok) return current;
 
-      const now = Date.now();
+      const now = this.nowServer();
       const finished = res.state.status === 'finished';
       return {
         ...current,
@@ -1937,7 +2099,7 @@ export class FirebaseRoomController {
       }
       const res = rollSnakesDice(ss, pid);
       if (!res.ok) return current;
-      const now = Date.now();
+      const now = this.nowServer();
       const finished = res.state.status === 'finished';
       const afk = current.settings.antiAfkSeconds ?? null;
       return {
@@ -1969,7 +2131,7 @@ export class FirebaseRoomController {
       }
       const res = rollLudoDice(ls, pid);
       if (!res.ok) return current;
-      const now = Date.now();
+      const now = this.nowServer();
       const finished = res.state.status === 'finished';
       const afk = current.settings.antiAfkSeconds ?? null;
       return {
@@ -2001,7 +2163,7 @@ export class FirebaseRoomController {
       }
       const res = moveLudoToken(ls, pid, tokenIndex);
       if (!res.ok) return current;
-      const now = Date.now();
+      const now = this.nowServer();
       const finished = res.state.status === 'finished';
       const afk = current.settings.antiAfkSeconds ?? null;
       return {
@@ -2049,7 +2211,7 @@ export class FirebaseRoomController {
                   ? catchUnoPlayer(us, pid)
                   : challengeUnoWild4(us, pid, action.doChallenge);
       if (!res.ok) return current;
-      const now = Date.now();
+      const now = this.nowServer();
       const finished = res.state.status === 'finished';
       const afk = current.settings.antiAfkSeconds ?? null;
       return {
@@ -2090,7 +2252,7 @@ export class FirebaseRoomController {
                 ? swapRummyJoker(rs, pid, action.cardId, action.meldId)
                 : discardRummyCard(rs, pid, action.cardId);
       if (!res.ok) return current;
-      const now = Date.now();
+      const now = this.nowServer();
       const finished = res.state.status === 'finished';
       const afk = current.settings.antiAfkSeconds ?? null;
       const turnChanged = res.state.currentPlayerIndex !== rs.currentPlayerIndex;
@@ -2119,7 +2281,7 @@ export class FirebaseRoomController {
 
     runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
       if (!current || current.status !== 'playing') return current;
-      const now = Date.now();
+      const now = this.nowServer();
       if (current.chessStateJson) {
         const cs = JSON.parse(current.chessStateJson) as ChessState;
         if (!cs.clockMs || !cs.clockUpdatedAt) return current;
@@ -2169,12 +2331,15 @@ export class FirebaseRoomController {
       const playersArr = toPlayersArray(current.players);
       const host = playersArr.find((p) => p.id === pid && p.token === tok && p.isHost);
       if (!host || playersArr.length < 2) return current;
-      return buildNewMatchState({
-        ...current,
-        players: playersArr,
-        seriesStats: {},
-        roundNumber: 0,
-      });
+      return buildNewMatchState(
+        {
+          ...current,
+          players: playersArr,
+          seriesStats: {},
+          roundNumber: 0,
+        },
+        this.serverTimeOffsetMs,
+      );
     }).catch(() => {});
   }
 
@@ -2245,17 +2410,138 @@ export class FirebaseRoomController {
 
       const nextPlayers = playersArr.map((p, i) => (i === idx ? { ...p, rematchReady: true } : p));
       const presence = current.presence ?? {};
-      const activeConnected = nextPlayers.filter((p) => presence[p.id] !== false);
+      const activeConnected = nextPlayers.filter((p) => p.isBot || presence[p.id] !== false);
 
-      if (activeConnected.length >= 2 && activeConnected.every((p) => p.rematchReady)) {
+      if (activeConnected.length >= 2 && activeConnected.every((p) => p.isBot || p.rematchReady)) {
         const rotated = rotateWinnerStaysSpectator({ ...current, players: nextPlayers });
-        return buildNewMatchState({
-          ...current,
-          players: rotated.players,
-          spectators: rotated.spectators,
-        });
+        return buildNewMatchState(
+          {
+            ...current,
+            players: rotated.players,
+            spectators: rotated.spectators,
+          },
+          this.serverTimeOffsetMs,
+        );
       }
-      return { ...current, players: nextPlayers, updatedAt: Date.now() };
+      return { ...current, players: nextPlayers, updatedAt: this.nowServer() };
+    }).catch(() => {});
+  }
+
+  /** Host adds an AI Bot seat to fill an empty seat in a 2-4P lobby */
+  addBotPlayer() {
+    if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
+    const code = this.activeCode;
+    const pid = this.myPlayerId;
+    const tok = this.myToken;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current || current.status !== 'lobby') return current;
+      const playersArr = toPlayersArray(current.players);
+      const host = playersArr.find((p) => p.id === pid && p.token === tok && p.isHost);
+      if (!host) return current;
+      const maxP = current.settings.maxPlayers || 2;
+      if (playersArr.length >= maxP) return current;
+
+      const botCount = playersArr.filter((p) => p.isBot).length + 1;
+      const usedColors = playersArr.map((p) => p.color);
+      const usedInitials = playersArr.map((p) => p.initial);
+      const gType = normalizeRoomGameType(current.settings.gameType);
+      const botInit =
+        gType === 'chess'
+          ? '♚'
+          : gType === 'xo'
+            ? 'O'
+            : pickUniqueInitial(usedInitials, `B${botCount}`);
+      const bot: StoredRoomPlayer = {
+        id: `bot_${randomHex(4)}`,
+        token: randomHex(8),
+        name: `بوت ذكي ${botCount}`,
+        initial: botInit,
+        color: pickUnusedColor(usedColors),
+        isHost: false,
+        isBot: true,
+        rematchReady: true,
+      };
+      const presence = { ...(current.presence ?? {}), [bot.id]: true };
+      const seriesStats = {
+        ...(current.seriesStats ?? {}),
+        [bot.id]: { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 },
+      };
+      return {
+        ...current,
+        players: [...playersArr, bot],
+        presence,
+        seriesStats,
+        updatedAt: this.nowServer(),
+      };
+    }).catch(() => {});
+  }
+
+  /** Host removes a Bot or kicks a missing/offline player from the Lobby */
+  removePlayer(targetPlayerId: string) {
+    if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
+    const code = this.activeCode;
+    const pid = this.myPlayerId;
+    const tok = this.myToken;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current || current.status !== 'lobby') return current;
+      const playersArr = toPlayersArray(current.players);
+      const host = playersArr.find((p) => p.id === pid && p.token === tok && p.isHost);
+      if (!host) return current;
+      const target = playersArr.find((p) => p.id === targetPlayerId);
+      if (!target || target.isHost) return current;
+      return {
+        ...current,
+        players: playersArr.filter((p) => p.id !== targetPlayerId),
+        updatedAt: this.nowServer(),
+      };
+    }).catch(() => {});
+  }
+
+  /** Host converts a disconnected player mid-match into an AI Bot so the match never stalls */
+  replacePlayerWithBot(targetPlayerId: string) {
+    if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
+    const code = this.activeCode;
+    const pid = this.myPlayerId;
+    const tok = this.myToken;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current) return current;
+      const playersArr = toPlayersArray(current.players);
+      const host = playersArr.find((p) => p.id === pid && p.token === tok && p.isHost);
+      if (!host) return current;
+      const idx = playersArr.findIndex((p) => p.id === targetPlayerId);
+      if (idx === -1 || playersArr[idx].isHost || playersArr[idx].isBot) return current;
+
+      const updated = playersArr.map((p, i) =>
+        i === idx
+          ? { ...p, isBot: true, rematchReady: true, name: `${p.name} (بوت)` }
+          : p,
+      );
+      const presence = { ...(current.presence ?? {}), [targetPlayerId]: true };
+      return {
+        ...current,
+        players: updated,
+        presence,
+        updatedAt: this.nowServer(),
+      };
+    }).catch(() => {});
+  }
+
+  /** Host immediately auto-plays the active turn (useful if a player disconnected mid-match) */
+  skipCurrentTurn() {
+    if (!this.activeCode || !this.myPlayerId || !this.myToken) return;
+    const code = this.activeCode;
+    const pid = this.myPlayerId;
+    const tok = this.myToken;
+
+    runTransaction(this.roomRef(code), (current: StoredFirebaseRoom | null) => {
+      if (!current || current.status !== 'playing') return current;
+      const playersArr = toPlayersArray(current.players);
+      const host = playersArr.find((p) => p.id === pid && p.token === tok && p.isHost);
+      if (!host) return current;
+      return this.applyAutoMoveInTx(current, this.nowServer(), false);
     }).catch(() => {});
   }
 
@@ -2423,6 +2709,10 @@ export class FirebaseRoomController {
     if (this.unsubConnected) {
       this.unsubConnected();
       this.unsubConnected = null;
+    }
+    if (this.unsubServerOffset) {
+      this.unsubServerOffset();
+      this.unsubServerOffset = null;
     }
   }
 }

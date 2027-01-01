@@ -19,6 +19,7 @@ interface SnakesBoardProps {
   aiThinking?: boolean;
   spectatorMode?: boolean;
   turnDeadline?: number | null;
+  serverClockOffsetMs?: number;
 }
 
 const SNAKE_PALETTES = [
@@ -321,6 +322,7 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
   aiThinking = false,
   spectatorMode = false,
   turnDeadline = null,
+  serverClockOffsetMs = 0,
 }) => {
   const isChalk = theme === 'chalkboard';
   const [displayPositions, setDisplayPositions] = useState<Record<string, number>>(state.positions);
@@ -554,7 +556,13 @@ export const SnakesBoard: React.FC<SnakesBoardProps> = ({
       {/* ZONE 1 (Top): Clean Race Progress Strip — Single Authoritative Turn Indicator */}
       {turnDeadline && (
         <div className="flex justify-end">
-          <TurnCountdownPill deadline={turnDeadline} lang={lang} darkSurface={isChalk} />
+          <TurnCountdownPill
+            deadline={turnDeadline}
+            serverClockOffsetMs={serverClockOffsetMs}
+            active={state.status === 'playing'}
+            lang={lang}
+            darkSurface={isChalk}
+          />
         </div>
       )}
       <div

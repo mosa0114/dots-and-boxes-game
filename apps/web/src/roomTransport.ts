@@ -58,6 +58,10 @@ export interface RoomTransport {
   joinRoom: (code: string, player: PlayerInput, token?: string) => Promise<JoinAck>;
   joinAsSpectator: (code: string, player: PlayerInput, token?: string) => Promise<JoinAck>;
   toggleSpectatorQueue: () => void;
+  addBotPlayer: () => void;
+  removePlayer: (targetPlayerId: string) => void;
+  replacePlayerWithBot: (targetPlayerId: string) => void;
+  skipCurrentTurn: () => void;
   updateProfile: (patch: PlayerInput) => void;
   updateSettings: (patch: Partial<RoomSettings>) => void;
   startGame: () => void;
@@ -107,6 +111,10 @@ export function createRoomTransport(
         joinRoom: (code, player, token) => edge.joinRoom(code, player, token),
         joinAsSpectator: async () => ({ ok: false, error: 'ROOM_FULL' }),
         toggleSpectatorQueue: () => {},
+        addBotPlayer: () => {},
+        removePlayer: () => {},
+        replacePlayerWithBot: () => {},
+        skipCurrentTurn: () => {},
         updateProfile: (patch) => edge.updateProfile(patch),
         updateSettings: (patch) => edge.updateSettings(patch),
         startGame: () => edge.startGame(),
@@ -154,6 +162,10 @@ export function createRoomTransport(
       joinRoom: (code, player, token) => fb.joinRoom(code, player, token),
       joinAsSpectator: (code, player, token) => fb.joinAsSpectator(code, player, token),
       toggleSpectatorQueue: () => fb.toggleSpectatorQueue(),
+      addBotPlayer: () => fb.addBotPlayer(),
+      removePlayer: (id) => fb.removePlayer(id),
+      replacePlayerWithBot: (id) => fb.replacePlayerWithBot(id),
+      skipCurrentTurn: () => fb.skipCurrentTurn(),
       updateProfile: (patch) => fb.updateProfile(patch),
       updateSettings: (patch) => fb.updateSettings(patch),
       startGame: () => fb.startGame(),
@@ -260,6 +272,10 @@ export function createRoomTransport(
       });
     },
     toggleSpectatorQueue: () => emit('room:spectator-queue'),
+    addBotPlayer: () => {},
+    removePlayer: () => {},
+    replacePlayerWithBot: () => {},
+    skipCurrentTurn: () => {},
     updateProfile: (patch) => emit('room:update-profile', patch),
     updateSettings: (patch) => emit('room:update-settings', patch),
     startGame: () => emit('room:start'),

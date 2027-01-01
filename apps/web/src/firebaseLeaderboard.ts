@@ -4,6 +4,7 @@ import {
   ref,
   get,
   set,
+  remove,
   query,
   orderByChild,
   limitToLast,
@@ -69,10 +70,21 @@ function safeGuestKey(guestId: string): string {
   return guestId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24) || 'G-ANON';
 }
 
+const ALL_LEADERBOARD_GAMES: GameType[] = [
+  'dots',
+  'ludo',
+  'xo',
+  'chess',
+  'snakes',
+  'uno',
+  'rummy51',
+];
+
 export async function submitLeaderboardScore(
   profile: GuestProfile,
   gameType: GameType,
 ): Promise<void> {
+  if (!profile.showOnLeaderboard) return;
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
   const cleanName = sanitizeDisplayText(profile.name, 18);
   if (!cleanName) return;
@@ -102,6 +114,32 @@ export async function submitLeaderboardScore(
     ]);
   } catch {
     // Non-blocking: never disrupt gameplay if offline or restricted
+  }
+}
+
+/** Publishes all played games immediately when the player opts IN to leaderboard visibility */
+export async function syncAllLeaderboardScores(profile: GuestProfile): Promise<void> {
+  if (!profile.showOnLeaderboard) return;
+  await Promise.allSettled(
+    ALL_LEADERBOARD_GAMES.map((g) => submitLeaderboardScore(profile, g)),
+  );
+}
+
+/** Immediately removes the player's name/scores from all leaderboards when they opt OUT */
+export async function removeLeaderboardEntries(guestId: string): Promise<void> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  try {
+    const db = getDb();
+    const key = safeGuestKey(guestId);
+    const weekKey = getCurrentWeekKey();
+    await Promise.allSettled(
+      ALL_LEADERBOARD_GAMES.flatMap((g) => [
+        remove(ref(db, `leaderboards/global/${g}/${key}`)),
+        remove(ref(db, `leaderboards/weekly/${weekKey}/${g}/${key}`)),
+      ]),
+    );
+  } catch {
+    // non-blocking
   }
 }
 

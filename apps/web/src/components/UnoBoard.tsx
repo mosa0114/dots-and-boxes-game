@@ -41,6 +41,7 @@ interface UnoBoardProps {
   seriesStats?: Record<string, SeriesPlayerStats>;
   seriesTargetWins?: number | null;
   turnDeadline?: number | null;
+  serverClockOffsetMs?: number;
   cardBackSkin?: CardBackSkinId;
 }
 
@@ -257,6 +258,7 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
   seriesStats,
   seriesTargetWins = null,
   turnDeadline = null,
+  serverClockOffsetMs = 0,
   cardBackSkin = 'classic',
 }) => {
   const [pendingWildCard, setPendingWildCard] = useState<UnoCard | null>(null);
@@ -671,7 +673,12 @@ export const UnoBoard: React.FC<UnoBoardProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
-              <TurnCountdownPill deadline={turnDeadline} lang={lang} />
+              <TurnCountdownPill
+                deadline={turnDeadline}
+                serverClockOffsetMs={serverClockOffsetMs}
+                active={state.status === 'playing'}
+                lang={lang}
+              />
               {state.allowStacking && (
                 <span
                   data-testid="uno-stacking-badge"

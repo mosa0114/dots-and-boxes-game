@@ -30,11 +30,13 @@ export type Rummy51PlayerAction =
 
 export interface PublicRoomPlayer {
   id: string;
+  guestId?: string;
   name: string;
   initial: string;
   color: string;
   connected: boolean;
   isHost: boolean;
+  isBot?: boolean;
   rematchReady: boolean;
 }
 

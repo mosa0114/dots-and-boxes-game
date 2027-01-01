@@ -434,11 +434,23 @@ export interface GuestStats {
   badges: BadgeId[];
 }
 
+export interface FriendRecord {
+  guestId: string;
+  name: string;
+  initial: string;
+  color: string;
+  addedAt: number;
+}
+
 export interface GuestProfile {
   guestId: string;
   name: string;
   initial: string;
   color: string;
+  /** Opt-in privacy flag: OFF by default so names stay hidden on public leaderboards until user consents */
+  showOnLeaderboard: boolean;
+  friends: FriendRecord[];
+  recentPlayers: FriendRecord[];
   coins: number;
   loginStreak: LoginStreakState;
   dailyQuests: DailyQuestsState;
@@ -489,6 +501,9 @@ function createFreshProfile(): GuestProfile {
     name: '',
     initial: '',
     color: PEN_COLORS[0].hex,
+    showOnLeaderboard: false,
+    friends: [],
+    recentPlayers: [],
     coins: 150, // Welcome starter coins
     loginStreak: { count: 0, lastClaimDate: null },
     dailyQuests: generateDailyQuests(getTodayDateKey()),
@@ -612,11 +627,48 @@ function normalizeProfile(parsed: Partial<GuestProfile>): GuestProfile {
       ? parsed.guestId.toUpperCase()
       : generateGuestId();
 
+  const normalizeFriendList = (raw: unknown, maxLen: number): FriendRecord[] => {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set<string>();
+    const out: FriendRecord[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Partial<FriendRecord>;
+      const gid =
+        typeof rec.guestId === 'string' && /^G-[A-F0-9]{6}$/i.test(rec.guestId.trim())
+          ? rec.guestId.trim().toUpperCase()
+          : '';
+      if (!gid || gid === safeGuestId || seen.has(gid)) continue;
+      seen.add(gid);
+      const name = sanitizeDisplayText(typeof rec.name === 'string' ? rec.name : '', 18) || gid;
+      const initial =
+        sanitizeDisplayText(typeof rec.initial === 'string' ? rec.initial : '', 2) ||
+        Array.from(name)[0] ||
+        '★';
+      const color =
+        typeof rec.color === 'string' && /^#[0-9A-Fa-f]{6}$/.test(rec.color)
+          ? rec.color
+          : PEN_COLORS[0].hex;
+      out.push({
+        guestId: gid,
+        name,
+        initial,
+        color,
+        addedAt: Number(rec.addedAt) || Date.now(),
+      });
+      if (out.length >= maxLen) break;
+    }
+    return out;
+  };
+
   return {
     guestId: safeGuestId,
     name: sanitizeDisplayText(typeof parsed.name === 'string' ? parsed.name : '', 18),
     initial: sanitizeDisplayText(typeof parsed.initial === 'string' ? parsed.initial : '', 2),
     color: safeColor,
+    showOnLeaderboard: parsed.showOnLeaderboard === true,
+    friends: normalizeFriendList(parsed.friends, 60),
+    recentPlayers: normalizeFriendList(parsed.recentPlayers, 15),
     coins,
     loginStreak,
     dailyQuests,
@@ -953,4 +1005,67 @@ export function clearGuestFields(): GuestProfile {
     initial: '',
   };
   return saveGuestProfile(next);
+}
+
+export function setLeaderboardOptIn(enabled: boolean): GuestProfile {
+  const current = loadGuestProfile();
+  return saveGuestProfile({
+    ...current,
+    showOnLeaderboard: Boolean(enabled),
+  });
+}
+
+export function addFriendToProfile(friend: Omit<FriendRecord, 'addedAt'>): GuestProfile {
+  const current = loadGuestProfile();
+  const gid = friend.guestId.trim().toUpperCase();
+  if (!/^G-[A-F0-9]{6}$/.test(gid) || gid === current.guestId) return current;
+  const cleanName = sanitizeDisplayText(friend.name, 18) || gid;
+  const cleanInitial =
+    sanitizeDisplayText(friend.initial, 2) || Array.from(cleanName)[0] || '★';
+  const cleanColor = /^#[0-9A-Fa-f]{6}$/.test(friend.color) ? friend.color : PEN_COLORS[0].hex;
+  const filtered = current.friends.filter((f) => f.guestId !== gid);
+  const next: GuestProfile = {
+    ...current,
+    friends: [
+      { guestId: gid, name: cleanName, initial: cleanInitial, color: cleanColor, addedAt: Date.now() },
+      ...filtered,
+    ].slice(0, 60),
+  };
+  return saveGuestProfile(next);
+}
+
+export function removeFriendFromProfile(guestId: string): GuestProfile {
+  const current = loadGuestProfile();
+  const gid = guestId.trim().toUpperCase();
+  return saveGuestProfile({
+    ...current,
+    friends: current.friends.filter((f) => f.guestId !== gid),
+  });
+}
+
+export function recordRecentOnlinePlayers(
+  players: Array<{ guestId?: string; name: string; initial: string; color: string; isBot?: boolean }>,
+): GuestProfile {
+  const current = loadGuestProfile();
+  let list = [...current.recentPlayers];
+  for (const p of players) {
+    if (p.isBot || !p.guestId) continue;
+    const gid = p.guestId.trim().toUpperCase();
+    if (!/^G-[A-F0-9]{6}$/.test(gid) || gid === current.guestId) continue;
+    const cleanName = sanitizeDisplayText(p.name, 18) || gid;
+    const cleanInitial = sanitizeDisplayText(p.initial, 2) || Array.from(cleanName)[0] || '★';
+    const cleanColor = /^#[0-9A-Fa-f]{6}$/.test(p.color) ? p.color : PEN_COLORS[0].hex;
+    list = list.filter((x) => x.guestId !== gid);
+    list.unshift({
+      guestId: gid,
+      name: cleanName,
+      initial: cleanInitial,
+      color: cleanColor,
+      addedAt: Date.now(),
+    });
+  }
+  return saveGuestProfile({
+    ...current,
+    recentPlayers: list.slice(0, 15),
+  });
 }

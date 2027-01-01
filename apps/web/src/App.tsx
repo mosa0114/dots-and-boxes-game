@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckSquare, Square, Users, Lightbulb, Eye, RefreshCw } from 'lucide-react';
+import { CheckSquare, Square, Users, Lightbulb, Eye, RefreshCw, Bot, FastForward, Mail } from 'lucide-react';
 import {
   applyChessMove,
   applyMove,
@@ -77,20 +77,33 @@ import {
   type RoomTransport,
 } from './roomTransport';
 import {
+  addFriendToProfile,
   claimDailyLoginReward,
   claimDailyQuestReward,
   clearGuestFields,
   loadGuestProfile,
   purchaseOrEquipCosmetic,
   recordGuestMatchResult,
+  recordRecentOnlinePlayers,
+  removeFriendFromProfile,
+  setLeaderboardOptIn,
   updateGuestIdentity,
   type GuestProfile,
 } from './guestProfile';
 import {
+  removeLeaderboardEntries,
   submitLeaderboardScore,
   subscribePublicRooms,
+  syncAllLeaderboardScores,
   type PublicRoomListing,
 } from './firebaseLeaderboard';
+import {
+  dismissDirectInvite,
+  publishMyPresence,
+  sendDirectRoomInvite,
+  subscribeIncomingInvites,
+  type DirectRoomInvite,
+} from './firebaseSocial';
 import { VoiceChatManager, type VoiceStateSnapshot } from './voiceChat';
 import { disposeAIWorker, requestAIMove } from './aiClient';
 import {
@@ -110,7 +123,7 @@ import { GameOverModal, type GameOverStateView } from './components/GameOverModa
 import { RoomCommsBar } from './components/RoomCommsBar';
 import { ConfirmExitModal } from './components/ConfirmExitModal';
 import { WelcomeProfileModal } from './components/WelcomeProfileModal';
-import { normalizeGameTypeId } from './gameRegistry';
+import { GAME_REGISTRY_MAP, normalizeGameTypeId } from './gameRegistry';
 import type { RulesModalTab } from './components/RulesModal';
 import { usePwaInstall } from './hooks/usePwaInstall';
 
@@ -128,6 +141,7 @@ const LeaderboardModal = lazy(() => import('./components/LeaderboardModal').then
 const ProfileModal = lazy(() => import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal })));
 const RulesModal = lazy(() => import('./components/RulesModal').then((m) => ({ default: m.RulesModal })));
 const InstallAppModal = lazy(() => import('./components/InstallAppModal').then((m) => ({ default: m.InstallAppModal })));
+const FriendsModal = lazy(() => import('./components/FriendsModal').then((m) => ({ default: m.FriendsModal })));
 
 const QUICK_EMOJIS = ['👏', '🔥', '😅', '🎯', '🧠'];
 
@@ -331,6 +345,9 @@ export const App: React.FC = () => {
   }, []);
   const [hubQuickJoinError, setHubQuickJoinError] = useState<string | null>(null);
   const [hubQuickJoinBusy, setHubQuickJoinBusy] = useState(false);
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const [incomingInvites, setIncomingInvites] = useState<DirectRoomInvite[]>([]);
+  const seenInviteIdsRef = useRef<Set<string>>(new Set());
   const [pendingExitAction, setPendingExitAction] = useState<(() => void) | null>(null);
   const [lobbySwitchNotice, setLobbySwitchNotice] = useState<string | null>(null);
   const [dotsHintMove, setDotsHintMove] = useState<Move | null>(null);
@@ -1159,16 +1176,16 @@ export const App: React.FC = () => {
         if (res.state.status === 'finished') {
           playWinFanfare();
           setLocalTurnDeadline(null);
-        } else if (res.closedBoxes.length > 0) {
-          playBoxClosed(res.closedBoxes.length, res.state.currentStreak || 1);
-          showToast(res.closedBoxes.length >= 2 ? t.doubleBoxToast : t.extraTurnToast);
-          if (res.state.blitzSeconds) {
-            setLocalTurnDeadline(Date.now() + res.state.blitzSeconds * 1000);
-          }
         } else {
-          playPenStroke();
+          const nextIsAI = Boolean(res.state.players[res.state.currentPlayerIndex]?.isAI);
+          if (res.closedBoxes.length > 0) {
+            playBoxClosed(res.closedBoxes.length, res.state.currentStreak || 1);
+            showToast(res.closedBoxes.length >= 2 ? t.doubleBoxToast : t.extraTurnToast);
+          } else {
+            playPenStroke();
+          }
           if (res.state.blitzSeconds) {
-            setLocalTurnDeadline(Date.now() + res.state.blitzSeconds * 1000);
+            setLocalTurnDeadline(nextIsAI ? null : Date.now() + res.state.blitzSeconds * 1000);
           }
         }
         return res.state;
@@ -1188,9 +1205,10 @@ export const App: React.FC = () => {
         playWinFanfare();
         setLocalTurnDeadline(null);
       } else {
+        const nextIsAI = Boolean(res.state.players[res.state.currentPlayerIndex]?.isAI);
         playPenStroke();
         if (res.state.blitzSeconds) {
-          setLocalTurnDeadline(Date.now() + res.state.blitzSeconds * 1000);
+          setLocalTurnDeadline(nextIsAI ? null : Date.now() + res.state.blitzSeconds * 1000);
         }
       }
       return res.state;
@@ -1207,15 +1225,15 @@ export const App: React.FC = () => {
       if (res.state.status === 'finished') {
         playWinFanfare();
         setLocalTurnDeadline(null);
-      } else if (res.state.inCheck) {
-        playBoxClosed(1);
-        if (res.state.blitzSeconds) {
-          setLocalTurnDeadline(Date.now() + res.state.blitzSeconds * 1000);
-        }
       } else {
-        playPenStroke();
+        const nextIsAI = Boolean(res.state.players[res.state.currentPlayerIndex]?.isAI);
+        if (res.state.inCheck) {
+          playBoxClosed(1);
+        } else {
+          playPenStroke();
+        }
         if (res.state.blitzSeconds) {
-          setLocalTurnDeadline(Date.now() + res.state.blitzSeconds * 1000);
+          setLocalTurnDeadline(nextIsAI ? null : Date.now() + res.state.blitzSeconds * 1000);
         }
       }
       return res.state;
@@ -2425,34 +2443,132 @@ export const App: React.FC = () => {
       />
     ) : null;
 
-  const spectatorBannerNode =
-    isSpectator && onlineRoom ? (
-      <div
-        data-testid="spectator-banner"
-        className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold ${
-          isChalk
-            ? 'border-sky-400/40 bg-sky-400/15 text-sky-100'
-            : 'border-blue-300 bg-blue-50 text-blue-900'
-        }`}
-      >
-        <span className="inline-flex items-center gap-1.5">
-          <Eye className="h-4 w-4" />
-          {t.spectatorModeBanner}
-        </span>
-        <button
-          type="button"
-          data-testid="spectator-queue-btn"
-          onClick={() => transportRef.current?.toggleSpectatorQueue()}
-          className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold text-white transition ${
-            mySpectator?.wantsToPlayNext
-              ? 'bg-emerald-600 hover:bg-emerald-700'
-              : 'bg-blue-600 hover:bg-blue-700'
+  const handleToggleLeaderboardOptIn = useCallback(async (enabled: boolean) => {
+    const updated = setLeaderboardOptIn(enabled);
+    setGuestProfile(updated);
+    if (enabled) {
+      await syncAllLeaderboardScores(updated);
+    } else {
+      await removeLeaderboardEntries(updated.guestId);
+    }
+  }, []);
+
+  // Publish live social presence for Friends & listen for direct room invites
+  useEffect(() => {
+    if (transportMode !== 'firebase' || !serverConnected || !guestProfile.name.trim()) return;
+    publishMyPresence(
+      guestProfile,
+      onlineRoom
+        ? { code: onlineRoom.code, gameType: normalizeGameType(onlineRoom.settings.gameType) }
+        : null,
+    );
+  }, [
+    transportMode,
+    serverConnected,
+    guestProfile.guestId,
+    guestProfile.name,
+    guestProfile.initial,
+    guestProfile.color,
+    onlineRoom?.code,
+    onlineRoom?.settings.gameType,
+  ]);
+
+  useEffect(() => {
+    if (transportMode !== 'firebase' || !serverConnected || !guestProfile.guestId) return;
+    return subscribeIncomingInvites(guestProfile.guestId, (invites) => {
+      setIncomingInvites(invites);
+      for (const inv of invites) {
+        if (!seenInviteIdsRef.current.has(inv.id)) {
+          seenInviteIdsRef.current.add(inv.id);
+          playNotifyChime();
+        }
+      }
+    });
+  }, [transportMode, serverConnected, guestProfile.guestId]);
+
+  // Remember recent online players so you can add them as Friends in 1 tap!
+  useEffect(() => {
+    if (!onlineRoom || onlineRoom.players.length < 2) return;
+    const humansWithIds = onlineRoom.players.filter(
+      (p) => !p.isBot && p.guestId && p.guestId !== guestProfile.guestId,
+    );
+    if (humansWithIds.length === 0) return;
+    setGuestProfile(recordRecentOnlinePlayers(humansWithIds));
+  }, [onlineRoom?.code, onlineRoom?.players.length, guestProfile.guestId]);
+
+  const offlineOpponentInMatch =
+    onlineRoom && onlineRoom.status === 'playing' && myOnlinePlayer?.isHost
+      ? onlineRoom.players.find((p) => !p.isHost && !p.isBot && !p.connected) ?? null
+      : null;
+
+  const spectatorBannerNode = (
+    <>
+      {isSpectator && onlineRoom && (
+        <div
+          data-testid="spectator-banner"
+          className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-extrabold ${
+            isChalk
+              ? 'border-sky-400/40 bg-sky-400/15 text-sky-100'
+              : 'border-blue-300 bg-blue-50 text-blue-900'
           }`}
         >
-          {mySpectator?.wantsToPlayNext ? t.spectatorQueueActive : t.spectatorQueueJoin}
-        </button>
-      </div>
-    ) : null;
+          <span className="inline-flex items-center gap-1.5">
+            <Eye className="h-4 w-4" />
+            {t.spectatorModeBanner}
+          </span>
+          <button
+            type="button"
+            data-testid="spectator-queue-btn"
+            onClick={() => transportRef.current?.toggleSpectatorQueue()}
+            className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold text-white transition ${
+              mySpectator?.wantsToPlayNext
+                ? 'bg-emerald-600 hover:bg-emerald-700'
+                : 'bg-blue-600 hover:bg-blue-700'
+            }`}
+          >
+            {mySpectator?.wantsToPlayNext ? t.spectatorQueueActive : t.spectatorQueueJoin}
+          </button>
+        </div>
+      )}
+
+      {offlineOpponentInMatch && (
+        <div
+          data-testid="offline-player-rescue-banner"
+          className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${
+            isChalk
+              ? 'border-amber-300/45 bg-amber-400/15 text-amber-100'
+              : 'border-amber-300 bg-amber-50 text-amber-950'
+          }`}
+        >
+          <span>
+            {lang === 'ar'
+              ? `اللاعب «${offlineOpponentInMatch.name}» انقطع اتصاله — يمكنك إكمال اللعب بدونه:`
+              : `“${offlineOpponentInMatch.name}” disconnected — keep playing seamlessly:`}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="rescue-replace-bot-btn"
+              onClick={() => transportRef.current?.replacePlayerWithBot(offlineOpponentInMatch.id)}
+              className="inline-flex items-center gap-1 rounded-lg bg-violet-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-violet-700 cursor-pointer"
+            >
+              <Bot className="h-3.5 w-3.5" />
+              <span>{lang === 'ar' ? 'استبدله ببوت ذكي' : 'Replace with AI Bot'}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="rescue-skip-turn-btn"
+              onClick={() => transportRef.current?.skipCurrentTurn()}
+              className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-blue-700 cursor-pointer"
+            >
+              <FastForward className="h-3.5 w-3.5" />
+              <span>{lang === 'ar' ? 'تخطي الدور' : 'Skip Turn'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
 
   return (
     <NotebookShell
@@ -2487,6 +2603,69 @@ export const App: React.FC = () => {
       onToggleMute={toggleMute}
     >
       {/* Non-intrusive Service Worker Update Banner */}
+      {/* Live Incoming Direct Room Invite Toast (1-tap Join from a Friend!) */}
+      {incomingInvites.length > 0 && !inActiveMatch && (
+        <div
+          data-testid="incoming-friend-invite-banner"
+          className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3.5 py-2.5 text-xs font-bold shadow-md ${
+            isChalk
+              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-50'
+              : 'border-emerald-400 bg-emerald-50 text-emerald-950'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Mail className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span className="leading-snug">
+              {lang === 'ar'
+                ? `دعاك «${incomingInvites[0].fromName}» للعب ${GAME_REGISTRY_MAP[incomingInvites[0].gameType]?.shortAr ?? ''} (${incomingInvites[0].roomCode})`
+                : `${incomingInvites[0].fromName} invited you to play ${GAME_REGISTRY_MAP[incomingInvites[0].gameType]?.shortEn ?? ''} (${incomingInvites[0].roomCode})`}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="accept-friend-invite-btn"
+              onClick={async () => {
+                const inv = incomingInvites[0];
+                await dismissDirectInvite(guestProfile.guestId, inv.id);
+                setIncomingInvites((prev) => prev.filter((x) => x.id !== inv.id));
+                const name = guestProfile.name.trim() || (lang === 'ar' ? 'لاعب' : 'Player');
+                const initial =
+                  inv.gameType === 'chess'
+                    ? '♚'
+                    : inv.gameType === 'xo'
+                      ? 'O'
+                      : guestProfile.initial.trim() || Array.from(name)[0] || '★';
+                setActiveGame(inv.gameType);
+                setShowHub(false);
+                await handleJoinOnlineRoom(inv.roomCode, {
+                  guestId: guestProfile.guestId,
+                  name,
+                  initial,
+                  color: guestProfile.color,
+                });
+              }}
+              className="btn-game-success rounded-lg px-3 py-1.5 text-xs font-extrabold cursor-pointer"
+            >
+              {lang === 'ar' ? 'انضمام الآن' : 'Join Now'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const inv = incomingInvites[0];
+                dismissDirectInvite(guestProfile.guestId, inv.id);
+                setIncomingInvites((prev) => prev.filter((x) => x.id !== inv.id));
+              }}
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
+                isChalk ? 'border-white/20 hover:bg-white/10' : 'border-slate-300 bg-white hover:bg-slate-100'
+              }`}
+            >
+              {lang === 'ar' ? 'تجاهل' : 'Dismiss'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {swUpdateReady && !inActiveMatch && (
         <div
           data-testid="sw-update-banner"
@@ -2562,6 +2741,7 @@ export const App: React.FC = () => {
             onClearQuickJoinError={() => setHubQuickJoinError(null)}
             onOpenQuestsShop={(tab = 'quests') => setQuestsShopTab(tab)}
             onOpenLeaderboard={(tab = 'quickmatch') => setLeaderboardTab(tab)}
+            onOpenFriends={() => setFriendsOpen(true)}
             onSelectGame={(g) => {
               setActiveGame(g);
               setShowHub(false);
@@ -2670,6 +2850,14 @@ export const App: React.FC = () => {
             transportMode={transportMode}
             onUpdateProfile={(patch) => transportRef.current?.updateProfile(patch)}
             onUpdateSettings={(patch) => transportRef.current?.updateSettings(patch)}
+            onAddBotPlayer={() => transportRef.current?.addBotPlayer()}
+            onRemovePlayer={(pid) => transportRef.current?.removePlayer(pid)}
+            onOpenInviteFriends={() => setFriendsOpen(true)}
+            onAddFriendPlayer={(pl) => {
+              setGuestProfile(addFriendToProfile(pl));
+              playNotifyChime();
+            }}
+            friendIds={guestProfile.friends.map((f) => f.guestId)}
             onToggleSpectatorQueue={() => transportRef.current?.toggleSpectatorQueue()}
             onPlayBotFallback={() => {
               const gType = normalizeGameType(onlineRoom.settings.gameType);
@@ -3363,6 +3551,7 @@ export const App: React.FC = () => {
             lang={lang}
             spectatorMode={isSpectator}
             turnDeadline={onlineRoom.turnDeadline}
+            serverClockOffsetMs={clockOffsetMs}
           />
 
           <div className="mt-4 flex flex-wrap items-center gap-1 border-t pt-3 border-current/10">
@@ -3459,6 +3648,7 @@ export const App: React.FC = () => {
             lang={lang}
             spectatorMode={isSpectator}
             turnDeadline={onlineRoom.turnDeadline}
+            serverClockOffsetMs={clockOffsetMs}
           />
 
           <div className="mt-4 flex flex-wrap items-center gap-1 border-t pt-3 border-current/10">
@@ -3538,6 +3728,7 @@ export const App: React.FC = () => {
             seriesStats={onlineRoom.seriesStats}
             seriesTargetWins={onlineRoom.settings.seriesTargetWins ?? null}
             turnDeadline={onlineRoom.turnDeadline}
+            serverClockOffsetMs={clockOffsetMs}
             cardBackSkin={guestProfile.cosmetics?.equippedCardBack ?? 'classic'}
           />
 
@@ -3619,6 +3810,7 @@ export const App: React.FC = () => {
             seriesStats={onlineRoom.seriesStats}
             seriesTargetWins={onlineRoom.settings.seriesTargetWins ?? null}
             turnDeadline={onlineRoom.turnDeadline}
+            serverClockOffsetMs={clockOffsetMs}
             cardBackSkin={guestProfile.cosmetics?.equippedCardBack ?? 'classic'}
           />
 
@@ -3868,6 +4060,7 @@ export const App: React.FC = () => {
           initialEditing={profileEditMode}
           onUpdateProfile={(patch) => setGuestProfile(updateGuestIdentity(patch))}
           onRestoreProfile={(restored) => setGuestProfile(restored)}
+          onToggleLeaderboardOptIn={handleToggleLeaderboardOptIn}
           onClose={() => {
             setProfileOpen(false);
             setProfileEditMode(false);
@@ -3911,6 +4104,7 @@ export const App: React.FC = () => {
           serverConnected={serverConnected}
           publicRooms={publicRooms}
           quickMatchBusy={quickMatchBusy}
+          onToggleLeaderboardOptIn={handleToggleLeaderboardOptIn}
           onQuickMatch={async (gameType) => {
             if (!transportRef.current || quickMatchBusy) return;
             setQuickMatchBusy(true);
@@ -3976,6 +4170,53 @@ export const App: React.FC = () => {
             });
           }}
           onClose={() => setLeaderboardTab(null)}
+        />
+      )}
+
+      {friendsOpen && (
+        <FriendsModal
+          profile={guestProfile}
+          theme={theme}
+          lang={lang}
+          activeRoom={
+            onlineRoom
+              ? { code: onlineRoom.code, gameType: normalizeGameType(onlineRoom.settings.gameType) }
+              : null
+          }
+          onAddFriend={(fr) => {
+            setGuestProfile(addFriendToProfile(fr));
+            playNotifyChime();
+          }}
+          onRemoveFriend={(gid) => setGuestProfile(removeFriendFromProfile(gid))}
+          onInviteFriend={async (targetGid) => {
+            if (!onlineRoom) return false;
+            const ok = await sendDirectRoomInvite(
+              targetGid,
+              guestProfile,
+              onlineRoom.code,
+              normalizeGameType(onlineRoom.settings.gameType),
+            );
+            if (ok) playNotifyChime();
+            return ok;
+          }}
+          onJoinFriendRoom={async (code, gameType) => {
+            const name = guestProfile.name.trim() || (lang === 'ar' ? 'لاعب' : 'Player');
+            const initial =
+              gameType === 'chess'
+                ? '♚'
+                : gameType === 'xo'
+                  ? 'O'
+                  : guestProfile.initial.trim() || Array.from(name)[0] || '★';
+            setActiveGame(gameType);
+            setShowHub(false);
+            await handleJoinOnlineRoom(code, {
+              guestId: guestProfile.guestId,
+              name,
+              initial,
+              color: guestProfile.color,
+            });
+          }}
+          onClose={() => setFriendsOpen(false)}
         />
       )}
 

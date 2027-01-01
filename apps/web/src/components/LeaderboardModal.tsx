@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Globe, LogIn, RefreshCw, Trophy, Users, WifiOff, X, Zap } from 'lucide-react';
+import { Eye, EyeOff, Globe, LogIn, RefreshCw, Trophy, Users, WifiOff, X, Zap } from 'lucide-react';
 import { getRankTier, type GameType } from '@dots/engine';
 import {
   fetchLeaderboard,
@@ -14,6 +14,7 @@ import {
   ElasticTabs,
   MorphProgressButton,
   ShimmerListSkeleton,
+  SquashSwitch,
 } from './MicroInteractions';
 
 interface LeaderboardModalProps {
@@ -25,6 +26,7 @@ interface LeaderboardModalProps {
   serverConnected: boolean;
   publicRooms: PublicRoomListing[];
   quickMatchBusy?: boolean;
+  onToggleLeaderboardOptIn?: (enabled: boolean) => Promise<void> | void;
   onQuickMatch: (gameType: GameType) => void;
   onJoinPublicRoom: (code: string, gameType: GameType) => void;
   onClose: () => void;
@@ -46,6 +48,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   serverConnected,
   publicRooms,
   quickMatchBusy = false,
+  onToggleLeaderboardOptIn,
   onQuickMatch,
   onJoinPublicRoom,
   onClose,
@@ -282,6 +285,59 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         ) : (
           /* TAB 2: WEEKLY / GLOBAL LEADERBOARD */
           <div className="space-y-3">
+            {/* Opt-In Privacy Consent Banner (Names stay hidden until player explicitly consents!) */}
+            {onToggleLeaderboardOptIn && (
+              <div
+                data-testid="leaderboard-privacy-box"
+                className={`rounded-xl border p-3 space-y-2 ${
+                  profile.showOnLeaderboard
+                    ? isChalk
+                      ? 'border-emerald-400/40 bg-emerald-500/10'
+                      : 'border-emerald-200 bg-emerald-50/75'
+                    : cardSurface
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    {profile.showOnLeaderboard ? (
+                      <Eye className="h-4 w-4 mt-0.5 shrink-0 text-emerald-500" />
+                    ) : (
+                      <EyeOff className="h-4 w-4 mt-0.5 shrink-0 opacity-65" />
+                    )}
+                    <div className="text-[11px] leading-snug">
+                      <div className="font-extrabold">
+                        {profile.showOnLeaderboard
+                          ? lang === 'ar'
+                            ? 'اسمك ظاهر في لوحة الصدارة'
+                            : 'Your name is visible on leaderboards'
+                          : lang === 'ar'
+                            ? 'اسمك مخفي عن لوحة الصدارة'
+                            : 'Your name is hidden from leaderboards'}
+                      </div>
+                      <p className="opacity-70 mt-0.5">
+                        {lang === 'ar'
+                          ? 'لا نعرض اسم أي لاعب إلا بموافقته — يمكنك الإظهار أو الإخفاء في أي لحظة'
+                          : 'Names are hidden by default — opt in anytime and turn off whenever you want'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="shrink-0" data-testid="leaderboard-optin-toggle">
+                    <SquashSwitch
+                      checked={Boolean(profile.showOnLeaderboard)}
+                      onChange={async (checked) => {
+                        await onToggleLeaderboardOptIn(checked);
+                        if (serverConnected) {
+                          loadBoard(selectedGame, scope);
+                        }
+                      }}
+                      label=""
+                      accent="emerald"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center justify-between gap-2">
               <div className="inline-flex rounded-xl border border-current/15 overflow-hidden text-xs font-extrabold">
                 <button

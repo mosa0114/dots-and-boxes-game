@@ -12,6 +12,9 @@ import {
   Eye,
   Sparkles,
   Bot,
+  UserPlus,
+  UserMinus,
+  Users,
 } from 'lucide-react';
 import { CHESS_CLOCK_PRESETS, PEN_COLORS, PRESET_GRIDS, XO_MODE_PRESETS } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
@@ -29,6 +32,11 @@ interface OnlineLobbyProps {
   transportMode?: TransportMode;
   onUpdateProfile: (patch: { name?: string; initial?: string; color?: string }) => void;
   onUpdateSettings: (patch: Partial<RoomSettings>) => void;
+  onAddBotPlayer?: () => void;
+  onRemovePlayer?: (playerId: string) => void;
+  onOpenInviteFriends?: () => void;
+  onAddFriendPlayer?: (player: { guestId: string; name: string; initial: string; color: string }) => void;
+  friendIds?: string[];
   onToggleSpectatorQueue?: () => void;
   onPlayBotFallback?: () => void;
   onStartGame: () => void;
@@ -45,6 +53,11 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   transportMode = 'socket',
   onUpdateProfile,
   onUpdateSettings,
+  onAddBotPlayer,
+  onRemovePlayer,
+  onOpenInviteFriends,
+  onAddFriendPlayer,
+  friendIds = [],
   onToggleSpectatorQueue,
   onPlayBotFallback,
   onStartGame,
@@ -204,6 +217,17 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           </div>
 
           <div className="flex flex-wrap gap-2">
+            {onOpenInviteFriends && (
+              <button
+                type="button"
+                data-testid="lobby-invite-friends-btn"
+                onClick={onOpenInviteFriends}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-violet-700 cursor-pointer"
+              >
+                <Users className="h-3.5 w-3.5" />
+                {lang === 'ar' ? 'دعوة صديق' : 'Invite Friend'}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleCopy}
@@ -275,25 +299,51 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
 
       {/* Players Roster */}
       <section className={`rounded-xl border p-4 space-y-2.5 ${cardCls}`}>
-        <div className="flex items-center justify-between text-xs font-bold opacity-80">
-          <span>
-            {room.players.length} / {room.settings.maxPlayers} {t.playersUnit}
-          </span>
-          {room.players.length < 2 && (
-            <span
-              className={`animate-pulse ${isChalk ? 'text-amber-300' : 'text-amber-700'}`}
-            >
-              {t.waitingPlayers}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+          <div className="flex items-center gap-2 opacity-85">
+            <span>
+              {room.players.length} / {room.settings.maxPlayers} {t.playersUnit}
             </span>
-          )}
+            {room.players.length >= 2 && room.players.length < room.settings.maxPlayers && (
+              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300">
+                {lang === 'ar' ? 'جاهز للبدء بالعدد الحالي' : 'Ready to start now'}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {isHost && onAddBotPlayer && room.players.length < room.settings.maxPlayers && (
+              <button
+                type="button"
+                data-testid="lobby-add-bot-btn"
+                onClick={onAddBotPlayer}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+                  isChalk
+                    ? 'border-amber-300/45 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
+                    : 'border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100'
+                }`}
+              >
+                <Bot className="h-3.5 w-3.5" />
+                <span>{lang === 'ar' ? '+ إضافة بوت للمقعد الفارغ' : '+ Add AI Bot'}</span>
+              </button>
+            )}
+            {room.players.length < 2 && (
+              <span
+                className={`animate-pulse ${isChalk ? 'text-amber-300' : 'text-amber-700'}`}
+              >
+                {t.waitingPlayers}
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="space-y-2">
           {room.players.map((p) => {
             const isMe = p.id === myPlayerId;
+            const isAlreadyFriend = Boolean(p.guestId && friendIds.includes(p.guestId.toUpperCase()));
             return (
               <div
                 key={p.id}
+                data-testid={`lobby-player-row-${p.id}`}
                 className={`rounded-xl border p-3 ${
                   isChalk ? 'border-white/15 bg-black/20' : 'border-slate-200 bg-white'
                 }`}
@@ -307,8 +357,20 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       {p.initial}
                     </span>
                     <div>
-                      <div className="flex items-center gap-1.5 text-sm font-bold">
+                      <div className="flex flex-wrap items-center gap-1.5 text-sm font-bold">
                         <span>{p.name}</span>
+                        {p.isBot && (
+                          <span
+                            className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] ${
+                              isChalk
+                                ? 'bg-violet-400/20 text-violet-200'
+                                : 'bg-violet-100 text-violet-800'
+                            }`}
+                          >
+                            <Bot className="h-3 w-3" />
+                            {lang === 'ar' ? 'بوت ذكي' : 'AI Bot'}
+                          </span>
+                        )}
                         {p.isHost && (
                           <span
                             className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] ${
@@ -350,7 +412,13 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                               p.connected ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
                             }`}
                           />
-                          {p.connected ? t.onlineBadge : t.offlineBadge}
+                          {p.isBot
+                            ? lang === 'ar'
+                              ? 'جاهز دائماً'
+                              : 'Always Ready'
+                            : p.connected
+                              ? t.onlineBadge
+                              : t.offlineBadge}
                         </span>
                         {room.seriesStats?.[p.id]?.gamesPlayed ? (
                           <span className="opacity-75">
@@ -361,6 +429,46 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                         ) : null}
                       </div>
                     </div>
+                  </div>
+
+                  {/* Quick Per-Seat Actions: Add Friend or Host Remove Bot / Missing Player */}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!isMe && !p.isBot && p.guestId && onAddFriendPlayer && (
+                      <button
+                        type="button"
+                        disabled={isAlreadyFriend}
+                        onClick={() =>
+                          onAddFriendPlayer({
+                            guestId: p.guestId!,
+                            name: p.name,
+                            initial: p.initial,
+                            color: p.color,
+                          })
+                        }
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition cursor-pointer ${
+                          isAlreadyFriend
+                            ? 'bg-emerald-500/15 text-emerald-600 cursor-default'
+                            : isChalk
+                              ? 'bg-white/10 text-amber-200 hover:bg-white/20'
+                              : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+                        }`}
+                      >
+                        {isAlreadyFriend ? <Check className="h-3 w-3" /> : <UserPlus className="h-3 w-3" />}
+                        <span>{isAlreadyFriend ? (lang === 'ar' ? 'صديق' : 'Friend') : (lang === 'ar' ? 'صديق' : 'Add')}</span>
+                      </button>
+                    )}
+                    {isHost && !p.isHost && onRemovePlayer && (
+                      <button
+                        type="button"
+                        data-testid={`lobby-remove-player-${p.id}`}
+                        onClick={() => onRemovePlayer(p.id)}
+                        title={lang === 'ar' ? 'إزالة من الغرفة' : 'Remove from room'}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-300/60 bg-rose-500/10 px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-500/20 cursor-pointer"
+                      >
+                        <UserMinus className="h-3 w-3" />
+                        <span>{lang === 'ar' ? 'إزالة' : 'Remove'}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -593,6 +701,39 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                       }`}
                     >
                       {g.id}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Flexible Max Players Control inside Lobby (2 / 3 / 4 seats for 2-4P games!) */}
+          {room.settings.gameType !== 'chess' && room.settings.gameType !== 'xo' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 border-current/10 text-xs">
+              <span className="font-bold opacity-80">
+                {lang === 'ar' ? 'عدد المقاعد بالغرفة' : 'Room Seats'}
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {[2, 3, 4].map((cnt) => {
+                  const active = (room.settings.maxPlayers || 2) === cnt;
+                  const tooSmall = cnt < room.players.length;
+                  return (
+                    <button
+                      key={`seats-${cnt}`}
+                      type="button"
+                      disabled={tooSmall}
+                      data-testid={`lobby-max-players-${cnt}`}
+                      onClick={() => onUpdateSettings({ maxPlayers: cnt })}
+                      className={`rounded-md border px-2.5 py-1 font-semibold transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                        active
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : isChalk
+                            ? 'border-white/20 bg-white/10'
+                            : 'border-slate-300 bg-white'
+                      }`}
+                    >
+                      {cnt} {lang === 'ar' ? 'لاعبين' : 'P'}
                     </button>
                   );
                 })}

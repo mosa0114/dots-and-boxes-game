@@ -26,6 +26,7 @@ import {
   type GuestProfile,
 } from '../guestProfile';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
+import { SquashSwitch } from './MicroInteractions';
 
 interface ProfileModalProps {
   profile: GuestProfile;
@@ -34,6 +35,7 @@ interface ProfileModalProps {
   initialEditing?: boolean;
   onUpdateProfile?: (patch: { name?: string; initial?: string; color?: string }) => void;
   onRestoreProfile?: (profile: GuestProfile) => void;
+  onToggleLeaderboardOptIn?: (enabled: boolean) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -44,6 +46,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   initialEditing = false,
   onUpdateProfile,
   onRestoreProfile,
+  onToggleLeaderboardOptIn,
   onClose,
 }) => {
   const t = TRANSLATIONS[lang];
@@ -58,6 +61,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [editColor, setEditColor] = useState(profile.color || PEN_COLORS[0].hex);
   const [savedFeedback, setSavedFeedback] = useState(false);
   const [showBackup, setShowBackup] = useState(false);
+  const [copiedFriendId, setCopiedFriendId] = useState(false);
   const [copiedBackup, setCopiedBackup] = useState(false);
   const [restoreInput, setRestoreInput] = useState('');
   const [restoreStatus, setRestoreStatus] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -160,10 +164,31 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] opacity-70">
-                <code dir="ltr" className="font-mono font-bold">
-                  {profile.guestId}
-                </code>
+              <div className="flex items-center gap-1.5 text-[11px] opacity-75">
+                <button
+                  type="button"
+                  data-testid="profile-copy-friend-id"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(profile.guestId);
+                      setCopiedFriendId(true);
+                      window.setTimeout(() => setCopiedFriendId(false), 1600);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-current/15 px-1.5 py-0.5 hover:bg-current/5 cursor-pointer"
+                  title={lang === 'ar' ? 'نسخ كود الصداقة' : 'Copy Friend Code'}
+                >
+                  <code dir="ltr" className="font-mono font-bold">
+                    {profile.guestId}
+                  </code>
+                  {copiedFriendId ? (
+                    <Check className="h-3 w-3 text-emerald-500" />
+                  ) : (
+                    <Copy className="h-3 w-3 opacity-70" />
+                  )}
+                </button>
                 <span>•</span>
                 <span className="inline-flex items-center gap-0.5 font-black text-amber-500">
                   <Coins className="h-3 w-3" /> {profile.coins}
@@ -202,6 +227,37 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Opt-in Leaderboard Privacy Toggle */}
+        {onToggleLeaderboardOptIn && (
+          <div
+            className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 ${
+              isChalk ? 'border-white/15 bg-black/20' : 'border-slate-200 bg-slate-50/80'
+            }`}
+          >
+            <div className="text-xs leading-snug">
+              <div className="font-bold">
+                {lang === 'ar' ? 'إظهار اسمي في لوحة الصدارة' : 'Show my name on Leaderboards'}
+              </div>
+              <div className="text-[11px] opacity-70">
+                {profile.showOnLeaderboard
+                  ? lang === 'ar'
+                    ? 'مفعّل — يمكنك إيقافه لإخفاء اسمك فوراً'
+                    : 'Enabled — toggle off anytime to hide your name'
+                  : lang === 'ar'
+                    ? 'مخفي افتراضياً حفاظاً على خصوصيتك'
+                    : 'Hidden by default for your privacy'}
+              </div>
+            </div>
+            <SquashSwitch
+              testId="profile-leaderboard-optin"
+              checked={Boolean(profile.showOnLeaderboard)}
+              onChange={(v) => onToggleLeaderboardOptIn(v)}
+              label=""
+              accent="emerald"
+            />
+          </div>
+        )}
 
         {/* Inline Editable Identity Form */}
         {editing && onUpdateProfile && (

@@ -78,7 +78,7 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
       setLiveDotsClock(null);
       return;
     }
-    if (state.status !== 'playing' || !dotsClockUpdatedAt || !currentPlayer) {
+    if (state.status !== 'playing' || !dotsClockUpdatedAt || !currentPlayer || isAIThinking) {
       setLiveDotsClock(dotsClockMsByPlayer);
       return;
     }
@@ -105,12 +105,13 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
     dotsClockUpdatedAt,
     state.status,
     currentPlayer?.id,
+    isAIThinking,
     serverClockOffsetMs,
     onDotsClockExpired,
   ]);
 
   useEffect(() => {
-    if (!turnDeadline || state.status !== 'playing') {
+    if (!turnDeadline || state.status !== 'playing' || isAIThinking) {
       setRemainingSec(null);
       return;
     }
@@ -120,9 +121,9 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
       setRemainingSec((prev) => (prev === secs ? prev : secs));
     };
     update();
-    const timer = setInterval(update, 300);
+    const timer = setInterval(update, 250);
     return () => clearInterval(timer);
-  }, [turnDeadline, serverClockOffsetMs, state.status]);
+  }, [turnDeadline, serverClockOffsetMs, state.status, isAIThinking]);
 
   const isMyTurn = myPlayerId ? currentPlayer?.id === myPlayerId : true;
   const hasSeriesHistory = Boolean(
@@ -143,7 +144,7 @@ export const ScoreBar: React.FC<ScoreBarProps> = ({
   const soloLeaderId = leaders.length === 1 ? leaders[0].id : null;
 
   const showTurnRow =
-    state.status === 'playing' && (!hideTurnBar || Boolean(toastText) || remainingSec !== null || inCheck);
+    state.status === 'playing' && (!hideTurnBar || Boolean(toastText) || inCheck);
 
   if (!hasSeriesHistory && compactMode && !showTurnRow) {
     return null;

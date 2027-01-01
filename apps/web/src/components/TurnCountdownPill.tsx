@@ -4,32 +4,43 @@ import type { Lang } from '../i18n';
 
 interface TurnCountdownPillProps {
   deadline?: number | null;
+  serverClockOffsetMs?: number;
+  active?: boolean;
   lang: Lang;
   darkSurface?: boolean;
 }
 
-/** Lightweight 250ms live Anti-AFK turn countdown pill for online card & board matches */
+/** Server-clock-synced 250ms live Anti-AFK / turn countdown pill */
 export const TurnCountdownPill: React.FC<TurnCountdownPillProps> = ({
   deadline = null,
+  serverClockOffsetMs = 0,
+  active = true,
   lang,
   darkSurface = true,
 }) => {
+  const computeSec = (dl: number | null | undefined, offset: number): number | null => {
+    if (!dl || !active) return null;
+    const now = Date.now() + offset;
+    return Math.max(0, Math.ceil((dl - now) / 1000));
+  };
+
   const [secLeft, setSecLeft] = useState<number | null>(() =>
-    deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : null,
+    computeSec(deadline, serverClockOffsetMs),
   );
 
   useEffect(() => {
-    if (!deadline) {
+    if (!deadline || !active) {
       setSecLeft(null);
       return;
     }
     const tick = () => {
-      setSecLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+      const next = computeSec(deadline, serverClockOffsetMs);
+      setSecLeft((prev) => (prev === next ? prev : next));
     };
     tick();
     const id = window.setInterval(tick, 250);
     return () => window.clearInterval(id);
-  }, [deadline]);
+  }, [deadline, serverClockOffsetMs, active]);
 
   if (secLeft === null) return null;
 

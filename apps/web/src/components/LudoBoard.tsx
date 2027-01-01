@@ -25,6 +25,7 @@ interface LudoBoardProps {
   aiThinking?: boolean;
   spectatorMode?: boolean;
   turnDeadline?: number | null;
+  serverClockOffsetMs?: number;
 }
 
 const CELL = 60; // 15 * 60 = 900x900 SVG viewBox
@@ -232,6 +233,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
   aiThinking = false,
   spectatorMode = false,
   turnDeadline = null,
+  serverClockOffsetMs = 0,
 }) => {
   const isChalk = theme === 'chalkboard';
   const [diceRolling, setDiceRolling] = useState(false);
@@ -466,7 +468,13 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
               ? '👑 كلاسيك (4 قطع للفوز)'
               : '👑 Classic (4 home to win)'}
         </span>
-        <TurnCountdownPill deadline={turnDeadline} lang={lang} darkSurface={isChalk} />
+        <TurnCountdownPill
+          deadline={turnDeadline}
+          serverClockOffsetMs={serverClockOffsetMs}
+          active={state.status === 'playing'}
+          lang={lang}
+          darkSurface={isChalk}
+        />
       </div>
 
       {/* Player Seat Cards */}
