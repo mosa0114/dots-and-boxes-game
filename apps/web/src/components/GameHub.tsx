@@ -16,6 +16,7 @@ interface GameHubProps {
   guestProfile: GuestProfile;
   serverConnected: boolean;
   publicRoomsCount?: number;
+  pendingFriendRequestsCount?: number;
   quickJoinError?: string | null;
   quickJoinBusy?: boolean;
   onSelectGame: (game: GameType) => void;
@@ -231,6 +232,7 @@ export const GameHub: React.FC<GameHubProps> = ({
   guestProfile,
   serverConnected,
   publicRoomsCount = 0,
+  pendingFriendRequestsCount = 0,
   quickJoinError = null,
   quickJoinBusy = false,
   onSelectGame,
@@ -484,9 +486,17 @@ export const GameHub: React.FC<GameHubProps> = ({
         >
           <Users className="h-4 w-4 text-violet-500 shrink-0" />
           <span className="whitespace-nowrap">{lang === 'ar' ? 'الأصدقاء' : 'Friends'}</span>
-          {guestProfile.friends.length > 0 && (
+          {guestProfile.friends.length > 0 && pendingFriendRequestsCount === 0 && (
             <span className="rounded-full bg-violet-600 px-1.5 py-0.2 text-[10px] font-black text-white">
               {guestProfile.friends.length}
+            </span>
+          )}
+          {pendingFriendRequestsCount > 0 && (
+            <span
+              data-testid="hub-friend-requests-badge"
+              className="absolute -top-1.5 -end-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black text-white shadow animate-pulse"
+            >
+              {pendingFriendRequestsCount}
             </span>
           )}
         </MagneticButton>

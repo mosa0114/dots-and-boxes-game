@@ -77,7 +77,7 @@ import {
   type RoomTransport,
 } from './roomTransport';
 import {
-  addFriendToProfile,
+  blockPlayerInProfile,
   claimDailyLoginReward,
   claimDailyQuestReward,
   clearGuestFields,
@@ -87,6 +87,8 @@ import {
   recordRecentOnlinePlayers,
   removeFriendFromProfile,
   setLeaderboardOptIn,
+  syncFriendsFromCloud,
+  unblockPlayerInProfile,
   updateGuestIdentity,
   type GuestProfile,
 } from './guestProfile';
@@ -98,11 +100,18 @@ import {
   type PublicRoomListing,
 } from './firebaseLeaderboard';
 import {
+  acceptFriendRequest,
+  declineOrCancelFriendRequest,
   dismissDirectInvite,
   publishMyPresence,
   sendDirectRoomInvite,
+  sendFriendRequest,
   subscribeIncomingInvites,
+  subscribeSocialGraph,
+  unfriendMutual,
   type DirectRoomInvite,
+  type IncomingFriendRequest,
+  type OutgoingFriendRequest,
 } from './firebaseSocial';
 import { VoiceChatManager, type VoiceStateSnapshot } from './voiceChat';
 import { disposeAIWorker, requestAIMove } from './aiClient';
@@ -347,7 +356,11 @@ export const App: React.FC = () => {
   const [hubQuickJoinBusy, setHubQuickJoinBusy] = useState(false);
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [incomingInvites, setIncomingInvites] = useState<DirectRoomInvite[]>([]);
+  const [incomingFriendRequests, setIncomingFriendRequests] = useState<IncomingFriendRequest[]>([]);
+  const [outgoingFriendRequests, setOutgoingFriendRequests] = useState<OutgoingFriendRequest[]>([]);
+  const [socialPermissionDenied, setSocialPermissionDenied] = useState(false);
   const seenInviteIdsRef = useRef<Set<string>>(new Set());
+  const seenFriendReqIdsRef = useRef<Set<string>>(new Set());
   const [pendingExitAction, setPendingExitAction] = useState<(() => void) | null>(null);
   const [lobbySwitchNotice, setLobbySwitchNotice] = useState<string | null>(null);
   const [dotsHintMove, setDotsHintMove] = useState<Move | null>(null);
@@ -2475,7 +2488,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (transportMode !== 'firebase' || !serverConnected || !guestProfile.guestId) return;
-    return subscribeIncomingInvites(guestProfile.guestId, (invites) => {
+    return subscribeIncomingInvites(guestProfile.guestId, guestProfile.blockedIds, (invites) => {
       setIncomingInvites(invites);
       for (const inv of invites) {
         if (!seenInviteIdsRef.current.has(inv.id)) {
@@ -2484,7 +2497,31 @@ export const App: React.FC = () => {
         }
       }
     });
-  }, [transportMode, serverConnected, guestProfile.guestId]);
+  }, [transportMode, serverConnected, guestProfile.guestId, guestProfile.blockedIds]);
+
+  // Live Mutual Friends + Incoming/Outgoing Friend Requests Sync
+  useEffect(() => {
+    if (transportMode !== 'firebase' || !serverConnected || !guestProfile.guestId) return;
+    return subscribeSocialGraph(guestProfile.guestId, guestProfile.blockedIds, (snap) => {
+      setSocialPermissionDenied(Boolean(snap.permissionDenied));
+      setIncomingFriendRequests(snap.incoming);
+      setOutgoingFriendRequests(snap.outgoing);
+      if (!snap.permissionDenied) {
+        setGuestProfile((prev) => {
+          const prevKey = prev.friends.map((f) => `${f.guestId}:${f.name}`).join('|');
+          const nextKey = snap.friends.map((f) => `${f.guestId}:${f.name}`).join('|');
+          if (prevKey === nextKey) return prev;
+          return syncFriendsFromCloud(snap.friends);
+        });
+      }
+      for (const req of snap.incoming) {
+        if (!seenFriendReqIdsRef.current.has(req.fromGuestId)) {
+          seenFriendReqIdsRef.current.add(req.fromGuestId);
+          playNotifyChime();
+        }
+      }
+    });
+  }, [transportMode, serverConnected, guestProfile.guestId, guestProfile.blockedIds]);
 
   // Remember recent online players so you can add them as Friends in 1 tap!
   useEffect(() => {
@@ -2603,6 +2640,56 @@ export const App: React.FC = () => {
       onToggleMute={toggleMute}
     >
       {/* Non-intrusive Service Worker Update Banner */}
+      {/* Live Incoming Friend Request Toast (Accept or Decline right away from anywhere!) */}
+      {incomingFriendRequests.length > 0 && !inActiveMatch && !friendsOpen && (
+        <div
+          data-testid="incoming-friend-request-banner"
+          className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3.5 py-2.5 text-xs font-bold shadow-md ${
+            isChalk
+              ? 'border-violet-400/60 bg-violet-500/20 text-violet-50'
+              : 'border-violet-300 bg-violet-50 text-violet-950'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Users className="h-4 w-4 shrink-0 text-violet-600" />
+            <span className="leading-snug">
+              {lang === 'ar'
+                ? `أرسل لك «${incomingFriendRequests[0].fromName}» طلب صداقة`
+                : `${incomingFriendRequests[0].fromName} sent you a friend request`}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="banner-accept-friend-btn"
+              onClick={async () => {
+                const req = incomingFriendRequests[0];
+                const ok = await acceptFriendRequest(guestProfile, req);
+                if (ok) playNotifyChime();
+              }}
+              className="btn-game-success rounded-lg px-3 py-1.5 text-xs font-extrabold cursor-pointer"
+            >
+              {lang === 'ar' ? 'قبول' : 'Accept'}
+            </button>
+            <button
+              type="button"
+              data-testid="banner-decline-friend-btn"
+              onClick={() =>
+                declineOrCancelFriendRequest(
+                  guestProfile.guestId,
+                  incomingFriendRequests[0].fromGuestId,
+                )
+              }
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
+                isChalk ? 'border-white/20 hover:bg-white/10' : 'border-slate-300 bg-white hover:bg-slate-100'
+              }`}
+            >
+              {lang === 'ar' ? 'رفض' : 'Decline'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Live Incoming Direct Room Invite Toast (1-tap Join from a Friend!) */}
       {incomingInvites.length > 0 && !inActiveMatch && (
         <div
@@ -2736,6 +2823,7 @@ export const App: React.FC = () => {
             guestProfile={guestProfile}
             serverConnected={serverConnected}
             publicRoomsCount={publicRooms.length}
+            pendingFriendRequestsCount={incomingFriendRequests.length}
             quickJoinError={hubQuickJoinError}
             quickJoinBusy={hubQuickJoinBusy}
             onClearQuickJoinError={() => setHubQuickJoinError(null)}
@@ -2853,11 +2941,23 @@ export const App: React.FC = () => {
             onAddBotPlayer={() => transportRef.current?.addBotPlayer()}
             onRemovePlayer={(pid) => transportRef.current?.removePlayer(pid)}
             onOpenInviteFriends={() => setFriendsOpen(true)}
-            onAddFriendPlayer={(pl) => {
-              setGuestProfile(addFriendToProfile(pl));
-              playNotifyChime();
+            onAddFriendPlayer={async (pl) => {
+              const res = await sendFriendRequest(guestProfile, pl.guestId, pl);
+              if (res.ok) {
+                playNotifyChime();
+                showToast(
+                  res.status === 'auto_accepted'
+                    ? lang === 'ar'
+                      ? `أصبحتما أصدقاء مع ${pl.name}`
+                      : `Now friends with ${pl.name}`
+                    : lang === 'ar'
+                      ? `تم إرسال طلب صداقة إلى ${pl.name}`
+                      : `Friend request sent to ${pl.name}`,
+                );
+              }
             }}
             friendIds={guestProfile.friends.map((f) => f.guestId)}
+            outgoingRequestIds={outgoingFriendRequests.map((r) => r.toGuestId)}
             onToggleSpectatorQueue={() => transportRef.current?.toggleSpectatorQueue()}
             onPlayBotFallback={() => {
               const gType = normalizeGameType(onlineRoom.settings.gameType);
@@ -4183,11 +4283,32 @@ export const App: React.FC = () => {
               ? { code: onlineRoom.code, gameType: normalizeGameType(onlineRoom.settings.gameType) }
               : null
           }
-          onAddFriend={(fr) => {
-            setGuestProfile(addFriendToProfile(fr));
-            playNotifyChime();
+          incomingRequests={incomingFriendRequests}
+          outgoingRequests={outgoingFriendRequests}
+          socialPermissionDenied={socialPermissionDenied}
+          onSendFriendRequest={async (code, hint) => {
+            const res = await sendFriendRequest(guestProfile, code, hint);
+            if (res.ok) playNotifyChime();
+            return res;
           }}
-          onRemoveFriend={(gid) => setGuestProfile(removeFriendFromProfile(gid))}
+          onAcceptRequest={async (req) => {
+            const ok = await acceptFriendRequest(guestProfile, req);
+            if (ok) playNotifyChime();
+            return ok;
+          }}
+          onDeclineOrCancelRequest={(otherGid) =>
+            declineOrCancelFriendRequest(guestProfile.guestId, otherGid)
+          }
+          onUnfriend={async (friendGid) => {
+            const ok = await unfriendMutual(guestProfile.guestId, friendGid);
+            setGuestProfile(removeFriendFromProfile(friendGid));
+            return ok;
+          }}
+          onBlockPlayer={async (gid) => {
+            await unfriendMutual(guestProfile.guestId, gid);
+            setGuestProfile(blockPlayerInProfile(gid));
+          }}
+          onUnblockPlayer={(gid) => setGuestProfile(unblockPlayerInProfile(gid))}
           onInviteFriend={async (targetGid) => {
             if (!onlineRoom) return false;
             const ok = await sendDirectRoomInvite(

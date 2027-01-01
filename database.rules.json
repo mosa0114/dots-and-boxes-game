@@ -21,6 +21,30 @@
         ".write": "$guestId.matches(/^G-[A-F0-9]{6}$/) && (!newData.exists() || (newData.hasChildren(['guestId', 'name', 'updatedAt']) && newData.child('guestId').val() === $guestId && newData.child('name').isString() && newData.child('name').val().length <= 24))"
       }
     },
+    "friends": {
+      "$guestId": {
+        ".read": "$guestId.matches(/^G-[A-F0-9]{6}$/)",
+        "$friendId": {
+          ".write": "$guestId.matches(/^G-[A-F0-9]{6}$/) && $friendId.matches(/^G-[A-F0-9]{6}$/) && $guestId !== $friendId && (!newData.exists() || (newData.hasChildren(['guestId', 'name', 'since']) && newData.child('guestId').val() === $friendId && newData.child('name').isString() && newData.child('name').val().length <= 24))"
+        }
+      }
+    },
+    "friendRequests": {
+      "$recipientId": {
+        ".read": "$recipientId.matches(/^G-[A-F0-9]{6}$/)",
+        "$senderId": {
+          ".write": "$recipientId.matches(/^G-[A-F0-9]{6}$/) && $senderId.matches(/^G-[A-F0-9]{6}$/) && $recipientId !== $senderId && (!newData.exists() || (newData.hasChildren(['fromGuestId', 'fromName', 'ts']) && newData.child('fromGuestId').val() === $senderId && newData.child('fromName').isString() && newData.child('fromName').val().length <= 24))"
+        }
+      }
+    },
+    "sentRequests": {
+      "$senderId": {
+        ".read": "$senderId.matches(/^G-[A-F0-9]{6}$/)",
+        "$recipientId": {
+          ".write": "$senderId.matches(/^G-[A-F0-9]{6}$/) && $recipientId.matches(/^G-[A-F0-9]{6}$/) && $senderId !== $recipientId && (!newData.exists() || (newData.hasChildren(['toGuestId', 'toName', 'ts']) && newData.child('toGuestId').val() === $recipientId && newData.child('toName').isString() && newData.child('toName').val().length <= 24))"
+        }
+      }
+    },
     "invites": {
       "$guestId": {
         ".read": "$guestId.matches(/^G-[A-F0-9]{6}$/)",

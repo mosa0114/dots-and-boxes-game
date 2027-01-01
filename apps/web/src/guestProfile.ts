@@ -451,6 +451,7 @@ export interface GuestProfile {
   showOnLeaderboard: boolean;
   friends: FriendRecord[];
   recentPlayers: FriendRecord[];
+  blockedIds: string[];
   coins: number;
   loginStreak: LoginStreakState;
   dailyQuests: DailyQuestsState;
@@ -504,6 +505,7 @@ function createFreshProfile(): GuestProfile {
     showOnLeaderboard: false,
     friends: [],
     recentPlayers: [],
+    blockedIds: [],
     coins: 150, // Welcome starter coins
     loginStreak: { count: 0, lastClaimDate: null },
     dailyQuests: generateDailyQuests(getTodayDateKey()),
@@ -661,6 +663,17 @@ function normalizeProfile(parsed: Partial<GuestProfile>): GuestProfile {
     return out;
   };
 
+  const blockedIds: string[] = Array.isArray(parsed.blockedIds)
+    ? Array.from(
+        new Set(
+          parsed.blockedIds
+            .filter((x): x is string => typeof x === 'string' && /^G-[A-F0-9]{6}$/i.test(x.trim()))
+            .map((x) => x.trim().toUpperCase())
+            .filter((x) => x !== safeGuestId),
+        ),
+      ).slice(0, 100)
+    : [];
+
   return {
     guestId: safeGuestId,
     name: sanitizeDisplayText(typeof parsed.name === 'string' ? parsed.name : '', 18),
@@ -669,6 +682,7 @@ function normalizeProfile(parsed: Partial<GuestProfile>): GuestProfile {
     showOnLeaderboard: parsed.showOnLeaderboard === true,
     friends: normalizeFriendList(parsed.friends, 60),
     recentPlayers: normalizeFriendList(parsed.recentPlayers, 15),
+    blockedIds,
     coins,
     loginStreak,
     dailyQuests,
@@ -1040,6 +1054,36 @@ export function removeFriendFromProfile(guestId: string): GuestProfile {
   return saveGuestProfile({
     ...current,
     friends: current.friends.filter((f) => f.guestId !== gid),
+  });
+}
+
+export function syncFriendsFromCloud(cloudFriends: FriendRecord[]): GuestProfile {
+  const current = loadGuestProfile();
+  const blocked = new Set(current.blockedIds);
+  const clean = cloudFriends.filter((f) => !blocked.has(f.guestId) && f.guestId !== current.guestId);
+  return saveGuestProfile({
+    ...current,
+    friends: clean.slice(0, 60),
+  });
+}
+
+export function blockPlayerInProfile(guestId: string): GuestProfile {
+  const current = loadGuestProfile();
+  const gid = guestId.trim().toUpperCase();
+  if (!/^G-[A-F0-9]{6}$/.test(gid) || gid === current.guestId) return current;
+  return saveGuestProfile({
+    ...current,
+    friends: current.friends.filter((f) => f.guestId !== gid),
+    blockedIds: Array.from(new Set([gid, ...current.blockedIds])).slice(0, 100),
+  });
+}
+
+export function unblockPlayerInProfile(guestId: string): GuestProfile {
+  const current = loadGuestProfile();
+  const gid = guestId.trim().toUpperCase();
+  return saveGuestProfile({
+    ...current,
+    blockedIds: current.blockedIds.filter((id) => id !== gid),
   });
 }
 

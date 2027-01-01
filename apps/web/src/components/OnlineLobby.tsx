@@ -37,6 +37,7 @@ interface OnlineLobbyProps {
   onOpenInviteFriends?: () => void;
   onAddFriendPlayer?: (player: { guestId: string; name: string; initial: string; color: string }) => void;
   friendIds?: string[];
+  outgoingRequestIds?: string[];
   onToggleSpectatorQueue?: () => void;
   onPlayBotFallback?: () => void;
   onStartGame: () => void;
@@ -58,6 +59,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
   onOpenInviteFriends,
   onAddFriendPlayer,
   friendIds = [],
+  outgoingRequestIds = [],
   onToggleSpectatorQueue,
   onPlayBotFallback,
   onStartGame,
@@ -339,7 +341,9 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
         <div className="space-y-2">
           {room.players.map((p) => {
             const isMe = p.id === myPlayerId;
-            const isAlreadyFriend = Boolean(p.guestId && friendIds.includes(p.guestId.toUpperCase()));
+            const upperGid = p.guestId?.toUpperCase() ?? '';
+            const isAlreadyFriend = Boolean(upperGid && friendIds.includes(upperGid));
+            const isRequestPending = Boolean(upperGid && outgoingRequestIds.includes(upperGid));
             return (
               <div
                 key={p.id}
@@ -436,7 +440,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                     {!isMe && !p.isBot && p.guestId && onAddFriendPlayer && (
                       <button
                         type="button"
-                        disabled={isAlreadyFriend}
+                        disabled={isAlreadyFriend || isRequestPending}
                         onClick={() =>
                           onAddFriendPlayer({
                             guestId: p.guestId!,
@@ -448,13 +452,27 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
                         className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition cursor-pointer ${
                           isAlreadyFriend
                             ? 'bg-emerald-500/15 text-emerald-600 cursor-default'
-                            : isChalk
-                              ? 'bg-white/10 text-amber-200 hover:bg-white/20'
-                              : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+                            : isRequestPending
+                              ? 'bg-amber-500/15 text-amber-700 cursor-default'
+                              : isChalk
+                                ? 'bg-white/10 text-amber-200 hover:bg-white/20'
+                                : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
                         }`}
                       >
                         {isAlreadyFriend ? <Check className="h-3 w-3" /> : <UserPlus className="h-3 w-3" />}
-                        <span>{isAlreadyFriend ? (lang === 'ar' ? 'صديق' : 'Friend') : (lang === 'ar' ? 'صديق' : 'Add')}</span>
+                        <span>
+                          {isAlreadyFriend
+                            ? lang === 'ar'
+                              ? 'صديق'
+                              : 'Friend'
+                            : isRequestPending
+                              ? lang === 'ar'
+                                ? 'أُرسل الطلب'
+                                : 'Sent'
+                              : lang === 'ar'
+                                ? 'طلب صداقة'
+                                : 'Add'}
+                        </span>
                       </button>
                     )}
                     {isHost && !p.isHost && onRemovePlayer && (
