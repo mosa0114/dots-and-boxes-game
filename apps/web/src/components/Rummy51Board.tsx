@@ -601,8 +601,16 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
             <FirstMoveHint
               gameKey="rummy51"
               moveCount={state.moveCount}
-              textAr="اسحب ورقة من الكومة أو الأرض، ثم نزّل مجموعات 51 أو ارمِ ورقة لإنهاء دورك"
-              textEn="Draw from stock or discard, then meld 51+ points or discard a card to end your turn"
+              textAr={
+                state.turnPhase === 'play'
+                  ? 'معك 15 ورقة — نزّل مجموعات 51 نقطة أو اختر ورقة ثم اضغط «ارمِ الورقة»'
+                  : 'اسحب ورقة من الكومة أو الأرض، ثم نزّل 51 نقطة أو ارمِ ورقة لإنهاء دورك'
+              }
+              textEn={
+                state.turnPhase === 'play'
+                  ? 'You start with 15 cards — meld 51+ points or pick a card and tap Discard'
+                  : 'Draw from stock or discard, then meld 51+ points or discard a card'
+              }
               lang={lang}
               darkSurface
             />
