@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dots-and-boxes-edge",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "vars": {
+    "ALLOWED_ORIGINS": "https://mosa0114.github.io,http://localhost:5173,http://127.0.0.1:5173"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "GAME_ROOM", "class_name": "GameRoomDO" },
+      { "name": "MATCHMAKER", "class_name": "MatchmakerDO" },
+      { "name": "LEADERBOARD", "class_name": "LeaderboardDO" }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["GameRoomDO", "MatchmakerDO", "LeaderboardDO"]
+    }
+  ]
+}

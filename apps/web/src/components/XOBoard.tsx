@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import rough from 'roughjs';
 import { getNextVanishingCell, type XOMove, type XOState } from '@dots/engine';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
+import { FirstMoveHint } from './FirstMoveHint';
 
 interface XOBoardProps {
   state: XOState;
@@ -215,7 +216,15 @@ export const XOBoard: React.FC<XOBoardProps> = ({
     const targetSub = state.activeSubBoard ?? null;
 
     return (
-      <div className="flex flex-col items-center w-full" data-testid="ultimate-xo-board">
+      <div className="flex flex-col items-center gap-2 w-full" data-testid="ultimate-xo-board">
+        <FirstMoveHint
+          gameKey="ultimate-xo"
+          moveCount={state.moveCount}
+          textAr="الخانة التي تختارها تحدد للخصم اللوحة الصغيرة التي يجب أن يلعب فيها تالياً"
+          textEn="The cell you pick sends your opponent to the matching mini-board on the next turn"
+          lang={lang}
+          darkSurface={isChalk}
+        />
         <div
           dir="ltr"
           className={`grid grid-cols-3 grid-rows-3 gap-1 sm:gap-2 w-full max-w-[500px] aspect-square rounded-2xl border-2 p-1 sm:p-2 shadow-md ${

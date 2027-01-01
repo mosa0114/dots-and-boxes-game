@@ -13,6 +13,7 @@ import {
 import type { BoardTheme, Lang } from '../i18n';
 import { playDiceRoll, playLadderClimb, playPenStroke, playSnakeSlide } from '../sound';
 import { TurnCountdownPill } from './TurnCountdownPill';
+import { FirstMoveHint } from './FirstMoveHint';
 
 interface LudoBoardProps {
   state: LudoState;
@@ -439,6 +440,16 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
       data-turn-phase={state.turnPhase}
     >
       {/* Top Progress Strip + Optional Anti-AFK Timer */}
+      {!spectatorMode && (
+        <FirstMoveHint
+          gameKey="ludo"
+          moveCount={state.moveCount}
+          textAr="اضغط رمي النرد ثم المس القطعة المضيئة للتحريك — رقم 6 يخرج قطعة من القاعدة"
+          textEn="Roll the dice, then tap a glowing pawn to move — rolling a 6 releases a pawn from base"
+          lang={lang}
+          darkSurface={isChalk}
+        />
+      )}
       <div className="flex items-center justify-between gap-2">
         <span
           className={`rounded-full px-2.5 py-0.5 text-[10px] font-black border ${

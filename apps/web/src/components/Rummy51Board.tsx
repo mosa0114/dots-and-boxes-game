@@ -10,6 +10,7 @@ import type { BoardTheme, Lang } from '../i18n';
 import type { CardBackSkinId } from '../guestProfile';
 import type { Rummy51PlayerAction, SeriesPlayerStats } from '../socket';
 import { TurnCountdownPill } from './TurnCountdownPill';
+import { FirstMoveHint } from './FirstMoveHint';
 import { playCardFlip, playUnoCardSlap, playUnoShout } from '../sound';
 import {
   RummyCardBackSvg,
@@ -596,6 +597,16 @@ export const Rummy51Board: React.FC<Rummy51BoardProps> = ({
 
         {/* CENTER FELT STAGE: Stock + Discard + Clear 1-Line Step Guide + Table Melds */}
         <div className="relative z-10 w-full flex-1 flex flex-col items-center justify-center gap-2.5">
+          {!spectatorMode && (
+            <FirstMoveHint
+              gameKey="rummy51"
+              moveCount={state.moveCount}
+              textAr="اسحب ورقة من الكومة أو الأرض، ثم نزّل مجموعات 51 أو ارمِ ورقة لإنهاء دورك"
+              textEn="Draw from stock or discard, then meld 51+ points or discard a card to end your turn"
+              lang={lang}
+              darkSurface
+            />
+          )}
           {/* Center Stock & Discard Piles */}
           <div className="relative flex items-center justify-center gap-6 sm:gap-10 py-1">
             {/* 3D Ornate Stock Deck */}

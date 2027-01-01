@@ -13,10 +13,20 @@ import {
   type PlayerInput,
   type VoiceSignalPayload,
 } from './firebaseRoom';
+import { EdgeRoomController, resolveEdgeWorkerBaseUrl } from './edgeRoom';
 
-export type TransportMode = 'socket' | 'firebase';
+export type TransportMode = 'socket' | 'firebase' | 'edge';
 
 export function detectTransportMode(): TransportMode {
+  const edgeUrl = resolveEdgeWorkerBaseUrl();
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('transport') === 'edge' && edgeUrl) return 'edge';
+    if (params.get('transport') === 'firebase') return 'firebase';
+  }
+  if (import.meta.env.VITE_TRANSPORT === 'edge' && edgeUrl) {
+    return 'edge';
+  }
   if (
     import.meta.env.VITE_TRANSPORT === 'firebase' ||
     import.meta.env.VITE_TRANSPORT === 'cloud' ||
@@ -24,10 +34,8 @@ export function detectTransportMode(): TransportMode {
   ) {
     return 'firebase';
   }
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('transport') === 'firebase') return 'firebase';
-    if (window.location.hostname.endsWith('.github.io')) return 'firebase';
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.github.io')) {
+    return 'firebase';
   }
   return 'socket';
 }
@@ -80,6 +88,53 @@ export function createRoomTransport(
   mode: TransportMode,
   handlers: RoomTransportHandlers,
 ): RoomTransport {
+  if (mode === 'edge') {
+    const edgeUrl = resolveEdgeWorkerBaseUrl();
+    if (edgeUrl) {
+      const edge = new EdgeRoomController(edgeUrl, {
+        onRoomState: handlers.onRoomState,
+        onToast: handlers.onToast,
+        onReaction: handlers.onReaction,
+        onConnectionChange: handlers.onConnectionChange,
+        onRoomClosed: handlers.onRoomClosed,
+      });
+
+      return {
+        mode: 'edge',
+        peekRoomGameType: (code) => edge.peekRoomGameType(code),
+        createRoom: (player, settings) => edge.createRoom(player, settings),
+        quickMatch: (gameType, player, settings) => edge.quickMatch(gameType, player, settings),
+        joinRoom: (code, player, token) => edge.joinRoom(code, player, token),
+        joinAsSpectator: async () => ({ ok: false, error: 'ROOM_FULL' }),
+        toggleSpectatorQueue: () => {},
+        updateProfile: (patch) => edge.updateProfile(patch),
+        updateSettings: (patch) => edge.updateSettings(patch),
+        startGame: () => edge.startGame(),
+        makeMove: (move) => edge.makeMove(move),
+        makeXOMove: (move) => edge.makeXOMove(move),
+        makeChessMove: (move) => edge.makeChessMove(move),
+        resignChess: () => edge.resignChess(),
+        offerChessDraw: () => edge.offerChessDraw(),
+        respondChessDraw: (accept) => edge.respondChessDraw(accept),
+        rollSnakesDice: () => edge.rollSnakesDice(),
+        rollLudoDice: () => edge.rollLudoDice(),
+        moveLudoToken: (tokenIndex) => edge.moveLudoToken(tokenIndex),
+        unoAction: (action) => edge.unoAction(action),
+        rummy51Action: (action) => edge.rummy51Action(action),
+        claimClockTimeout: () => edge.claimClockTimeout(),
+        resetSeriesAndStart: () => edge.resetSeriesAndStart(),
+        sendReaction: (emoji) => edge.sendReaction(emoji),
+        sendChat: (text) => edge.sendChat(text),
+        setVoiceActive: () => {},
+        sendVoiceSignal: () => {},
+        requestRematch: () => edge.requestRematch(),
+        returnToLobby: () => edge.returnToLobby(),
+        leaveRoom: () => edge.leaveRoom(),
+        dispose: () => edge.destroy(),
+      };
+    }
+  }
+
   if (mode === 'firebase') {
     const fb = new FirebaseRoomController({
       onRoomState: handlers.onRoomState,

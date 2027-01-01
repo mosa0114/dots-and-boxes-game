@@ -12,3 +12,5 @@ dist/
 coverage/
 .vite/
 *.tsbuildinfo
+.agents/
+.wrangler/
