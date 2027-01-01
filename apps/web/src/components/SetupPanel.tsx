@@ -38,6 +38,14 @@ import type { RoomSettings } from '../socket';
 import type { TransportMode } from '../roomTransport';
 import { normalizeRoomCode } from '../firebaseRoom';
 import type { GuestProfile } from '../guestProfile';
+import { GAME_REGISTRY_MAP } from '../gameRegistry';
+import {
+  ElasticTabs,
+  MagneticButton,
+  MorphProgressButton,
+  SquashSwitch,
+  VelocitySlider,
+} from './MicroInteractions';
 
 export type SetupMode = 'online' | 'ai' | 'local';
 
@@ -649,34 +657,37 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
         )}
       </div>
 
-      {/* Mode Tabs (Clean 3-segment strip) */}
-      <div className="grid grid-cols-3 gap-2">
-        {(
-          [
-            { id: 'online', label: t.modeOnline, icon: Globe },
-            { id: 'ai', label: t.modeAI, icon: Bot },
-            { id: 'local', label: t.modeLocal, icon: Users },
-          ] as const
-        ).map(({ id, label, icon: Icon }) => {
-          const active = mode === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                setMode(id);
-                setValidationError(null);
-              }}
-              className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs sm:text-sm transition cursor-pointer ${
-                active ? chipActive : chipInactive
-              }`}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span>{label}</span>
-            </button>
-          );
-        })}
+      {/* Crisp 1-Line Game Explanation Pill (Zero Wall-of-Text!) */}
+      <div
+        data-testid="setup-one-line-guide"
+        className={`rounded-xl border px-3 py-2 text-xs font-semibold flex items-center gap-2 ${
+          isChalk
+            ? 'border-white/10 bg-black/25 text-amber-100'
+            : 'border-blue-100 bg-blue-50/70 text-slate-700'
+        }`}
+      >
+        <span className="text-base shrink-0">{GAME_REGISTRY_MAP[activeGame]?.emoji}</span>
+        <span className="truncate">
+          {lang === 'ar'
+            ? GAME_REGISTRY_MAP[activeGame]?.quickRuleAr
+            : GAME_REGISTRY_MAP[activeGame]?.quickRuleEn}
+        </span>
       </div>
+
+      {/* Elastic Stretching Mode Tabs */}
+      <ElasticTabs
+        isChalk={isChalk}
+        activeId={mode}
+        onChange={(id) => {
+          setMode(id);
+          setValidationError(null);
+        }}
+        items={[
+          { id: 'online', label: t.modeOnline, icon: <Globe className="h-3.5 w-3.5 shrink-0" /> },
+          { id: 'ai', label: t.modeAI, icon: <Bot className="h-3.5 w-3.5 shrink-0" /> },
+          { id: 'local', label: t.modeLocal, icon: <Users className="h-3.5 w-3.5 shrink-0" /> },
+        ]}
+      />
 
       {shownError && (
         <div
@@ -1055,23 +1066,18 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           )}
 
           {(isSnakes || isLudo || isUno || isRummy51) && (
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold opacity-80">{t.aiBotsCountLabel}</span>
-              <div className="flex gap-1.5">
-                {[1, 2, 3].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    onClick={() => setAiBotCount(n)}
-                    className={`rounded-lg border px-3 py-1 text-xs transition ${
-                      aiBotCount === n ? chipActive : chipInactive
-                    }`}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <VelocitySlider
+              testId="ai-bots-velocity-slider"
+              isChalk={isChalk}
+              label={t.aiBotsCountLabel}
+              selectedIndex={Math.max(0, Math.min(2, aiBotCount - 1))}
+              onChangeIndex={(idx) => setAiBotCount(idx + 1)}
+              options={[
+                { value: 1, label: lang === 'ar' ? '1 روبوت' : '1 Bot' },
+                { value: 2, label: lang === 'ar' ? '2 روبوت' : '2 Bots' },
+                { value: 3, label: lang === 'ar' ? '3 روبوتات' : '3 Bots' },
+              ]}
+            />
           )}
         </section>
       )}
@@ -1228,50 +1234,35 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
           {showAdvanced && (
             <div className="mt-3 space-y-3">
               {isSnakes && (
-                <div className="space-y-2">
-                  <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
-                    <span>{t.snakesExtraTurnOnSixLabel}</span>
-                    <input
-                      type="checkbox"
-                      data-testid="snakes-extra-six-toggle"
-                      checked={snakesExtraTurnOnSix}
-                      onChange={(e) => setSnakesExtraTurnOnSix(e.target.checked)}
-                      className="h-4 w-4 accent-blue-600"
-                    />
-                  </label>
-                  <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
-                    <span>{t.snakesExactFinishLabel}</span>
-                    <input
-                      type="checkbox"
-                      checked={snakesExactFinish}
-                      onChange={(e) => setSnakesExactFinish(e.target.checked)}
-                      className="h-4 w-4 accent-blue-600"
-                    />
-                  </label>
+                <div className="space-y-2.5">
+                  <SquashSwitch
+                    testId="snakes-extra-six-toggle"
+                    checked={snakesExtraTurnOnSix}
+                    onChange={setSnakesExtraTurnOnSix}
+                    label={t.snakesExtraTurnOnSixLabel}
+                  />
+                  <SquashSwitch
+                    checked={snakesExactFinish}
+                    onChange={setSnakesExactFinish}
+                    label={t.snakesExactFinishLabel}
+                  />
                   {snakesExtraTurnOnSix && (
-                    <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
-                      <span>{t.snakesTripleSixLabel}</span>
-                      <input
-                        type="checkbox"
-                        checked={snakesTripleSixPenalty}
-                        onChange={(e) => setSnakesTripleSixPenalty(e.target.checked)}
-                        className="h-4 w-4 accent-blue-600"
-                      />
-                    </label>
+                    <SquashSwitch
+                      checked={snakesTripleSixPenalty}
+                      onChange={setSnakesTripleSixPenalty}
+                      label={t.snakesTripleSixLabel}
+                    />
                   )}
                 </div>
               )}
 
               {isUno && (
-                <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
-                  <span>{t.unoStackingLabel}</span>
-                  <input
-                    type="checkbox"
-                    checked={unoAllowStacking}
-                    onChange={(e) => setUnoAllowStacking(e.target.checked)}
-                    className="h-4 w-4 accent-blue-600"
-                  />
-                </label>
+                <SquashSwitch
+                  checked={unoAllowStacking}
+                  onChange={setUnoAllowStacking}
+                  label={t.unoStackingLabel}
+                  accent="amber"
+                />
               )}
 
               {(isDots || isXO) && (
@@ -1373,28 +1364,28 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       </section>
       )}
 
-      {/* Primary Action Button */}
+      {/* Primary Action Button: Morphs to Progress Bar on Create, Magnetic Hover on Start! */}
       {mode === 'online' ? (
         onlineSubTab === 'create' ? (
-          <button
-            type="button"
-            disabled={!serverConnected || isBusy}
+          <MorphProgressButton
+            testId="setup-create-room-btn"
+            loading={isBusy}
+            disabled={!serverConnected}
             onClick={handleCreateRoom}
-            className="btn-game-primary flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3.5 text-base font-extrabold disabled:opacity-50 cursor-pointer"
-          >
-            <PlusCircle className="h-5 w-5" />
-            {isBusy ? t.connecting : t.createRoom}
-          </button>
+            icon={<PlusCircle className="h-5 w-5" />}
+            label={t.createRoom}
+            loadingLabel={t.connecting}
+          />
         ) : null
       ) : (
-        <button
+        <MagneticButton
           type="button"
           onClick={mode === 'ai' ? handleStartAI : handleStartLocal}
           className="btn-game-primary flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3.5 text-base font-extrabold cursor-pointer"
         >
           <Play className="h-5 w-5" />
           {t.startGame}
-        </button>
+        </MagneticButton>
       )}
     </div>
   );

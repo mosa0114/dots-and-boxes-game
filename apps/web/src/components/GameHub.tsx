@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Award, Coins, Gift, LogIn, Play, Trophy, Users, Zap } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Award, Coins, Gift, Play, Trophy, Users, Zap } from 'lucide-react';
 import { getRankTier, INITIAL_ELO, type GameType } from '@dots/engine';
 import {
   countClaimableRewards,
@@ -8,6 +8,7 @@ import {
 } from '../guestProfile';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 import { normalizeRoomCode } from '../firebaseRoom';
+import { MagneticButton, MorphSearchAction } from './MicroInteractions';
 
 interface GameHubProps {
   lang: Lang;
@@ -240,20 +241,36 @@ export const GameHub: React.FC<GameHubProps> = ({
 }) => {
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
-  const [quickCode, setQuickCode] = useState('');
+  const [searchOrCode, setSearchOrCode] = useState('');
   const claimableCount = countClaimableRewards(guestProfile);
 
-  // Highest ELO across all 6 games
+  // Highest ELO across all 7 games
   const topElo = Math.max(
     ...Object.values(guestProfile.stats.perGame).map((g) => g.elo || INITIAL_ELO),
   );
   const topTier = getRankTier(topElo);
 
-  const handleQuickJoin = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = normalizeRoomCode(quickCode);
-    if (cleaned.length >= 4) {
-      onQuickJoinCode(cleaned);
+  const normalizedCandidateCode = normalizeRoomCode(searchOrCode);
+  const looksLikeRoomCode =
+    serverConnected &&
+    normalizedCandidateCode.length >= 4 &&
+    /^[A-Za-z0-9٠-٩۰-۹\s:/?.=&_-]+$/.test(searchOrCode.trim());
+
+  const filteredCards = useMemo(() => {
+    const q = searchOrCode.trim().toLowerCase();
+    if (!q || looksLikeRoomCode) return HUB_CARDS;
+    return HUB_CARDS.filter(
+      (c) =>
+        c.titleAr.toLowerCase().includes(q) ||
+        c.titleEn.toLowerCase().includes(q) ||
+        c.subtitleAr.toLowerCase().includes(q) ||
+        c.id.includes(q),
+    );
+  }, [searchOrCode, looksLikeRoomCode]);
+
+  const handleQuickJoin = () => {
+    if (normalizedCandidateCode.length >= 4) {
+      onQuickJoinCode(normalizedCandidateCode);
     }
   };
 
@@ -276,7 +293,7 @@ export const GameHub: React.FC<GameHubProps> = ({
               type="button"
               data-testid={`hub-card-${card.id}`}
               onClick={() => onSelectGame(card.id)}
-              className={`game-hub-card group relative flex flex-col overflow-hidden rounded-[18px] border-2 text-start cursor-pointer ${
+              className={`game-hub-card micro-squash group relative flex flex-col overflow-hidden rounded-[18px] border-2 text-start cursor-pointer ${
                 isChalk
                   ? 'border-white/15 bg-black/25 text-white'
                   : 'border-slate-200/90 bg-white text-slate-900'
@@ -299,9 +316,9 @@ export const GameHub: React.FC<GameHubProps> = ({
                 </div>
               </div>
 
-              {/* Description + Meta Footer */}
-              <div className="flex flex-1 flex-col justify-between gap-2.5 p-3.5">
-                <p className={`text-xs leading-relaxed ${isChalk ? 'text-slate-300' : 'text-slate-600'}`}>
+              {/* Compact 1-Line Subtitle + Meta Footer (minimal copy, maximum clarity) */}
+              <div className="flex flex-1 flex-col justify-between gap-2 p-3">
+                <p className={`text-[11.5px] leading-snug line-clamp-1 ${isChalk ? 'text-slate-300' : 'text-slate-600'}`}>
                   {lang === 'ar' ? card.subtitleAr : card.subtitleEn}
                 </p>
 
@@ -397,37 +414,24 @@ export const GameHub: React.FC<GameHubProps> = ({
           </div>
         </button>
 
-        {/* Compact Quick Join Room by Code */}
-        <div className="w-full sm:w-auto space-y-1.5">
-          <form onSubmit={handleQuickJoin} className="flex w-full sm:w-auto items-center gap-1.5">
-            <input
-              type="text"
-              value={quickCode}
-              onChange={(e) => {
-                const raw = e.target.value;
-                onClearQuickJoinError?.();
-                setQuickCode(
-                  raw.includes('http') || raw.includes('room=')
-                    ? normalizeRoomCode(raw)
-                    : raw.toUpperCase(),
-                );
-              }}
-              placeholder={lang === 'ar' ? 'كود غرفة (K7M4)' : 'Room code'}
-              className={`w-full sm:w-36 rounded-xl border px-3 py-2 text-center font-mono text-xs font-bold uppercase outline-none ${
-                isChalk
-                  ? 'border-white/20 bg-black/35 text-white placeholder:text-white/45'
-                  : 'border-slate-300 bg-white text-slate-900 placeholder:text-slate-400'
-              }`}
-            />
-            <button
-              type="submit"
-              disabled={!serverConnected || quickJoinBusy || normalizeRoomCode(quickCode).length < 4}
-              className="btn-game-success inline-flex shrink-0 items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-extrabold disabled:opacity-45 cursor-pointer"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              {quickJoinBusy ? '...' : lang === 'ar' ? 'انضم' : 'Join'}
-            </button>
-          </form>
+        {/* Morphing Action -> Live Search / Room Code Bar */}
+        <div className="w-full sm:w-auto space-y-1.5 flex flex-col items-end">
+          <MorphSearchAction
+            value={searchOrCode}
+            onChange={(raw) => {
+              onClearQuickJoinError?.();
+              setSearchOrCode(
+                raw.includes('http') || raw.includes('room=') ? normalizeRoomCode(raw) : raw,
+              );
+            }}
+            onSubmitCode={handleQuickJoin}
+            canJoinCode={looksLikeRoomCode}
+            joinBusy={quickJoinBusy}
+            triggerLabel={lang === 'ar' ? 'بحث أو كود غرفة' : 'Search or Code'}
+            placeholder={lang === 'ar' ? 'ابحث عن لعبة أو أدخل كود (K7M4)' : 'Search game or room code'}
+            joinLabel={lang === 'ar' ? 'انضم' : 'Join'}
+            isChalk={isChalk}
+          />
           {quickJoinError && (
             <div
               role="alert"
@@ -442,13 +446,13 @@ export const GameHub: React.FC<GameHubProps> = ({
         </div>
       </div>
 
-      {/* Compact Quick-Action Strip: Quick Match, Daily Quests & Free Shop, Leaderboard */}
+      {/* Compact Quick-Action Strip with Magnetic Hover + Squash */}
       <div className="grid grid-cols-3 gap-2">
-        <button
+        <MagneticButton
           type="button"
           data-testid="hub-quickmatch-btn"
           onClick={() => onOpenLeaderboard?.('quickmatch')}
-          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold transition hover:-translate-y-0.5 cursor-pointer ${
+          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold cursor-pointer ${
             isChalk
               ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25'
               : 'border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
@@ -461,13 +465,13 @@ export const GameHub: React.FC<GameHubProps> = ({
               {publicRoomsCount}
             </span>
           )}
-        </button>
+        </MagneticButton>
 
-        <button
+        <MagneticButton
           type="button"
           data-testid="hub-quests-shop-btn"
           onClick={() => onOpenQuestsShop?.('quests')}
-          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold transition hover:-translate-y-0.5 cursor-pointer ${
+          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold cursor-pointer ${
             isChalk
               ? 'border-amber-300/35 bg-amber-400/15 text-amber-100 hover:bg-amber-400/25'
               : 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100'
@@ -483,13 +487,13 @@ export const GameHub: React.FC<GameHubProps> = ({
               {claimableCount}
             </span>
           )}
-        </button>
+        </MagneticButton>
 
-        <button
+        <MagneticButton
           type="button"
           data-testid="hub-leaderboard-btn"
           onClick={() => onOpenLeaderboard?.('leaderboard')}
-          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold transition hover:-translate-y-0.5 cursor-pointer ${
+          className={`relative flex items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-2.5 text-xs font-extrabold cursor-pointer ${
             isChalk
               ? 'border-blue-300/35 bg-blue-500/15 text-blue-100 hover:bg-blue-500/25'
               : 'border-blue-200 bg-blue-50 text-blue-900 hover:bg-blue-100'
@@ -497,19 +501,27 @@ export const GameHub: React.FC<GameHubProps> = ({
         >
           <Trophy className="h-4 w-4 text-blue-500 shrink-0" />
           <span className="truncate">{lang === 'ar' ? 'الصدارة' : 'Rankings'}</span>
-        </button>
+        </MagneticButton>
       </div>
 
       {/* Category 1: Board & Strategy */}
-      {renderSection(
-        lang === 'ar' ? '🎲 ألعاب اللوح والاستراتيجية' : '🎲 Board & Strategy Games',
-        HUB_CARDS.filter((c) => c.category === 'board'),
-      )}
+      {filteredCards.some((c) => c.category === 'board') &&
+        renderSection(
+          lang === 'ar' ? '🎲 ألعاب اللوح والاستراتيجية' : '🎲 Board & Strategy',
+          filteredCards.filter((c) => c.category === 'board'),
+        )}
 
       {/* Category 2: Card Games */}
-      {renderSection(
-        lang === 'ar' ? '🃏 ألعاب الورق الكلاسيكية' : '🃏 Classic Card Games',
-        HUB_CARDS.filter((c) => c.category === 'card'),
+      {filteredCards.some((c) => c.category === 'card') &&
+        renderSection(
+          lang === 'ar' ? '🃏 ألعاب الورق' : '🃏 Card Games',
+          filteredCards.filter((c) => c.category === 'card'),
+        )}
+
+      {filteredCards.length === 0 && (
+        <div className="rounded-2xl border border-current/10 p-6 text-center text-xs font-bold opacity-70">
+          {lang === 'ar' ? 'لا توجد لعبة مطابقة — جرّب كود غرفة من 4 أحرف' : 'No matching game — try a 4-char room code'}
+        </div>
       )}
     </div>
   );

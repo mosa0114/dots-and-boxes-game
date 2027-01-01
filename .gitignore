@@ -2,9 +2,13 @@ node_modules/
 dist/
 .env
 .env.*
+!.env.example
+*.pem
+*.key
+*serviceAccount*.json
+*firebase-adminsdk*.json
 *.log
 .DS_Store
 coverage/
 .vite/
 *.tsbuildinfo
-

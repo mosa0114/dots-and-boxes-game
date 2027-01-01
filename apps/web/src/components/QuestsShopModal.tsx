@@ -13,6 +13,7 @@ import {
 import type { BoardTheme, Lang } from '../i18n';
 import { UnoCardBackSvg } from './UnoCardArtwork';
 import { RummyCardBackSvg } from './RummyCardArtwork';
+import { ElasticTabs } from './MicroInteractions';
 
 interface QuestsShopModalProps {
   profile: GuestProfile;
@@ -129,43 +130,26 @@ export const QuestsShopModal: React.FC<QuestsShopModalProps> = ({
           </div>
         </div>
 
-        {/* Tab Switcher */}
-        <div
-          className={`grid grid-cols-2 gap-1.5 rounded-xl p-1 ${
-            isChalk ? 'bg-black/30' : 'bg-slate-100'
-          }`}
-        >
-          <button
-            type="button"
-            data-testid="tab-quests"
-            onClick={() => setTab('quests')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-extrabold transition cursor-pointer ${
-              tab === 'quests'
-                ? isChalk
-                  ? 'bg-amber-400 text-slate-950 shadow'
-                  : 'bg-white text-blue-700 shadow-xs'
-                : 'opacity-70 hover:opacity-100'
-            }`}
-          >
-            <Gift className="h-3.5 w-3.5" />
-            {lang === 'ar' ? 'المهام والمكافأة اليومية' : 'Daily Quests & Streak'}
-          </button>
-          <button
-            type="button"
-            data-testid="tab-shop"
-            onClick={() => setTab('shop')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-extrabold transition cursor-pointer ${
-              tab === 'shop'
-                ? isChalk
-                  ? 'bg-amber-400 text-slate-950 shadow'
-                  : 'bg-white text-blue-700 shadow-xs'
-                : 'opacity-70 hover:opacity-100'
-            }`}
-          >
-            <Palette className="h-3.5 w-3.5" />
-            {lang === 'ar' ? 'متجر التخصيص' : 'Cosmetics Shop'}
-          </button>
-        </div>
+        {/* Elastic Sliding Tab Switcher */}
+        <ElasticTabs
+          isChalk={isChalk}
+          activeId={tab}
+          onChange={setTab}
+          items={[
+            {
+              id: 'quests',
+              label: lang === 'ar' ? 'المهام والمكافأة' : 'Daily Quests',
+              icon: <Gift className="h-3.5 w-3.5" />,
+              testId: 'tab-quests',
+            },
+            {
+              id: 'shop',
+              label: lang === 'ar' ? 'المتجر المجاني' : 'Cosmetics Shop',
+              icon: <Palette className="h-3.5 w-3.5" />,
+              testId: 'tab-shop',
+            },
+          ]}
+        />
 
         {toast && (
           <div

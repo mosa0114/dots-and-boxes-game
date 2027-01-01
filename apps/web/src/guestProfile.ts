@@ -1,4 +1,10 @@
-import { calculateEloUpdate, INITIAL_ELO, PEN_COLORS, type GameType } from '@dots/engine';
+import {
+  calculateEloUpdate,
+  INITIAL_ELO,
+  PEN_COLORS,
+  sanitizeDisplayText,
+  type GameType,
+} from '@dots/engine';
 
 export type BadgeId =
   | 'first_win'
@@ -597,12 +603,20 @@ function normalizeProfile(parsed: Partial<GuestProfile>): GuestProfile {
       ? Math.max(0, Math.floor(parsed.coins))
       : 150 + prevWins * 15;
 
+  const safeColor =
+    typeof parsed.color === 'string' && /^#[0-9A-Fa-f]{6}$/.test(parsed.color)
+      ? parsed.color
+      : PEN_COLORS[0].hex;
+  const safeGuestId =
+    typeof parsed.guestId === 'string' && /^G-[A-F0-9]{6}$/i.test(parsed.guestId)
+      ? parsed.guestId.toUpperCase()
+      : generateGuestId();
+
   return {
-    guestId:
-      typeof parsed.guestId === 'string' && parsed.guestId ? parsed.guestId : generateGuestId(),
-    name: typeof parsed.name === 'string' ? parsed.name : '',
-    initial: typeof parsed.initial === 'string' ? parsed.initial : '',
-    color: typeof parsed.color === 'string' && parsed.color ? parsed.color : PEN_COLORS[0].hex,
+    guestId: safeGuestId,
+    name: sanitizeDisplayText(typeof parsed.name === 'string' ? parsed.name : '', 18),
+    initial: sanitizeDisplayText(typeof parsed.initial === 'string' ? parsed.initial : '', 2),
+    color: safeColor,
     coins,
     loginStreak,
     dailyQuests,
@@ -654,12 +668,18 @@ export function updateGuestIdentity(
   const current = loadGuestProfile();
   const next: GuestProfile = {
     ...current,
-    name: patch.name !== undefined ? patch.name.trim().slice(0, 18) : current.name,
+    name:
+      patch.name !== undefined
+        ? sanitizeDisplayText(patch.name, 18)
+        : current.name,
     initial:
       patch.initial !== undefined
-        ? Array.from(patch.initial.trim()).slice(0, 2).join('')
+        ? sanitizeDisplayText(patch.initial, 2)
         : current.initial,
-    color: patch.color !== undefined ? patch.color : current.color,
+    color:
+      patch.color !== undefined && /^#[0-9A-Fa-f]{6}$/.test(patch.color)
+        ? patch.color
+        : current.color,
   };
   return saveGuestProfile(next);
 }
@@ -906,7 +926,7 @@ export function importProfileBackupCode(
 ): { ok: true; profile: GuestProfile } | { ok: false; error: string } {
   try {
     const trimmed = rawCode.trim();
-    if (!trimmed.startsWith('DBV1:')) {
+    if (trimmed.length > 8192 || !trimmed.startsWith('DBV1:')) {
       return { ok: false, error: 'INVALID_PREFIX' };
     }
     const b64 = trimmed.slice(5).replace(/\s+/g, '');

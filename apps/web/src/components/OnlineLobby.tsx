@@ -16,6 +16,7 @@ import { CHESS_CLOCK_PRESETS, PEN_COLORS, PRESET_GRIDS, XO_MODE_PRESETS } from '
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 import type { PublicRoomState, RoomSettings } from '../socket';
 import type { TransportMode } from '../roomTransport';
+import { MagneticButton, SquashSwitch, VelocitySlider } from './MicroInteractions';
 
 interface OnlineLobbyProps {
   room: PublicRoomState;
@@ -512,57 +513,40 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
               </div>
             </div>
           ) : room.settings.gameType === 'snakes' ? (
-            <div className="space-y-2 text-xs font-bold">
-              <label className="flex items-center justify-between gap-2 cursor-pointer">
-                <span>{t.snakesExtraTurnOnSixLabel}</span>
-                <input
-                  type="checkbox"
-                  checked={room.settings.snakesExtraTurnOnSix ?? true}
-                  onChange={(e) => onUpdateSettings({ snakesExtraTurnOnSix: e.target.checked })}
-                  className="h-4 w-4 accent-blue-600"
-                />
-              </label>
-              <label className="flex items-center justify-between gap-2 cursor-pointer">
-                <span>{t.snakesExactFinishLabel}</span>
-                <input
-                  type="checkbox"
-                  checked={room.settings.snakesExactFinish ?? true}
-                  onChange={(e) => onUpdateSettings({ snakesExactFinish: e.target.checked })}
-                  className="h-4 w-4 accent-blue-600"
-                />
-              </label>
+            <div className="space-y-2.5">
+              <SquashSwitch
+                checked={room.settings.snakesExtraTurnOnSix ?? true}
+                onChange={(v) => onUpdateSettings({ snakesExtraTurnOnSix: v })}
+                label={t.snakesExtraTurnOnSixLabel}
+              />
+              <SquashSwitch
+                checked={room.settings.snakesExactFinish ?? true}
+                onChange={(v) => onUpdateSettings({ snakesExactFinish: v })}
+                label={t.snakesExactFinishLabel}
+              />
               {(room.settings.snakesExtraTurnOnSix ?? true) && (
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span>{t.snakesTripleSixLabel}</span>
-                  <input
-                    type="checkbox"
-                    checked={room.settings.snakesTripleSixPenalty ?? true}
-                    onChange={(e) => onUpdateSettings({ snakesTripleSixPenalty: e.target.checked })}
-                    className="h-4 w-4 accent-blue-600"
-                  />
-                </label>
+                <SquashSwitch
+                  checked={room.settings.snakesTripleSixPenalty ?? true}
+                  onChange={(v) => onUpdateSettings({ snakesTripleSixPenalty: v })}
+                  label={t.snakesTripleSixLabel}
+                />
               )}
             </div>
           ) : room.settings.gameType === 'ludo' ? (
-            <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
-              <span>{t.ludoQuickModeLabel}</span>
-              <input
-                type="checkbox"
-                checked={Boolean(room.settings.ludoQuickMode)}
-                onChange={(e) => onUpdateSettings({ ludoQuickMode: e.target.checked })}
-                className="h-4 w-4 accent-amber-600"
-              />
-            </label>
+            <SquashSwitch
+              testId="lobby-ludo-quick-toggle"
+              checked={Boolean(room.settings.ludoQuickMode)}
+              onChange={(v) => onUpdateSettings({ ludoQuickMode: v })}
+              label={t.ludoQuickModeLabel}
+              accent="amber"
+            />
           ) : room.settings.gameType === 'uno' ? (
-            <label className="flex items-center justify-between gap-2 text-xs font-bold cursor-pointer">
-              <span>{t.unoStackingLabel}</span>
-              <input
-                type="checkbox"
-                checked={room.settings.unoAllowStacking ?? true}
-                onChange={(e) => onUpdateSettings({ unoAllowStacking: e.target.checked })}
-                className="h-4 w-4 accent-blue-600"
-              />
-            </label>
+            <SquashSwitch
+              checked={room.settings.unoAllowStacking ?? true}
+              onChange={(v) => onUpdateSettings({ unoAllowStacking: v })}
+              label={t.unoStackingLabel}
+              accent="amber"
+            />
           ) : room.settings.gameType === 'rummy51' ? (
             <p className="text-xs font-semibold opacity-80">{t.rummy51RulesHint}</p>
           ) : (
@@ -623,54 +607,41 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             </div>
           </div>
 
-          {/* Public Open Room Toggle + Anti-AFK Turn Timer for Card/Board Games */}
-          <div className="space-y-2.5 border-t pt-2.5 border-current/10 text-xs">
-            <label className="flex items-center justify-between gap-2 cursor-pointer font-bold">
-              <span>
-                🌐{' '}
-                {lang === 'ar'
-                  ? 'غرفة عامة مفتوحة (تظهر للجميع في المباراة السريعة)'
-                  : 'Public Open Room (visible in Quick Match)'}
-              </span>
-              <input
-                type="checkbox"
-                data-testid="lobby-public-toggle"
-                checked={Boolean(room.settings.isPublic)}
-                onChange={(e) => onUpdateSettings({ isPublic: e.target.checked })}
-                className="h-4 w-4 accent-emerald-600"
-              />
-            </label>
+          {/* Public Open Room SquashSwitch + Anti-AFK VelocitySlider */}
+          <div className="space-y-3 border-t pt-2.5 border-current/10">
+            <SquashSwitch
+              testId="lobby-public-toggle"
+              checked={Boolean(room.settings.isPublic)}
+              onChange={(v) => onUpdateSettings({ isPublic: v })}
+              accent="emerald"
+              label={
+                lang === 'ar'
+                  ? '🌐 غرفة عامة مفتوحة في المباراة السريعة'
+                  : '🌐 Public Open Room (Quick Match)'
+              }
+            />
 
             {(room.settings.gameType === 'uno' ||
               room.settings.gameType === 'rummy51' ||
               room.settings.gameType === 'snakes' ||
               room.settings.gameType === 'ludo') && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold opacity-80">
-                  ⏱ {lang === 'ar' ? 'مؤقت الدور التلقائي (Anti-AFK)' : 'Turn Timer (Anti-AFK)'}
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {([null, 15, 20, 30] as (number | null)[]).map((sec) => {
-                    const active = (room.settings.antiAfkSeconds ?? null) === sec;
-                    return (
-                      <button
-                        key={String(sec)}
-                        type="button"
-                        onClick={() => onUpdateSettings({ antiAfkSeconds: sec })}
-                        className={`rounded-md border px-2.5 py-1 font-semibold transition cursor-pointer ${
-                          active
-                            ? 'border-emerald-600 bg-emerald-600 text-white'
-                            : isChalk
-                              ? 'border-white/20 bg-white/10'
-                              : 'border-slate-300 bg-white'
-                        }`}
-                      >
-                        {sec === null ? (lang === 'ar' ? 'بدون' : 'Off') : `${sec}s`}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <VelocitySlider
+                testId="lobby-antiafk-slider"
+                isChalk={isChalk}
+                label={lang === 'ar' ? '⏱ مؤقت الدور التلقائي' : '⏱ Auto-Play Turn Timer'}
+                selectedIndex={[null, 15, 20, 30].indexOf(room.settings.antiAfkSeconds ?? null) < 0
+                  ? 0
+                  : [null, 15, 20, 30].indexOf(room.settings.antiAfkSeconds ?? null)}
+                onChangeIndex={(idx) =>
+                  onUpdateSettings({ antiAfkSeconds: ([null, 15, 20, 30] as (number | null)[])[idx] ?? null })
+                }
+                options={[
+                  { value: 0, label: lang === 'ar' ? 'بدون' : 'Off' },
+                  { value: 15, label: '15s' },
+                  { value: 20, label: '20s' },
+                  { value: 30, label: '30s' },
+                ]}
+              />
             )}
           </div>
         </section>
@@ -695,7 +666,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
             </button>
           )
         ) : isHost ? (
-          <button
+          <MagneticButton
             type="button"
             disabled={room.players.length < 2}
             onClick={onStartGame}
@@ -703,7 +674,7 @@ export const OnlineLobby: React.FC<OnlineLobbyProps> = ({
           >
             <Play className="h-5 w-5" />
             {room.players.length < 2 ? t.needTwoPlayers : t.startMatch}
-          </button>
+          </MagneticButton>
         ) : (
           <div
             className={`flex flex-1 items-center justify-center rounded-xl border px-4 py-3 text-sm font-bold ${cardCls}`}

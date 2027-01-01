@@ -1,6 +1,7 @@
 import React from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, LogOut } from 'lucide-react';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
+import { HoldToConfirmButton } from './MicroInteractions';
 
 interface ConfirmExitModalProps {
   theme: BoardTheme;
@@ -41,14 +42,18 @@ export const ConfirmExitModal: React.FC<ConfirmExitModalProps> = ({
         </div>
         <div className="space-y-1">
           <h3 className="text-lg font-extrabold">{t.exitConfirmTitle}</h3>
-          <p className="text-xs sm:text-sm opacity-80">{t.exitConfirmBody}</p>
+          <p className="text-xs opacity-75">
+            {lang === 'ar'
+              ? 'اضغط مطولاً على زر الخروج حتى لا تغادر بالخطأ'
+              : 'Press and hold Leave so you never exit by accident'}
+          </p>
         </div>
         <div className="flex gap-2">
           <button
             type="button"
             data-testid="confirm-exit-stay"
             onClick={onCancel}
-            className={`flex-1 rounded-xl border px-4 py-2.5 text-sm font-bold transition ${
+            className={`micro-squash flex-1 rounded-xl border px-4 py-2.5 text-sm font-bold transition cursor-pointer ${
               isChalk
                 ? 'border-white/20 bg-white/10 hover:bg-white/20'
                 : 'border-slate-300 bg-white hover:bg-slate-100'
@@ -56,14 +61,16 @@ export const ConfirmExitModal: React.FC<ConfirmExitModalProps> = ({
           >
             {t.exitConfirmStay}
           </button>
-          <button
-            type="button"
-            data-testid="confirm-exit-leave"
-            onClick={onConfirm}
-            className="flex-1 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-extrabold text-white shadow-xs transition hover:bg-rose-700"
-          >
-            {t.exitConfirmLeave}
-          </button>
+          <HoldToConfirmButton
+            testId="confirm-exit-leave"
+            durationMs={620}
+            onConfirm={onConfirm}
+            icon={<LogOut className="h-4 w-4" />}
+            label={lang === 'ar' ? 'استمر بالضغط للخروج' : 'Hold to Leave'}
+            holdingLabel={lang === 'ar' ? 'جارٍ الخروج...' : 'Leaving...'}
+            hintLabel={lang === 'ar' ? 'اضغط مطولاً!' : 'Hold longer!'}
+            className="flex-1 rounded-xl bg-rose-600 px-3 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-xs hover:bg-rose-700 cursor-pointer"
+          />
         </div>
       </div>
     </div>

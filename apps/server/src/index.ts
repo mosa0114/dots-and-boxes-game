@@ -14,22 +14,42 @@ import {
   type Rummy51PlayerAction,
   type UnoPlayerAction,
 } from './roomManager.js';
+import { buildAllowedOrigins, isAllowedOrigin, timingSafeEqualStr } from './security.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const IS_PROD = process.env.NODE_ENV === 'production';
 const PORT = Number(process.env.PORT || 3001);
+const ALLOWED_ORIGINS = buildAllowedOrigins(process.env.ALLOWED_ORIGINS);
+const ADMIN_API_KEY = (process.env.ADMIN_API_KEY ?? '').trim();
+
 const app = express();
 app.disable('x-powered-by');
-app.use(cors());
-app.use(express.json({ limit: '64kb' }));
+app.set('trust proxy', 1);
+app.use(
+  cors({
+    origin(origin, cb) {
+      if (isAllowedOrigin(origin, ALLOWED_ORIGINS)) cb(null, true);
+      else cb(new Error('CORS_ORIGIN_BLOCKED'));
+    },
+    methods: ['GET', 'POST'],
+    credentials: false,
+  }),
+);
+app.use(express.json({ limit: '32kb' }));
 
-// OWASP Security Headers middleware
+// OWASP Security Headers middleware (strict headers + HSTS in prod)
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=(), payment=()');
+  if (IS_PROD) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; script-src 'self' 'unsafe-inline' https://*.firebaseio.com https://*.firebasedatabase.app; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' ws: wss: https://*.firebaseio.com https://*.firebasedatabase.app https://*.googleapis.com; frame-src 'self' https://*.firebaseio.com https://*.firebasedatabase.app; worker-src 'self' blob:;",
@@ -37,7 +57,7 @@ app.use((_req, res, next) => {
   next();
 });
 
-// Lightweight sliding-window Rate Limiter per socket to block spam/DoS
+// Lightweight sliding-window Rate Limiter with automatic memory pruning to block spam/DoS
 const rateWindows = new Map<string, number[]>();
 function allowRate(key: string, maxRequests: number, windowMs: number): boolean {
   const now = Date.now();
@@ -51,12 +71,26 @@ function allowRate(key: string, maxRequests: number, windowMs: number): boolean 
   return true;
 }
 
+// HTTP /api/* per-IP rate limiting (60 requests/min)
+app.use('/api', (req, res, next) => {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  if (!allowRate(`http:${ip}`, 60, 60_000)) {
+    res.status(429).json({ ok: false, error: 'RATE_LIMITED' });
+    return;
+  }
+  next();
+});
+
 const httpServer = http.createServer(app);
 const io = new Server(httpServer, {
   cors: {
-    origin: '*',
+    origin(origin, cb) {
+      if (isAllowedOrigin(origin, ALLOWED_ORIGINS)) cb(null, true);
+      else cb(new Error('CORS_ORIGIN_BLOCKED'));
+    },
     methods: ['GET', 'POST'],
   },
+  maxHttpBufferSize: 32 * 1024, // 32KB max socket frame payload
   pingInterval: 10000,
   pingTimeout: 20000,
 });
@@ -127,10 +161,35 @@ function getLocalLanAddresses(): string[] {
 }
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, rooms: roomManager.getRoomCount() });
+  res.json(IS_PROD ? { ok: true } : { ok: true, rooms: roomManager.getRoomCount() });
 });
 
-app.get('/api/network-info', (_req, res) => {
+// Admin route protected with constant-time ADMIN_API_KEY verification
+app.get('/api/admin/metrics', (req, res) => {
+  if (!ADMIN_API_KEY) {
+    res.status(403).json({ ok: false, error: 'ADMIN_DISABLED' });
+    return;
+  }
+  const provided = req.header('x-admin-key');
+  if (!timingSafeEqualStr(provided, ADMIN_API_KEY)) {
+    res.status(401).json({ ok: false, error: 'UNAUTHORIZED' });
+    return;
+  }
+  res.json({
+    ok: true,
+    rooms: roomManager.getRoomCount(),
+    uptimeSec: Math.floor(process.uptime()),
+  });
+});
+
+// LAN QR helper restricted strictly to loopback dev requests (never leaks host IPs in production)
+app.get('/api/network-info', (req, res) => {
+  const remote = req.socket.remoteAddress ?? '';
+  const isLoopback = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+  if (IS_PROD || !isLoopback) {
+    res.status(403).json({ ok: false, error: 'FORBIDDEN' });
+    return;
+  }
   res.json({
     lanIps: getLocalLanAddresses(),
     serverPort: PORT,
@@ -175,6 +234,10 @@ io.on('connection', (socket) => {
       payload: { code: string; player?: PlayerJoinInput; token?: string },
       ack?: (res: unknown) => void,
     ) => {
+      if (!allowRate(`join:${socket.handshake.address}`, 20, 60_000)) {
+        ack?.({ ok: false, error: 'RATE_LIMITED' });
+        return;
+      }
       if (!payload?.code) {
         ack?.({ ok: false, error: 'MISSING_CODE' });
         return;
@@ -209,6 +272,10 @@ io.on('connection', (socket) => {
       payload: { code: string; player?: PlayerJoinInput; token?: string },
       ack?: (res: unknown) => void,
     ) => {
+      if (!allowRate(`join:${socket.handshake.address}`, 20, 60_000)) {
+        ack?.({ ok: false, error: 'RATE_LIMITED' });
+        return;
+      }
       if (!payload?.code) {
         ack?.({ ok: false, error: 'MISSING_CODE' });
         return;
@@ -414,6 +481,7 @@ io.on('connection', (socket) => {
   socket.on('room:reaction', (payload: { emoji: string }) => {
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding || !payload?.emoji) return;
+    if (!allowRate(`react:${socket.id}`, 20, 10_000)) return;
     const emoji = Array.from(String(payload.emoji)).slice(0, 2).join('');
     io.to(binding.code).emit('room:reaction', {
       playerId: binding.playerId,
@@ -433,6 +501,7 @@ io.on('connection', (socket) => {
   socket.on('room:voice-signal', (payload: { to: string; signal: unknown }) => {
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding || !payload?.to) return;
+    if (!allowRate(`voice:${socket.id}`, 60, 10_000)) return;
     io.to(binding.code).emit('room:voice-signal', {
       from: binding.playerId,
       to: payload.to,
@@ -483,14 +552,33 @@ io.on('connection', (socket) => {
   });
 });
 
+// Global error handler — never leaks stack traces in production
+app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (err.message === 'CORS_ORIGIN_BLOCKED') {
+    res.status(403).json({ ok: false, error: 'CORS_ORIGIN_BLOCKED' });
+    return;
+  }
+  res.status(500).json({ ok: false, error: IS_PROD ? 'INTERNAL_ERROR' : err.message });
+});
+
 setInterval(() => {
   roomManager.cleanupStaleRooms();
+  const now = Date.now();
+  for (const [k, list] of rateWindows.entries()) {
+    const fresh = list.filter((ts) => now - ts < 60_000);
+    if (fresh.length === 0) rateWindows.delete(k);
+    else rateWindows.set(k, fresh);
+  }
 }, 60_000);
 
 httpServer.listen(PORT, '0.0.0.0', () => {
-  const lanIps = getLocalLanAddresses();
-  console.log(`Dots & Boxes Room Server listening on http://0.0.0.0:${PORT}`);
-  if (lanIps.length > 0) {
-    console.log(`Local LAN IPs: ${lanIps.join(', ')}`);
+  if (!IS_PROD) {
+    const lanIps = getLocalLanAddresses();
+    console.log(`Dots & Boxes Room Server listening on http://0.0.0.0:${PORT}`);
+    if (lanIps.length > 0) {
+      console.log(`Local LAN IPs: ${lanIps.join(', ')}`);
+    }
+  } else {
+    console.log(`Room Server started on port ${PORT} (production mode)`);
   }
 });

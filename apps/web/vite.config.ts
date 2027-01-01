@@ -43,7 +43,11 @@ function offlinePrecacheSwPlugin(): Plugin {
 export default defineConfig({
   base: process.env.VITE_BASE_PATH || './',
   plugins: [react(), tailwindcss(), offlinePrecacheSwPlugin()],
+  esbuild: {
+    drop: ['debugger'],
+  },
   build: {
+    sourcemap: false,
     rollupOptions: {
       output: {
         manualChunks(id) {

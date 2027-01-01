@@ -375,8 +375,8 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                     }`}
                   >
                     {lang === 'ar'
-                      ? '6 ألعاب كلاسيكية وورق — أونلاين، كمبيوتر، ومحلي'
-                      : '6 Classic Board & Card Games — Online, AI & Local'}
+                      ? '7 ألعاب لوح وورق • أونلاين وأوفلاين'
+                      : '7 Board & Card Games • Online & Offline'}
                   </p>
                 )}
               </div>
@@ -388,7 +388,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                   data-testid="game-library-btn"
                   disabled={disableGameSwitch}
                   onClick={() => setLibraryOpen((o) => !o)}
-                  className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm font-extrabold shadow-xs transition disabled:opacity-60 ${
+                  className={`micro-squash inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm font-extrabold shadow-xs transition disabled:opacity-60 cursor-pointer ${
                     isChalk
                       ? 'border-amber-300/60 bg-amber-300/20 text-amber-100 hover:bg-amber-300/30'
                       : 'border-blue-300 bg-blue-600 text-white hover:bg-blue-700'
@@ -404,7 +404,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                 {libraryOpen && (
                   <div
                     data-testid="game-library-menu"
-                    className={`absolute end-0 top-full z-40 mt-2 w-72 sm:w-80 max-h-[72dvh] overflow-y-auto rounded-2xl border p-2 shadow-2xl space-y-1 ${
+                    className={`popover-from-trigger absolute end-0 top-full z-40 mt-2 w-72 sm:w-80 max-h-[72dvh] overflow-y-auto rounded-2xl border p-2 shadow-2xl space-y-1 ${
                       isChalk
                         ? 'border-amber-200/30 bg-[#182b24] text-white'
                         : 'border-slate-300 bg-white text-slate-900'

@@ -10,6 +10,11 @@ import {
 import { getAvatarFrameRingClass, type GuestProfile } from '../guestProfile';
 import { GAME_REGISTRY } from '../gameRegistry';
 import type { BoardTheme, Lang } from '../i18n';
+import {
+  ElasticTabs,
+  MorphProgressButton,
+  ShimmerListSkeleton,
+} from './MicroInteractions';
 
 interface LeaderboardModalProps {
   profile: GuestProfile;
@@ -128,48 +133,27 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           </button>
         </div>
 
-        {/* Main Tab Switcher */}
-        <div
-          className={`grid grid-cols-2 gap-1.5 rounded-xl p-1 ${
-            isChalk ? 'bg-black/30' : 'bg-slate-100'
-          }`}
-        >
-          <button
-            type="button"
-            data-testid="tab-quickmatch"
-            onClick={() => setTab('quickmatch')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-extrabold transition cursor-pointer ${
-              tab === 'quickmatch'
-                ? isChalk
-                  ? 'bg-emerald-500 text-slate-950 shadow'
-                  : 'bg-white text-emerald-700 shadow-xs'
-                : 'opacity-70 hover:opacity-100'
-            }`}
-          >
-            <Zap className="h-3.5 w-3.5" />
-            {lang === 'ar' ? 'مباراة سريعة' : 'Quick Match'}
-            {publicRooms.length > 0 && (
-              <span className="rounded-full bg-emerald-600 px-1.5 py-0.2 text-[10px] text-white">
-                {publicRooms.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            data-testid="tab-leaderboard"
-            onClick={() => setTab('leaderboard')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-extrabold transition cursor-pointer ${
-              tab === 'leaderboard'
-                ? isChalk
-                  ? 'bg-amber-400 text-slate-950 shadow'
-                  : 'bg-white text-blue-700 shadow-xs'
-                : 'opacity-70 hover:opacity-100'
-            }`}
-          >
-            <Trophy className="h-3.5 w-3.5" />
-            {lang === 'ar' ? 'لوحة الصدارة' : 'Leaderboard'}
-          </button>
-        </div>
+        {/* Elastic Sliding Tab Switcher */}
+        <ElasticTabs
+          isChalk={isChalk}
+          activeId={tab}
+          onChange={setTab}
+          items={[
+            {
+              id: 'quickmatch',
+              label: lang === 'ar' ? 'مباراة سريعة' : 'Quick Match',
+              icon: <Zap className="h-3.5 w-3.5" />,
+              badge: publicRooms.length,
+              testId: 'tab-quickmatch',
+            },
+            {
+              id: 'leaderboard',
+              label: lang === 'ar' ? 'لوحة الصدارة' : 'Leaderboard',
+              icon: <Trophy className="h-3.5 w-3.5" />,
+              testId: 'tab-leaderboard',
+            },
+          ]}
+        />
 
         {/* Game Selector Pills */}
         <div className="flex flex-wrap gap-1.5">
@@ -208,22 +192,18 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
         ) : tab === 'quickmatch' ? (
           /* TAB 1: QUICK MATCH + LIVE PUBLIC ROOMS */
           <div className="space-y-3.5">
-            <button
-              type="button"
-              data-testid="quickmatch-go-btn"
-              disabled={quickMatchBusy}
+            <MorphProgressButton
+              testId="quickmatch-go-btn"
+              loading={quickMatchBusy}
               onClick={() => onQuickMatch(selectedGame)}
-              className="btn-game-primary w-full rounded-2xl py-3.5 px-4 text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              <Zap className="h-4 w-4" />
-              {quickMatchBusy
-                ? lang === 'ar'
-                  ? 'جاري البحث عن غرفة...'
-                  : 'Finding match...'
-                : lang === 'ar'
-                  ? `العب الآن — ${GAME_OPTIONS.find((x) => x.id === selectedGame)?.ar} (مباراة سريعة)`
-                  : `Play Now — ${GAME_OPTIONS.find((x) => x.id === selectedGame)?.en} (Quick Match)`}
-            </button>
+              icon={<Zap className="h-4 w-4" />}
+              label={
+                lang === 'ar'
+                  ? `العب الآن — ${GAME_OPTIONS.find((x) => x.id === selectedGame)?.ar}`
+                  : `Play Now — ${GAME_OPTIONS.find((x) => x.id === selectedGame)?.en}`
+              }
+              loadingLabel={lang === 'ar' ? 'جاري البحث عن غرفة...' : 'Finding match...'}
+            />
 
             <p className="text-[11px] opacity-70 text-center">
               {lang === 'ar'
@@ -337,17 +317,15 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             </div>
 
             {loading ? (
-              <div className={`rounded-xl border p-6 text-center text-xs opacity-70 ${cardSurface}`}>
-                {lang === 'ar' ? 'جاري تحميل الترتيب...' : 'Loading rankings...'}
-              </div>
+              <ShimmerListSkeleton rows={4} isChalk={isChalk} />
             ) : entries.length === 0 ? (
-              <div className={`rounded-xl border p-6 text-center text-xs opacity-75 ${cardSurface}`}>
+              <div className={`animate-content-reveal rounded-xl border p-6 text-center text-xs opacity-75 ${cardSurface}`}>
                 {lang === 'ar'
-                  ? 'لا توجد نتائج مسجّلة لهذه اللعبة بعد — أكمل أول مباراة لتتصدر القائمة! 🏆'
-                  : 'No scores recorded for this game yet — finish a match to take #1! 🏆'}
+                  ? 'لا توجد نتائج بعد — أكمل أول مباراة لتتصدر! 🏆'
+                  : 'No scores yet — finish a match to take #1! 🏆'}
               </div>
             ) : (
-              <div className="space-y-1.5">
+              <div className="animate-content-reveal space-y-1.5">
                 {entries.map((entry, idx) => {
                   const isMe = entry.guestId === profile.guestId;
                   const rankBadge = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;

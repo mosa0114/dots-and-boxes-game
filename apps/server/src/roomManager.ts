@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { timingSafeEqualStr } from './security.js';
 import {
   applyChessMove,
   applyMove,
@@ -361,7 +362,7 @@ export class RoomManager {
 
     // Attempt reconnect if token OR persistent guestId matches an existing player
     const existing = existingToken
-      ? room.players.find((p) => p.token === existingToken)
+      ? room.players.find((p) => timingSafeEqualStr(p.token, existingToken))
       : playerInput.guestId
         ? room.players.find((p) => p.guestId && p.guestId === playerInput.guestId)
         : undefined;
@@ -440,7 +441,7 @@ export class RoomManager {
     if (!room) return { ok: false, error: 'ROOM_NOT_FOUND' };
 
     const existing = existingToken
-      ? room.spectators.find((s) => s.token === existingToken)
+      ? room.spectators.find((s) => timingSafeEqualStr(s.token, existingToken))
       : playerInput.guestId
         ? room.spectators.find((s) => s.guestId && s.guestId === playerInput.guestId)
         : undefined;

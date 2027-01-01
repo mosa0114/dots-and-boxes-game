@@ -602,6 +602,91 @@ body {
   background: radial-gradient(ellipse at 50% 35%, #7f1d1d 0%, #450a0a 52%, #1c0505 100%);
 }
 
+/* ── Tactile Micro-Interaction Choreography (60 FPS GPU-composited) ── */
+
+/* 1. Trigger Squash: elastic squash on press */
+.micro-squash {
+  transition: transform 170ms var(--ease-spring), box-shadow 170ms ease, background-color 170ms ease;
+}
+.micro-squash:active:not(:disabled) {
+  transform: scale(0.95, 0.91);
+}
+
+/* 2. Origin-Anchored Popover (opens directly from trigger corner, not thin air!) */
+@keyframes popover-origin-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateY(-6px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+.popover-from-trigger {
+  transform-origin: top right;
+  animation: popover-origin-in 210ms var(--ease-spring) both;
+}
+[dir='ltr'] .popover-from-trigger {
+  transform-origin: top left;
+}
+
+/* 3. Shimmer Loading Sweep + Smooth Content Reveal */
+@keyframes shimmer-slide {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+.shimmer-sweep {
+  background-image: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.36) 45%,
+    rgba(255, 255, 255, 0.14) 55%,
+    transparent 80%
+  );
+  background-size: 220% 100%;
+  animation: shimmer-slide 1.25s linear infinite;
+}
+@keyframes content-reveal {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-content-reveal {
+  animation: content-reveal 260ms var(--ease-spring) both;
+}
+
+/* 4. Morphing Button -> Progress Bar Runner */
+@keyframes morph-runner {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+.morph-progress-runner {
+  animation: morph-runner 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* 5. Refined Arabic Typography Hierarchy (crisp weight contrast, clean rhythm) */
+h1, h2, h3 {
+  text-wrap: balance;
+  font-feature-settings: "kern" 1, "liga" 1;
+}
+p {
+  text-wrap: pretty;
+}
+
 /* Respect User OS Reduced Motion Preference */
 @media (prefers-reduced-motion: reduce) {
   *,
