@@ -18,11 +18,42 @@ interface EdgeRoomHandlers {
   onRoomClosed?: () => void;
 }
 
-export function resolveEdgeWorkerBaseUrl(): string | null {
-  let raw = (import.meta.env.VITE_EDGE_WORKER_URL as string | undefined)?.trim() ?? '';
-  if (typeof window !== 'undefined') {
-    const param = new URLSearchParams(window.location.search).get('edgeUrl')?.trim();
-    if (param) raw = param;
+function isTrustedEdgeHost(parsed: URL, envOrigin: string | null): boolean {
+  const host = parsed.hostname.toLowerCase();
+  if (parsed.protocol === 'http:') {
+    return host === 'localhost' || host === '127.0.0.1';
+  }
+  if (parsed.protocol !== 'https:') return false;
+  if (envOrigin && parsed.origin === envOrigin) return true;
+  if (typeof window !== 'undefined' && parsed.origin === window.location.origin) return true;
+  return host.endsWith('.workers.dev') && host.length > '.workers.dev'.length;
+}
+
+export function resolveEdgeWorkerBaseUrl(searchOverride?: string): string | null {
+  const envRaw = (import.meta.env.VITE_EDGE_WORKER_URL as string | undefined)?.trim() ?? '';
+  let envOrigin: string | null = null;
+  if (envRaw) {
+    try {
+      envOrigin = new URL(envRaw).origin;
+    } catch {
+      envOrigin = null;
+    }
+  }
+
+  let raw = envRaw;
+  let fromQuery = false;
+  const search =
+    searchOverride !== undefined
+      ? searchOverride
+      : typeof window !== 'undefined'
+        ? window.location.search
+        : '';
+  if (search) {
+    const param = new URLSearchParams(search).get('edgeUrl')?.trim();
+    if (param) {
+      raw = param;
+      fromQuery = true;
+    }
   }
   if (!raw) return null;
   try {
@@ -32,6 +63,8 @@ export function resolveEdgeWorkerBaseUrl(): string | null {
       parsed.protocol === 'http:' &&
       (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
     if (!isSecure && !isLocal) return null;
+    // Prevent open-endpoint redirect phishing via untrusted ?edgeUrl= links
+    if (fromQuery && !isTrustedEdgeHost(parsed, envOrigin)) return null;
     return parsed.origin + parsed.pathname.replace(/\/+$/, '');
   } catch {
     return null;

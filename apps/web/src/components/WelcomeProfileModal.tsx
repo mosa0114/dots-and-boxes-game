@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import { PEN_COLORS } from '@dots/engine';
 import type { BoardTheme, Lang } from '../i18n';
@@ -22,6 +22,17 @@ export const WelcomeProfileModal: React.FC<WelcomeProfileModalProps> = ({
   const [color, setColor] = useState(initialColor || PEN_COLORS[0].hex);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        const guestName = lang === 'ar' ? 'لاعب' : 'Player';
+        onComplete({ name: guestName, initial: lang === 'ar' ? 'ل' : 'P', color });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lang, color, onComplete]);
+
   const previewSymbol =
     Array.from(initial.trim()).slice(0, 2).join('') ||
     (name.trim() ? Array.from(name.trim())[0] : '★');
@@ -44,6 +55,9 @@ export const WelcomeProfileModal: React.FC<WelcomeProfileModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={lang === 'ar' ? 'بطاقة اللاعب' : 'Player Card'}
       data-testid="welcome-profile-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
     >
@@ -78,10 +92,11 @@ export const WelcomeProfileModal: React.FC<WelcomeProfileModalProps> = ({
         {/* Name + Symbol on one clean compact row */}
         <div className="grid grid-cols-3 gap-2">
           <div className="col-span-2">
-            <label className="mb-1 block text-[11px] font-bold opacity-80">
+            <label htmlFor="welcome-name-field" className="mb-1 block text-[11px] font-bold opacity-80">
               {lang === 'ar' ? 'اسمك' : 'Your Name'}
             </label>
             <input
+              id="welcome-name-field"
               type="text"
               autoFocus
               maxLength={18}
@@ -96,10 +111,11 @@ export const WelcomeProfileModal: React.FC<WelcomeProfileModalProps> = ({
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-bold opacity-80">
+            <label htmlFor="welcome-initial-field" className="mb-1 block text-[11px] font-bold opacity-80">
               {lang === 'ar' ? 'الرمز' : 'Symbol'}
             </label>
             <input
+              id="welcome-initial-field"
               type="text"
               maxLength={2}
               data-testid="welcome-initial-input"
@@ -130,7 +146,9 @@ export const WelcomeProfileModal: React.FC<WelcomeProfileModalProps> = ({
                 className={`h-6 w-6 rounded-full transition-transform cursor-pointer ${
                   color === c.hex
                     ? 'ring-2 ring-offset-2 ring-blue-500 scale-110'
-                    : 'opacity-80 hover:opacity-100'
+                    : isChalk
+                      ? 'ring-1 ring-white/35 opacity-90 hover:opacity-100'
+                      : 'ring-1 ring-slate-900/15 opacity-85 hover:opacity-100'
                 }`}
                 style={{ backgroundColor: c.hex }}
               />

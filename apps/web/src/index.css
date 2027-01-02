@@ -247,20 +247,20 @@ body {
 .margin-rule-rtl {
   background-image: linear-gradient(
     to left,
-    transparent 16px,
-    rgba(225, 98, 98, 0.26) 16px,
-    rgba(225, 98, 98, 0.26) 17.5px,
-    transparent 17.5px
+    transparent 8px,
+    rgba(225, 98, 98, 0.24) 8px,
+    rgba(225, 98, 98, 0.24) 9.5px,
+    transparent 9.5px
   );
 }
 
 .margin-rule-ltr {
   background-image: linear-gradient(
     to right,
-    transparent 16px,
-    rgba(225, 98, 98, 0.26) 16px,
-    rgba(225, 98, 98, 0.26) 17.5px,
-    transparent 17.5px
+    transparent 8px,
+    rgba(225, 98, 98, 0.24) 8px,
+    rgba(225, 98, 98, 0.24) 9.5px,
+    transparent 9.5px
   );
 }
 

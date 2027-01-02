@@ -814,6 +814,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                 <button
                   key={c.id}
                   type="button"
+                  aria-label={lang === 'ar' ? c.nameAr : c.nameEn}
                   title={lang === 'ar' ? c.nameAr : c.nameEn}
                   onClick={() => {
                     setMyColor(c.hex);
@@ -822,7 +823,9 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
                   className={`h-5 w-5 sm:h-6 sm:w-6 rounded-full transition-transform cursor-pointer ${
                     myColor === c.hex
                       ? 'ring-2 ring-offset-2 ring-blue-500 scale-110'
-                      : 'opacity-80 hover:opacity-100'
+                      : isChalk
+                        ? 'ring-1 ring-white/40 opacity-90 hover:opacity-100'
+                        : 'ring-1 ring-slate-900/15 opacity-85 hover:opacity-100'
                   }`}
                   style={{ backgroundColor: c.hex }}
                 />

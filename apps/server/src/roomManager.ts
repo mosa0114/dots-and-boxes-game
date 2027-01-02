@@ -9,6 +9,7 @@ import {
   challengeUnoWild4,
   createChessState,
   createGameState,
+  createLudoState,
   createRummy51State,
   createSnakesState,
   createUnoState,
@@ -19,14 +20,17 @@ import {
   getAvailableMoves,
   getAvailableXOMoves,
   getLegalChessMoves,
+  getLegalLudoTokenIndices,
   layOffRummyCard,
   meldRummyGroups,
+  moveLudoToken,
   offerChessDraw,
   passAfterUnoDraw,
   PEN_COLORS,
   playUnoCard,
   resignChessGame,
   respondChessDraw,
+  rollLudoDice,
   rollSnakesDice,
   sanitizeDisplayText,
   sanitizeRummy51StateForViewer,
@@ -41,6 +45,7 @@ import {
   type GameState,
   type GameType,
   type GameVariant,
+  type LudoState,
   type Move,
   type PlayerInfo,
   type Rummy51State,
@@ -96,12 +101,14 @@ export interface RoomPlayer {
   color: string;
   connected: boolean;
   isHost: boolean;
+  isBot?: boolean;
   rematchReady: boolean;
 }
 
 export interface RoomSettings {
   gameType?: GameType;
   xoMode?: XOMode;
+  ludoQuickMode?: boolean;
   boxRows: number;
   boxCols: number;
   variant: GameVariant;
@@ -143,6 +150,7 @@ export interface Room {
   xoState: XOState | null;
   chessState: ChessState | null;
   snakesState: SnakesState | null;
+  ludoState: LudoState | null;
   unoState: UnoState | null;
   rummy51State: Rummy51State | null;
   turnDeadline: number | null;
@@ -160,6 +168,7 @@ export interface PublicRoomPlayer {
   color: string;
   connected: boolean;
   isHost: boolean;
+  isBot?: boolean;
   rematchReady: boolean;
 }
 
@@ -173,6 +182,7 @@ export interface PublicRoomState {
   xoState: XOState | null;
   chessState: ChessState | null;
   snakesState: SnakesState | null;
+  ludoState: LudoState | null;
   unoState: UnoState | null;
   rummy51State: Rummy51State | null;
   turnDeadline: number | null;
@@ -289,6 +299,7 @@ export class RoomManager {
       settingsInput?.gameType === 'chess' ||
       settingsInput?.gameType === 'xo' ||
       settingsInput?.gameType === 'snakes' ||
+      settingsInput?.gameType === 'ludo' ||
       settingsInput?.gameType === 'uno' ||
       settingsInput?.gameType === 'rummy51'
         ? settingsInput.gameType
@@ -297,6 +308,7 @@ export class RoomManager {
     const settings: RoomSettings = {
       gameType: gType,
       xoMode: settingsInput?.xoMode ?? 'classic-3',
+      ludoQuickMode: settingsInput?.ludoQuickMode ?? true,
       boxRows: Math.max(2, Math.min(8, settingsInput?.boxRows ?? 4)),
       boxCols: Math.max(2, Math.min(8, settingsInput?.boxCols ?? 4)),
       variant: settingsInput?.variant === 'random-start' ? 'random-start' : 'classic',
@@ -329,6 +341,7 @@ export class RoomManager {
       xoState: null,
       chessState: null,
       snakesState: null,
+      ludoState: null,
       unoState: null,
       rummy51State: null,
       turnDeadline: null,
@@ -540,6 +553,7 @@ export class RoomManager {
         patch.gameType === 'chess' ||
         patch.gameType === 'xo' ||
         patch.gameType === 'snakes' ||
+        patch.gameType === 'ludo' ||
         patch.gameType === 'uno' ||
         patch.gameType === 'rummy51'
           ? patch.gameType
@@ -578,6 +592,9 @@ export class RoomManager {
     }
     if (patch.xoMode !== undefined) {
       room.settings.xoMode = patch.xoMode;
+    }
+    if (patch.ludoQuickMode !== undefined) {
+      room.settings.ludoQuickMode = Boolean(patch.ludoQuickMode);
     }
     if (patch.boxRows !== undefined) {
       room.settings.boxRows = Math.max(2, Math.min(8, Math.floor(patch.boxRows)));
@@ -668,6 +685,7 @@ export class RoomManager {
     room.xoState = null;
     room.chessState = null;
     room.snakesState = null;
+    room.ludoState = null;
     room.unoState = null;
     room.rummy51State = null;
 
@@ -677,6 +695,11 @@ export class RoomManager {
         exactFinish: room.settings.snakesExactFinish ?? true,
         threeSixesPenalty: room.settings.snakesTripleSixPenalty ?? true,
         extraTurnOnSix: room.settings.snakesExtraTurnOnSix ?? true,
+      });
+    } else if (room.settings.gameType === 'ludo' && orderedPlayers.length >= 2) {
+      room.ludoState = createLudoState({
+        players: orderedPlayers,
+        quickMode: room.settings.ludoQuickMode ?? true,
       });
     } else if (room.settings.gameType === 'uno' && orderedPlayers.length >= 2) {
       room.unoState = createUnoState({
@@ -946,6 +969,145 @@ export class RoomManager {
     return { ok: true, room };
   }
 
+  rollLudo(code: string, playerId: string): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room || !room.ludoState || room.status !== 'playing') {
+      return { ok: false, error: 'GAME_NOT_ACTIVE' };
+    }
+    const dice = crypto.randomInt(1, 7);
+    const res = rollLudoDice(room.ludoState, playerId, dice);
+    if (!res.ok) return { ok: false, error: res.error };
+    room.ludoState = res.state;
+    room.lastActivity = Date.now();
+    if (res.state.status === 'finished') {
+      room.status = 'finished';
+      room.turnDeadline = null;
+      this.recordWinnerSeries(room, res.state.players, res.state.winnerIds);
+    }
+    return { ok: true, room };
+  }
+
+  moveLudo(
+    code: string,
+    playerId: string,
+    tokenIndex: number,
+  ): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room || !room.ludoState || room.status !== 'playing') {
+      return { ok: false, error: 'GAME_NOT_ACTIVE' };
+    }
+    const res = moveLudoToken(room.ludoState, playerId, tokenIndex);
+    if (!res.ok) return { ok: false, error: res.error };
+    room.ludoState = res.state;
+    room.lastActivity = Date.now();
+    if (res.state.status === 'finished') {
+      room.status = 'finished';
+      room.turnDeadline = null;
+      this.recordWinnerSeries(room, res.state.players, res.state.winnerIds);
+    }
+    return { ok: true, room };
+  }
+
+  addBotPlayer(
+    code: string,
+    hostId: string,
+  ): { ok: true; room: Room; bot: RoomPlayer } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) return { ok: false, error: 'ROOM_NOT_FOUND' };
+    if (room.status !== 'lobby') return { ok: false, error: 'GAME_ALREADY_STARTED' };
+    const host = room.players.find((p) => p.id === hostId && p.isHost);
+    if (!host) return { ok: false, error: 'HOST_ONLY' };
+    if (room.players.length >= room.settings.maxPlayers) return { ok: false, error: 'ROOM_FULL' };
+
+    const botIndex = room.players.filter((p) => p.isBot).length + 1;
+    const gt = room.settings.gameType ?? 'dots';
+    const existingInitials = room.players.map((p) => p.initial);
+    const desiredInitial =
+      gt === 'chess'
+        ? existingInitials.includes('♔')
+          ? '♚'
+          : '♔'
+        : gt === 'xo'
+          ? existingInitials.some((i) => i.toUpperCase() === 'X')
+            ? 'O'
+            : 'X'
+          : pickUniqueInitial(existingInitials, `B${botIndex}`);
+
+    const bot: RoomPlayer = {
+      id: `bot_${crypto.randomBytes(4).toString('hex')}`,
+      token: crypto.randomBytes(8).toString('hex'),
+      socketId: null,
+      name: `🤖 بوت ${botIndex}`,
+      initial: desiredInitial,
+      color: pickUnusedColor(room.players.map((p) => p.color)),
+      connected: true,
+      isHost: false,
+      isBot: true,
+      rematchReady: true,
+    };
+    room.players.push(bot);
+    room.seriesStats[bot.id] = { wins: 0, draws: 0, totalBoxes: 0, gamesPlayed: 0 };
+    room.lastActivity = Date.now();
+    return { ok: true, room, bot };
+  }
+
+  removePlayer(
+    code: string,
+    hostId: string,
+    targetPlayerId: string,
+  ): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) return { ok: false, error: 'ROOM_NOT_FOUND' };
+    if (room.status !== 'lobby') return { ok: false, error: 'GAME_ALREADY_STARTED' };
+    const host = room.players.find((p) => p.id === hostId && p.isHost);
+    if (!host) return { ok: false, error: 'HOST_ONLY' };
+    if (targetPlayerId === hostId) return { ok: false, error: 'CANNOT_REMOVE_HOST' };
+
+    const idx = room.players.findIndex((p) => p.id === targetPlayerId);
+    if (idx === -1) return { ok: false, error: 'PLAYER_NOT_FOUND' };
+    const [removed] = room.players.splice(idx, 1);
+    if (removed.socketId) this.socketToRoom.delete(removed.socketId);
+    room.lastActivity = Date.now();
+    return { ok: true, room };
+  }
+
+  replacePlayerWithBot(
+    code: string,
+    hostId: string,
+    targetPlayerId: string,
+  ): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) return { ok: false, error: 'ROOM_NOT_FOUND' };
+    const host = room.players.find((p) => p.id === hostId && p.isHost);
+    if (!host) return { ok: false, error: 'HOST_ONLY' };
+    const target = room.players.find((p) => p.id === targetPlayerId);
+    if (!target || target.isHost) return { ok: false, error: 'PLAYER_NOT_FOUND' };
+
+    if (target.socketId) this.socketToRoom.delete(target.socketId);
+    target.socketId = null;
+    target.isBot = true;
+    target.connected = true;
+    target.rematchReady = true;
+    if (!target.name.startsWith('🤖')) {
+      target.name = `🤖 ${target.name.slice(0, 14)}`;
+    }
+    this.syncPlayerConnectionInGameState(room);
+    room.lastActivity = Date.now();
+    return { ok: true, room };
+  }
+
+  skipCurrentTurn(
+    code: string,
+    hostId: string,
+  ): { ok: true; room: Room } | { ok: false; error: string } {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room || room.status !== 'playing') return { ok: false, error: 'GAME_NOT_ACTIVE' };
+    const host = room.players.find((p) => p.id === hostId && p.isHost);
+    if (!host) return { ok: false, error: 'HOST_ONLY' };
+    const res = this.applyBlitzTimeout(code);
+    return res.ok ? { ok: true, room: res.room } : { ok: false, error: 'CANNOT_SKIP' };
+  }
+
   applyUnoAction(
     code: string,
     playerId: string,
@@ -1031,6 +1193,42 @@ export class RoomManager {
     if (!room || room.status !== 'playing') {
       return { ok: false };
     }
+    if (room.ludoState) {
+      const cur = room.ludoState.players[room.ludoState.currentPlayerIndex];
+      if (room.ludoState.turnPhase === 'roll') {
+        const res = this.rollLudo(code, cur.id);
+        return res.ok ? { ok: true, room: res.room } : { ok: false };
+      }
+      const legal = getLegalLudoTokenIndices(room.ludoState, cur.id, room.ludoState.diceValue ?? 1);
+      if (legal.length === 0) return { ok: false };
+      const res = this.moveLudo(code, cur.id, legal[0]);
+      return res.ok ? { ok: true, room: res.room } : { ok: false };
+    }
+    if (room.snakesState) {
+      const cur = room.snakesState.players[room.snakesState.currentPlayerIndex];
+      const res = this.rollSnakes(code, cur.id);
+      return res.ok ? { ok: true, room: res.room } : { ok: false };
+    }
+    if (room.unoState) {
+      const cur = room.unoState.players[room.unoState.currentPlayerIndex];
+      const res = this.applyUnoAction(
+        code,
+        cur.id,
+        room.unoState.drawnPlayableCardId ? { type: 'pass' } : { type: 'draw' },
+      );
+      return res.ok ? { ok: true, room: res.room } : { ok: false };
+    }
+    if (room.rummy51State) {
+      const cur = room.rummy51State.players[room.rummy51State.currentPlayerIndex];
+      if (room.rummy51State.turnPhase === 'draw') {
+        const res = this.applyRummy51Action(code, cur.id, { type: 'draw', source: 'stock' });
+        return res.ok ? { ok: true, room: res.room } : { ok: false };
+      }
+      const hand = room.rummy51State.hands[cur.id] ?? [];
+      if (hand.length === 0) return { ok: false };
+      const res = this.applyRummy51Action(code, cur.id, { type: 'discard', cardId: hand[hand.length - 1].id });
+      return res.ok ? { ok: true, room: res.room } : { ok: false };
+    }
     if (room.chessState) {
       const avail = getLegalChessMoves(room.chessState.fen);
       if (avail.length === 0) return { ok: false };
@@ -1077,7 +1275,7 @@ export class RoomManager {
 
     const connectedPlayers = room.players.filter((p) => p.connected);
     const allReady =
-      connectedPlayers.length >= 2 && connectedPlayers.every((p) => p.rematchReady);
+      connectedPlayers.length >= 2 && connectedPlayers.every((p) => p.isBot || p.rematchReady);
 
     if (allReady) {
       // Winner-stays spectator rotation if a connected spectator queued for next round
@@ -1087,6 +1285,7 @@ export class RoomManager {
           room.chessState?.winnerIds ??
           room.xoState?.winnerIds ??
           room.snakesState?.winnerIds ??
+          room.ludoState?.winnerIds ??
           room.unoState?.winnerIds ??
           room.rummy51State?.winnerIds ??
           room.gameState?.winnerIds ??
@@ -1158,6 +1357,7 @@ export class RoomManager {
     room.xoState = null;
     room.chessState = null;
     room.snakesState = null;
+    room.ludoState = null;
     room.unoState = null;
     room.rummy51State = null;
     room.turnDeadline = null;
@@ -1208,29 +1408,55 @@ export class RoomManager {
     const idx = room.players.findIndex((p) => p.id === playerId);
     if (idx === -1) return { room, deleted: false };
 
+    const target = room.players[idx];
+    const remainingHumans = room.players.filter((p) => p.id !== playerId && !p.isBot && p.connected);
+
+    // In active 3–4P matches where at least 1 human remains, convert voluntarily leaving player to AI Bot so the match continues!
+    if (room.status === 'playing' && room.players.length >= 3 && remainingHumans.length >= 1) {
+      if (target.socketId) {
+        this.socketToRoom.delete(target.socketId);
+      }
+      target.socketId = null;
+      target.isBot = true;
+      target.connected = true;
+      target.rematchReady = true;
+      if (!target.name.startsWith('🤖')) {
+        target.name = `🤖 ${target.name.slice(0, 14)}`;
+      }
+      if (target.isHost) {
+        target.isHost = false;
+        remainingHumans[0].isHost = true;
+      }
+      this.syncPlayerConnectionInGameState(room);
+      room.lastActivity = Date.now();
+      return { room, deleted: false };
+    }
+
     const [removed] = room.players.splice(idx, 1);
     if (removed.socketId) {
       this.socketToRoom.delete(removed.socketId);
     }
 
-    if (room.players.length === 0) {
+    if (room.players.length === 0 || room.players.every((p) => p.isBot)) {
       this.rooms.delete(room.code);
       return { room: null, deleted: true };
     }
 
     if (removed.isHost) {
-      const nextHost = room.players.find((p) => p.connected) ?? room.players[0];
+      const nextHost =
+        room.players.find((p) => !p.isBot && p.connected) ??
+        room.players.find((p) => !p.isBot) ??
+        room.players[0];
       if (nextHost) nextHost.isHost = true;
     }
 
-    // If an active player explicitly leaves during a live match (2P, 3P, or 4P), return remaining players to lobby
-    // cleanly so the match never deadlocks waiting for a departed player's turn.
     if (room.status === 'playing') {
       room.status = 'lobby';
       room.gameState = null;
       room.xoState = null;
       room.chessState = null;
       room.snakesState = null;
+      room.ludoState = null;
       room.unoState = null;
       room.rummy51State = null;
       room.turnDeadline = null;
@@ -1327,6 +1553,7 @@ export class RoomManager {
         color: p.color,
         connected: p.connected,
         isHost: p.isHost,
+        isBot: Boolean(p.isBot),
         rematchReady: p.rematchReady,
       })),
       spectators: room.spectators.map((s) => ({
@@ -1340,6 +1567,7 @@ export class RoomManager {
       xoState: room.xoState,
       chessState: room.chessState,
       snakesState: room.snakesState,
+      ludoState: room.ludoState,
       unoState:
         room.unoState && shouldProject
           ? sanitizeUnoStateForViewer(room.unoState, viewerPlayerId)

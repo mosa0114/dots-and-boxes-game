@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Coins, Flame, Gift, Lock, Palette, Sparkles, X } from 'lucide-react';
 import {
   ARENA_SKIN_CATALOG,
@@ -43,6 +43,14 @@ export const QuestsShopModal: React.FC<QuestsShopModalProps> = ({
   const [tab, setTab] = useState<'quests' | 'shop'>(initialTab);
   const [toast, setToast] = useState<string | null>(null);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const today = getTodayDateKey();
   const loginClaimedToday = profile.loginStreak.lastClaimDate === today;
   const currentDayIdx = loginClaimedToday
@@ -73,6 +81,9 @@ export const QuestsShopModal: React.FC<QuestsShopModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={lang === 'ar' ? 'المهام والمتجر المجاني' : 'Daily Quests & Free Shop'}
       data-testid="quests-shop-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3.5"
       onClick={onClose}

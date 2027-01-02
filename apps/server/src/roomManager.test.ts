@@ -328,10 +328,49 @@ describe('RoomManager', () => {
     expect(room.status).toBe('playing');
     expect(room.unoState).not.toBeNull();
 
-    // Active player leaving a 3-player match MUST cleanly return remaining 2 players to lobby & clear unoState
+    // Active player leaving a 3-player match converts their seat to an AI Bot so the remaining 2 humans keep playing!
     rm.leaveRoom(room.code, j3.player.id);
-    expect(room.status).toBe('lobby');
-    expect(room.players.length).toBe(2);
-    expect(room.unoState).toBeNull();
+    expect(room.status).toBe('playing');
+    expect(room.players.length).toBe(3);
+    expect(room.players.some((p) => p.id === j3.player.id && p.isBot)).toBe(true);
+    expect(room.unoState).not.toBeNull();
+
+    // In a 2-player match, active player leaving returns cleanly to lobby
+    const { room: r2, player: a1 } = rm.createRoom('g2a', { name: 'A1' }, { gameType: 'dots', maxPlayers: 2 });
+    const a2 = rm.joinRoom(r2.code, 'g2b', { name: 'A2' });
+    if (!a2.ok) throw new Error('join failed');
+    rm.startGame(r2.code, a1.id);
+    rm.leaveRoom(r2.code, a2.player.id);
+    expect(r2.status).toBe('lobby');
+    expect(r2.gameState).toBeNull();
+  });
+
+  it('hosts online Ludo rooms, Lobby AI Bot seats, and mid-match Offline Rescue cleanly', () => {
+    const rm = new RoomManager();
+    const { room, player: host } = rm.createRoom(
+      'ld1',
+      { name: 'موسى' },
+      { gameType: 'ludo', maxPlayers: 4, ludoQuickMode: true },
+    );
+    const botRes = rm.addBotPlayer(room.code, host.id);
+    expect(botRes.ok).toBe(true);
+    const j2 = rm.joinRoom(room.code, 'ld2', { name: 'علي' });
+    if (!j2.ok) throw new Error('join failed');
+
+    expect(room.players.length).toBe(3);
+    expect(rm.startGame(room.code, host.id).ok).toBe(true);
+    expect(room.ludoState).not.toBeNull();
+    expect(room.ludoState?.quickMode).toBe(true);
+
+    // Host rolls dice
+    const roll = rm.rollLudo(room.code, host.id);
+    expect(roll.ok).toBe(true);
+    expect(room.ludoState!.moveCount).toBeGreaterThanOrEqual(1);
+
+    // Mid-match rescue: host replaces disconnected/idle player with AI bot & skips turn
+    const rep = rm.replacePlayerWithBot(room.code, host.id, j2.player.id);
+    expect(rep.ok).toBe(true);
+    expect(room.players.find((p) => p.id === j2.player.id)?.isBot).toBe(true);
+    expect(rm.skipCurrentTurn(room.code, host.id).ok).toBe(true);
   });
 });

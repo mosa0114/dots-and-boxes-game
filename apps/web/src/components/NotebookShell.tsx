@@ -83,7 +83,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
   useEffect(() => {
     const onFsChange = () => {
       if (!document.fullscreenElement) {
-        setFocusMode((prev) => prev);
+        setFocusMode(false);
       }
     };
     document.addEventListener('fullscreenchange', onFsChange);
@@ -512,7 +512,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                     onClick={onInstallApp}
                     aria-label={lang === 'ar' ? 'تثبيت التطبيق' : 'Install App'}
                     title={lang === 'ar' ? 'تثبيت التطبيق على جهازك' : 'Install App'}
-                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-extrabold transition cursor-pointer ${
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-extrabold transition cursor-pointer ${
                       isChalk
                         ? 'border-emerald-300/45 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
                         : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
@@ -534,9 +534,10 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                 >
                   <button
                     type="button"
+                    aria-label={t.themeNotebook}
                     title={t.themeNotebook}
                     onClick={() => onChangeTheme('notebook')}
-                    className={`flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                    className={`flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
                       theme === 'notebook'
                         ? activeThemeBtn
                         : isChalk
@@ -549,9 +550,10 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                   </button>
                   <button
                     type="button"
+                    aria-label={t.themeChalkboard}
                     title={t.themeChalkboard}
                     onClick={() => onChangeTheme('chalkboard')}
-                    className={`flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                    className={`flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
                       theme === 'chalkboard'
                         ? activeThemeBtn
                         : isChalk
@@ -564,9 +566,10 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                   </button>
                   <button
                     type="button"
+                    aria-label={t.themeGraph}
                     title={t.themeGraph}
                     onClick={() => onChangeTheme('graph')}
-                    className={`flex min-h-8 min-w-8 items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                    className={`flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
                       theme === 'graph'
                         ? activeThemeBtn
                         : isChalk
@@ -586,7 +589,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                     onClick={onOpenRules}
                     aria-label={lang === 'ar' ? 'القوانين والقواعد' : 'Game Rules & Laws'}
                     title={lang === 'ar' ? 'القوانين والقواعد' : 'Game Rules & Laws'}
-                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${btnBase}`}
+                    className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border transition cursor-pointer ${btnBase}`}
                   >
                     <HelpCircle className="h-4 w-4" />
                   </button>
@@ -614,7 +617,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                         ? 'توسيع / ملء الشاشة'
                         : 'Focus / Fullscreen'
                   }
-                  className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition cursor-pointer ${
+                  className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border transition cursor-pointer ${
                     focusMode ? activeThemeBtn : btnBase
                   }`}
                 >
@@ -628,8 +631,8 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                 <button
                   type="button"
                   onClick={onToggleMute}
-                  aria-label="Toggle sound"
-                  className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition ${btnBase}`}
+                  aria-label={lang === 'ar' ? 'تبديل الصوت' : 'Toggle sound'}
+                  className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border transition ${btnBase}`}
                 >
                   {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                 </button>
@@ -637,7 +640,7 @@ export const NotebookShell: React.FC<NotebookShellProps> = ({
                 <button
                   type="button"
                   onClick={onToggleLang}
-                  className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold transition ${btnBase}`}
+                  className={`inline-flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-bold transition ${btnBase}`}
                 >
                   <Languages className="h-3.5 w-3.5" />
                   {lang === 'ar' ? 'EN' : 'عربي'}

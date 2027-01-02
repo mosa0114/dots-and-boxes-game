@@ -100,6 +100,14 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     setFeedback(null);
   }, [tab, profile.friends.length]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const cardSurface = isChalk ? 'border-white/15 bg-black/25' : 'border-slate-200 bg-white';
   const friendIdSet = useMemo(() => new Set(profile.friends.map((f) => f.guestId)), [profile.friends]);
   const outgoingSet = useMemo(
@@ -127,8 +135,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   const mapReqError = (err: Extract<SendFriendRequestResult, { ok: false }>['error']): string => {
     if (err === 'INVALID_CODE') {
       return lang === 'ar'
-        ? 'أدخل كود صداقة صحيحاً مثل G-A1B2C3'
-        : 'Enter a valid Friend Code like G-A1B2C3';
+        ? 'أدخل كود صداقة صحيحاً مثل G-A1B2C3D4'
+        : 'Enter a valid Friend Code like G-A1B2C3D4';
     }
     if (err === 'SELF_ADD') {
       return lang === 'ar' ? 'لا يمكنك إرسال طلب صداقة لنفسك' : 'You cannot add yourself';
@@ -204,6 +212,9 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={lang === 'ar' ? 'الأصدقاء وطلبات الصداقة' : 'Friends & Requests'}
       data-testid="friends-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3.5"
       onClick={onClose}
@@ -246,8 +257,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
-            className={`rounded-lg border p-1.5 cursor-pointer ${
+            aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
+            className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border p-1.5 cursor-pointer ${
               isChalk
                 ? 'border-white/20 bg-white/10 hover:bg-white/20'
                 : 'border-slate-300 bg-white hover:bg-slate-100'
@@ -266,7 +277,9 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             <code
               dir="ltr"
               data-testid="my-friend-code"
-              className="font-mono text-base font-black tracking-wider text-blue-600 dark:text-amber-300"
+              className={`font-mono text-base font-black tracking-wider ${
+                isChalk ? 'text-amber-300' : 'text-blue-600'
+              }`}
             >
               {profile.guestId}
             </code>

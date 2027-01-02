@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Flame,
@@ -66,6 +66,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [restoreInput, setRestoreInput] = useState('');
   const [restoreStatus, setRestoreStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const handleCopyBackup = async () => {
     const code = exportProfileBackupCode(profile);
     try {
@@ -130,6 +138,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={profile.name || t.profileTitle}
       data-testid="profile-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
       onClick={onClose}

@@ -75,6 +75,14 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     }
   }, [tab, selectedGame, scope, serverConnected]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const cardSurface = isChalk
     ? 'border-white/15 bg-black/25'
     : 'border-slate-200 bg-white';
@@ -85,6 +93,9 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={lang === 'ar' ? 'المباراة السريعة والصدارة' : 'Quick Match & Leaderboard'}
       data-testid="leaderboard-quickmatch-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3.5"
       onClick={onClose}

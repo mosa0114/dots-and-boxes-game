@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BookOpen, Scale, ShieldCheck, Trophy, X } from 'lucide-react';
 import { RANK_TIERS, type GameType } from '@dots/engine';
 import type { BoardTheme, Lang } from '../i18n';
@@ -278,6 +278,14 @@ export const RulesModal: React.FC<RulesModalProps> = ({
   const [activeTab, setActiveTab] = useState<RulesModalTab>(initialTab);
   const [selectedGame, setSelectedGame] = useState<GameType>(gameType);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const guide = GAME_GUIDES[selectedGame];
   const bullets = lang === 'ar' ? guide.bulletsAr : guide.bulletsEn;
   const scoring = lang === 'ar' ? guide.scoringAr : guide.scoringEn;
@@ -293,6 +301,9 @@ export const RulesModal: React.FC<RulesModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={lang === 'ar' ? 'القوانين، السلسلة، والأحكام' : 'Rules, Series & Terms'}
       data-testid="rules-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-4"
       onClick={onClose}

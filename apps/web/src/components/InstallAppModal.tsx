@@ -98,6 +98,9 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isAr ? 'تثبيت التطبيق' : 'Install App'}
       data-testid="install-app-modal"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 p-3 sm:p-4"
       onClick={onClose}

@@ -119,6 +119,9 @@ export const GameOverModal: React.FC<GameOverModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={isDraw ? t.drawTitle : `${t.winnerTitle} ${winner.name}`}
       data-testid="game-over-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
     >

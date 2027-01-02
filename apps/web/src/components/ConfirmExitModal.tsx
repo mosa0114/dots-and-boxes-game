@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AlertTriangle, LogOut } from 'lucide-react';
 import { TRANSLATIONS, type BoardTheme, type Lang } from '../i18n';
 import { HoldToConfirmButton } from './MicroInteractions';
@@ -19,8 +19,19 @@ export const ConfirmExitModal: React.FC<ConfirmExitModalProps> = ({
   const t = TRANSLATIONS[lang];
   const isChalk = theme === 'chalkboard';
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onCancel]);
+
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t.exitConfirmTitle}
       data-testid="confirm-exit-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
       onClick={onCancel}

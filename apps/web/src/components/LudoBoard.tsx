@@ -436,7 +436,7 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
 
   return (
     <div
-      className="w-full max-w-[580px] mx-auto flex flex-col gap-2.5"
+      className="w-full max-w-[880px] mx-auto flex flex-col gap-2.5"
       data-testid="ludo-arena"
       data-move-count={state.moveCount}
       data-turn-phase={state.turnPhase}
@@ -477,185 +477,191 @@ export const LudoBoard: React.FC<LudoBoardProps> = ({
         />
       </div>
 
-      {/* Player Seat Cards */}
-      <div
-        className={`grid gap-2 ${
-          state.players.length <= 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'
-        }`}
-      >
-        {state.players.map((p) => {
-          const isTurn = currentPlayer?.id === p.id && state.status === 'playing';
-          const homeCount = state.scores[p.id] ?? 0;
-          const caps = state.capturesByPlayer[p.id] ?? 0;
-          return (
-            <div
-              key={p.id}
-              data-testid={`ludo-player-${p.id}`}
-              data-active={isTurn ? 'true' : 'false'}
-              className={`rounded-xl border-2 px-2.5 py-2 transition-colors ${
-                isTurn
-                  ? isChalk
-                    ? 'border-amber-400 bg-slate-800 shadow-md'
-                    : 'border-amber-500 bg-white shadow-md'
-                  : isChalk
-                    ? 'border-white/10 bg-black/25 opacity-75'
-                    : 'border-slate-200 bg-white/80 opacity-80'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-black text-white shadow-xs"
-                    style={{ backgroundColor: p.color }}
-                  >
-                    {p.isAI ? '🤖' : p.initial || p.name.slice(0, 1)}
-                  </span>
-                  <span className="truncate text-xs font-extrabold">{p.name}</span>
-                </div>
-                <span className="shrink-0 rounded-md bg-current/10 px-1.5 py-0.5 text-[10px] font-black tabular-nums">
-                  🏆 {homeCount}/{state.targetTokensToWin}
-                </span>
-              </div>
-              {caps > 0 && (
-                <div className="mt-1 text-[10px] font-bold opacity-75">
-                  ⚔️ {caps} {lang === 'ar' ? 'أكل' : 'captures'}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Center 15x15 Luxury Ludo Board */}
-      <div
-        dir="ltr"
-        className="arena-snakes-wood relative rounded-2xl p-2 sm:p-2.5 border-2 border-amber-900/80 shadow-xl overflow-hidden"
-      >
-        <svg
-          viewBox="0 0 900 900"
-          className="w-full h-auto block select-none rounded-xl"
-          data-testid="ludo-board-svg"
+      {/* Responsive Arena: stacked on mobile, side-by-side board + dice/players dock on desktop so Roll stays above the fold! */}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,520px)_minmax(240px,1fr)] items-start gap-3">
+        {/* Center 15x15 Luxury Ludo Board */}
+        <div
+          dir="ltr"
+          className="arena-snakes-wood relative w-full max-w-[540px] mx-auto rounded-2xl p-2 sm:p-2.5 border-2 border-amber-900/80 shadow-xl overflow-hidden"
         >
-          <StaticLudoBoard isChalk={isChalk} />
-
-          {/* Interactive Pawn Tokens */}
-          {sortedTokens.map((tk) => (
-            <g
-              key={`${tk.playerId}-${tk.tokenIndex}`}
-              data-testid={`ludo-token-${tk.playerId}-${tk.tokenIndex}`}
-              data-legal={tk.isLegal ? 'true' : 'false'}
-              onClick={() => tk.isLegal && handlePickToken(tk.tokenIndex)}
-              style={{
-                transform: `translate(${tk.x}px, ${tk.y}px)`,
-                transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
-                cursor: tk.isLegal ? 'pointer' : 'default',
-              }}
-            >
-              {/* Glowing Pulsing Selection Ring for Legal Clickable Tokens */}
-              {tk.isLegal && (
-                <circle
-                  r={tk.compact ? 27 : 31}
-                  fill="rgba(251, 191, 36, 0.28)"
-                  stroke="#FACC15"
-                  strokeWidth="4.5"
-                  className="animate-pulse"
-                />
-              )}
-
-              {/* Subtle Drop Shadow */}
-              <ellipse cx="0" cy={tk.compact ? 14 : 17} rx={tk.compact ? 13 : 16} ry="6" fill="rgba(0,0,0,0.32)" />
-
-              {/* Glossy 3D Pawn Disc */}
-              <circle
-                r={tk.compact ? 16 : 20}
-                fill={tk.color}
-                stroke={tk.isLegal ? '#FEF08A' : '#FFFFFF'}
-                strokeWidth={tk.isLegal ? '4' : '3'}
-              />
-              <circle
-                cx="-4"
-                cy="-5"
-                r={tk.compact ? 5 : 6.5}
-                fill="rgba(255,255,255,0.38)"
-              />
-              <text
-                x="0"
-                y="5"
-                textAnchor="middle"
-                fill="#FFFFFF"
-                fontSize={tk.compact ? '12' : '14'}
-                fontWeight="900"
-              >
-                {tk.progress === 56 ? '★' : tk.tokenIndex + 1}
-              </text>
-
-              {/* Generous Invisible Touch Target for Mobile Finger Accuracy */}
-              {tk.isLegal && <circle r="38" fill="transparent" />}
-            </g>
-          ))}
-        </svg>
-      </div>
-
-      {/* Bottom Interactive Dice & Turn Action Dock */}
-      <div
-        className={`rounded-2xl border p-3 flex items-center justify-between gap-3 ${
-          isChalk ? 'border-white/15 bg-black/30' : 'border-slate-200 bg-white shadow-xs'
-        }`}
-      >
-        {/* 3D CSS Tumbling Dice */}
-        <div className="dice-scene shrink-0" aria-hidden="true">
-          <div
-            className={`dice-cube ${diceRolling ? 'rolling' : ''}`}
-            style={{
-              transform: diceRolling ? undefined : CUBE_ROTATIONS[displayedDie] ?? CUBE_ROTATIONS[1],
-            }}
+          <svg
+            viewBox="0 0 900 900"
+            className="w-full h-auto max-h-[min(64dvh,500px)] block mx-auto select-none rounded-xl"
+            data-testid="ludo-board-svg"
           >
-            <div className="dice-face dice-face-1"><DiceFacePips value={1} /></div>
-            <div className="dice-face dice-face-2"><DiceFacePips value={2} /></div>
-            <div className="dice-face dice-face-3"><DiceFacePips value={3} /></div>
-            <div className="dice-face dice-face-4"><DiceFacePips value={4} /></div>
-            <div className="dice-face dice-face-5"><DiceFacePips value={5} /></div>
-            <div className="dice-face dice-face-6"><DiceFacePips value={6} /></div>
-          </div>
+            <StaticLudoBoard isChalk={isChalk} />
+
+            {/* Interactive Pawn Tokens */}
+            {sortedTokens.map((tk) => (
+              <g
+                key={`${tk.playerId}-${tk.tokenIndex}`}
+                data-testid={`ludo-token-${tk.playerId}-${tk.tokenIndex}`}
+                data-legal={tk.isLegal ? 'true' : 'false'}
+                onClick={() => tk.isLegal && handlePickToken(tk.tokenIndex)}
+                style={{
+                  transform: `translate(${tk.x}px, ${tk.y}px)`,
+                  transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  cursor: tk.isLegal ? 'pointer' : 'default',
+                }}
+              >
+                {/* Glowing Pulsing Selection Ring for Legal Clickable Tokens */}
+                {tk.isLegal && (
+                  <circle
+                    r={tk.compact ? 27 : 31}
+                    fill="rgba(251, 191, 36, 0.28)"
+                    stroke="#FACC15"
+                    strokeWidth="4.5"
+                    className="animate-pulse"
+                  />
+                )}
+
+                {/* Subtle Drop Shadow */}
+                <ellipse cx="0" cy={tk.compact ? 14 : 17} rx={tk.compact ? 13 : 16} ry="6" fill="rgba(0,0,0,0.32)" />
+
+                {/* Glossy 3D Pawn Disc */}
+                <circle
+                  r={tk.compact ? 16 : 20}
+                  fill={tk.color}
+                  stroke={tk.isLegal ? '#FEF08A' : '#FFFFFF'}
+                  strokeWidth={tk.isLegal ? '4' : '3'}
+                />
+                <circle
+                  cx="-4"
+                  cy="-5"
+                  r={tk.compact ? 5 : 6.5}
+                  fill="rgba(255,255,255,0.38)"
+                />
+                <text
+                  x="0"
+                  y="5"
+                  textAnchor="middle"
+                  fill="#FFFFFF"
+                  fontSize={tk.compact ? '12' : '14'}
+                  fontWeight="900"
+                >
+                  {tk.progress === 56 ? '★' : tk.tokenIndex + 1}
+                </text>
+
+                {/* Generous Invisible Touch Target for Mobile Finger Accuracy */}
+                {tk.isLegal && <circle r="38" fill="transparent" />}
+              </g>
+            ))}
+          </svg>
         </div>
 
-        {/* Status Message + Roll / Quick Move Action */}
-        <div className="flex-1 min-w-0 space-y-2">
+        {/* Right / Bottom Dock: Dice Action First on Desktop + Player Seat Cards */}
+        <div className="flex flex-col gap-2.5">
+          {/* Interactive Dice & Turn Action Dock */}
           <div
-            data-testid="ludo-status-banner"
-            className="text-xs sm:text-sm font-extrabold leading-snug"
+            className={`rounded-2xl border p-3 flex items-center justify-between gap-3 ${
+              isChalk ? 'border-white/15 bg-black/30' : 'border-slate-200 bg-white shadow-xs'
+            }`}
           >
-            {statusBanner}
+            {/* 3D CSS Tumbling Dice */}
+            <div className="dice-scene shrink-0" aria-hidden="true">
+              <div
+                className={`dice-cube ${diceRolling ? 'rolling' : ''}`}
+                style={{
+                  transform: diceRolling ? undefined : CUBE_ROTATIONS[displayedDie] ?? CUBE_ROTATIONS[1],
+                }}
+              >
+                <div className="dice-face dice-face-1"><DiceFacePips value={1} /></div>
+                <div className="dice-face dice-face-2"><DiceFacePips value={2} /></div>
+                <div className="dice-face dice-face-3"><DiceFacePips value={3} /></div>
+                <div className="dice-face dice-face-4"><DiceFacePips value={4} /></div>
+                <div className="dice-face dice-face-5"><DiceFacePips value={5} /></div>
+                <div className="dice-face dice-face-6"><DiceFacePips value={6} /></div>
+              </div>
+            </div>
+
+            {/* Status Message + Roll / Quick Move Action */}
+            <div className="flex-1 min-w-0 space-y-2">
+              <div
+                data-testid="ludo-status-banner"
+                className="text-xs sm:text-sm font-extrabold leading-snug"
+              >
+                {statusBanner}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="ludo-roll-btn"
+                  disabled={rollBtnDisabled}
+                  onClick={handleRoll}
+                  className="btn-game-primary flex-1 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-extrabold disabled:opacity-45 cursor-pointer"
+                >
+                  {state.turnPhase === 'move' && canAct
+                    ? lang === 'ar'
+                      ? `اختر قطعة (${state.diceValue})`
+                      : `Pick Pawn (${state.diceValue})`
+                    : lang === 'ar'
+                      ? '🎲 ارمِ النرد'
+                      : '🎲 Roll Dice'}
+                </button>
+
+                {/* 1-Tap Quick Move when player rolled and has legal token(s) */}
+                {canAct && !spectatorMode && state.turnPhase === 'move' && legalTokens.length === 1 && (
+                  <button
+                    type="button"
+                    data-testid="ludo-quick-move-btn"
+                    onClick={() => handlePickToken(legalTokens[0])}
+                    className="btn-game-success rounded-xl px-3.5 py-2.5 text-xs font-extrabold cursor-pointer"
+                  >
+                    {lang === 'ar' ? `حرّك #${legalTokens[0] + 1}` : `Move #${legalTokens[0] + 1}`}
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              data-testid="ludo-roll-btn"
-              disabled={rollBtnDisabled}
-              onClick={handleRoll}
-              className="btn-game-primary flex-1 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-extrabold disabled:opacity-45 cursor-pointer"
-            >
-              {state.turnPhase === 'move' && canAct
-                ? lang === 'ar'
-                  ? `اختر قطعة (${state.diceValue})`
-                  : `Pick Pawn (${state.diceValue})`
-                : lang === 'ar'
-                  ? '🎲 ارمِ النرد'
-                  : '🎲 Roll Dice'}
-            </button>
-
-            {/* 1-Tap Quick Move when player rolled and has legal token(s) */}
-            {canAct && !spectatorMode && state.turnPhase === 'move' && legalTokens.length === 1 && (
-              <button
-                type="button"
-                data-testid="ludo-quick-move-btn"
-                onClick={() => handlePickToken(legalTokens[0])}
-                className="btn-game-success rounded-xl px-3.5 py-2.5 text-xs font-extrabold cursor-pointer"
-              >
-                {lang === 'ar' ? `حرّك #${legalTokens[0] + 1}` : `Move #${legalTokens[0] + 1}`}
-              </button>
-            )}
+          {/* Player Seat Cards */}
+          <div
+            className={`grid gap-2 ${
+              state.players.length <= 2 ? 'grid-cols-2 lg:grid-cols-1' : 'grid-cols-2 lg:grid-cols-1'
+            }`}
+          >
+            {state.players.map((p) => {
+              const isTurn = currentPlayer?.id === p.id && state.status === 'playing';
+              const homeCount = state.scores[p.id] ?? 0;
+              const caps = state.capturesByPlayer[p.id] ?? 0;
+              return (
+                <div
+                  key={p.id}
+                  data-testid={`ludo-player-${p.id}`}
+                  data-active={isTurn ? 'true' : 'false'}
+                  className={`rounded-xl border-2 px-2.5 py-2 transition-colors ${
+                    isTurn
+                      ? isChalk
+                        ? 'border-amber-400 bg-slate-800 shadow-md'
+                        : 'border-amber-500 bg-white shadow-md'
+                      : isChalk
+                        ? 'border-white/10 bg-black/25 opacity-75'
+                        : 'border-slate-200 bg-white/80 opacity-80'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-black text-white shadow-xs"
+                        style={{ backgroundColor: p.color }}
+                      >
+                        {p.isAI ? '🤖' : p.initial || p.name.slice(0, 1)}
+                      </span>
+                      <span className="truncate text-xs font-extrabold">{p.name}</span>
+                    </div>
+                    <span className="shrink-0 rounded-md bg-current/10 px-1.5 py-0.5 text-[10px] font-black tabular-nums">
+                      🏆 {homeCount}/{state.targetTokensToWin}
+                    </span>
+                  </div>
+                  {caps > 0 && (
+                    <div className="mt-1 text-[10px] font-bold opacity-75">
+                      ⚔️ {caps} {lang === 'ar' ? 'أكل' : 'captures'}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>

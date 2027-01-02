@@ -438,6 +438,57 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('room:ludo-roll', () => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding) return;
+    const res = roomManager.rollLudo(binding.code, binding.playerId);
+    if (res.ok) {
+      if (res.room.status === 'finished') clearBlitzTimer(binding.code);
+      broadcastRoom(binding.code);
+    }
+  });
+
+  socket.on('room:ludo-move', (payload: { tokenIndex: number }) => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding || typeof payload?.tokenIndex !== 'number') return;
+    const res = roomManager.moveLudo(binding.code, binding.playerId, payload.tokenIndex);
+    if (res.ok) {
+      if (res.room.status === 'finished') clearBlitzTimer(binding.code);
+      broadcastRoom(binding.code);
+    }
+  });
+
+  socket.on('room:add-bot', () => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding) return;
+    const res = roomManager.addBotPlayer(binding.code, binding.playerId);
+    if (res.ok) broadcastRoom(binding.code);
+  });
+
+  socket.on('room:remove-player', (payload: { targetPlayerId: string }) => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding || !payload?.targetPlayerId) return;
+    const res = roomManager.removePlayer(binding.code, binding.playerId, payload.targetPlayerId);
+    if (res.ok) broadcastRoom(binding.code);
+  });
+
+  socket.on('room:replace-with-bot', (payload: { targetPlayerId: string }) => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding || !payload?.targetPlayerId) return;
+    const res = roomManager.replacePlayerWithBot(binding.code, binding.playerId, payload.targetPlayerId);
+    if (res.ok) broadcastRoom(binding.code);
+  });
+
+  socket.on('room:skip-turn', () => {
+    const binding = roomManager.getSocketBinding(socket.id);
+    if (!binding) return;
+    const res = roomManager.skipCurrentTurn(binding.code, binding.playerId);
+    if (res.ok) {
+      if (res.room.status === 'finished') clearBlitzTimer(binding.code);
+      broadcastRoom(binding.code);
+    }
+  });
+
   socket.on('room:uno-action', (action: UnoPlayerAction) => {
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding || !action) return;
