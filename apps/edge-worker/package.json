@@ -13,7 +13,7 @@
     "@dots/engine": "*"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20260405.0",
+    "@cloudflare/workers-types": "^5.20261227.1",
     "wrangler": "^4.177.0"
   }
 }
