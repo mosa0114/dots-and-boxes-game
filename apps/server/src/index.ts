@@ -52,12 +52,13 @@ app.use((_req, res, next) => {
   }
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' 'unsafe-inline' https://*.firebaseio.com https://*.firebasedatabase.app; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' ws: wss: https://*.firebaseio.com https://*.firebasedatabase.app https://*.googleapis.com; frame-src 'self' https://*.firebaseio.com https://*.firebasedatabase.app; worker-src 'self' blob:;",
+    "default-src 'self'; script-src 'self' https://*.firebaseio.com https://*.firebasedatabase.app; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' ws: wss: https://*.firebaseio.com https://*.firebasedatabase.app https://*.googleapis.com https://*.workers.dev; frame-src 'self' https://*.firebaseio.com https://*.firebasedatabase.app; worker-src 'self' blob:;",
   );
   next();
 });
 
-// Lightweight sliding-window Rate Limiter with automatic memory pruning to block spam/DoS
+// Bounded sliding-window Rate Limiter with hard memory cap to prevent IP-spray DoS
+const MAX_RATE_KEYS = 20_000;
 const rateWindows = new Map<string, number[]>();
 function allowRate(key: string, maxRequests: number, windowMs: number): boolean {
   const now = Date.now();
@@ -68,6 +69,10 @@ function allowRate(key: string, maxRequests: number, windowMs: number): boolean 
   }
   prev.push(now);
   rateWindows.set(key, prev);
+  if (rateWindows.size > MAX_RATE_KEYS) {
+    const oldestKey = rateWindows.keys().next().value;
+    if (oldestKey !== undefined) rateWindows.delete(oldestKey);
+  }
   return true;
 }
 
@@ -342,6 +347,10 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:move', (move: Move, ack?: (res: unknown) => void) => {
+    if (!allowRate(`act:${socket.id}`, 40, 10_000)) {
+      ack?.({ ok: false, error: 'RATE_LIMITED' });
+      return;
+    }
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding) {
       ack?.({ ok: false, error: 'NOT_IN_ROOM' });
@@ -362,6 +371,10 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:xo-move', (move: XOMove, ack?: (res: unknown) => void) => {
+    if (!allowRate(`act:${socket.id}`, 40, 10_000)) {
+      ack?.({ ok: false, error: 'RATE_LIMITED' });
+      return;
+    }
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding) {
       ack?.({ ok: false, error: 'NOT_IN_ROOM' });
@@ -382,6 +395,10 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:chess-move', (move: ChessMoveInput, ack?: (res: unknown) => void) => {
+    if (!allowRate(`act:${socket.id}`, 40, 10_000)) {
+      ack?.({ ok: false, error: 'RATE_LIMITED' });
+      return;
+    }
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding) {
       ack?.({ ok: false, error: 'NOT_IN_ROOM' });
@@ -429,6 +446,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:snakes-roll', () => {
+    if (!allowRate(`act:${socket.id}`, 30, 10_000)) return;
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding) return;
     const res = roomManager.rollSnakes(binding.code, binding.playerId);
@@ -439,6 +457,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:ludo-roll', () => {
+    if (!allowRate(`act:${socket.id}`, 30, 10_000)) return;
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding) return;
     const res = roomManager.rollLudo(binding.code, binding.playerId);
@@ -449,6 +468,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:ludo-move', (payload: { tokenIndex: number }) => {
+    if (!allowRate(`act:${socket.id}`, 30, 10_000)) return;
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding || typeof payload?.tokenIndex !== 'number') return;
     const res = roomManager.moveLudo(binding.code, binding.playerId, payload.tokenIndex);
@@ -459,6 +479,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('room:add-bot', () => {
+    if (!allowRate(`bot:${socket.id}`, 10, 10_000)) return;
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding) return;
     const res = roomManager.addBotPlayer(binding.code, binding.playerId);
@@ -553,9 +574,14 @@ io.on('connection', (socket) => {
     const binding = roomManager.getSocketBinding(socket.id);
     if (!binding || !payload?.to) return;
     if (!allowRate(`voice:${socket.id}`, 60, 10_000)) return;
-    io.to(binding.code).emit('room:voice-signal', {
+    const room = roomManager.getRoom(binding.code);
+    if (!room) return;
+    // Strict unicast to target peer socket (never leak SDP/ICE candidates to spectators or other players)
+    const target = room.players.find((p) => p.id === payload.to && p.socketId);
+    if (!target?.socketId || target.id === binding.playerId) return;
+    io.to(target.socketId).emit('room:voice-signal', {
       from: binding.playerId,
-      to: payload.to,
+      to: target.id,
       signal: payload.signal,
     });
   });

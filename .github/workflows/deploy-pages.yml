@@ -13,8 +13,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: 'pages'
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -49,9 +49,10 @@ jobs:
       - name: Run full unit test suite (Vitest)
         run: npm test
 
-      - name: Build GitHub Pages web bundle (Firebase Realtime mode)
+      - name: Build GitHub Pages web bundle
         env:
-          VITE_TRANSPORT: firebase
+          VITE_TRANSPORT: ${{ vars.VITE_TRANSPORT || 'firebase' }}
+          VITE_EDGE_WORKER_URL: ${{ vars.VITE_EDGE_WORKER_URL }}
           VITE_FIREBASE_DB_URL: https://dots-and-boxes-2fcf8-default-rtdb.firebaseio.com
           VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
           VITE_BASE_PATH: /${{ github.event.repository.name }}/

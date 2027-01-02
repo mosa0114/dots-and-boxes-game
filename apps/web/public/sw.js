@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dots-and-boxes-v41';
+const CACHE_NAME = 'dots-and-boxes-v42';
 // Automatically populated at build time by offlinePrecacheSwPlugin with ALL dist/ HTML, JS, CSS, AI Worker, and icons!
 const PRECACHE_ASSETS = /*__PRECACHE_ASSETS__*/[];
 

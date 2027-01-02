@@ -84,6 +84,7 @@ import type {
   SeriesPlayerStats,
   UnoPlayerAction,
 } from './socket';
+import { getCachedAuthUid } from './firebaseAuth';
 
 export interface VoiceSignalPayload {
   from: string;
@@ -131,6 +132,7 @@ interface StoredRoomPlayer {
 
 interface StoredFirebaseRoom {
   code: string;
+  hostUid?: string | null;
   status: 'lobby' | 'playing' | 'finished' | 'closed';
   settings: RoomSettings;
   players: StoredRoomPlayer[];
@@ -857,6 +859,7 @@ export class FirebaseRoomController {
       .catch(() => {});
     set(pRef, {
       code: room.code.toUpperCase(),
+      hostUid: room.hostUid ?? getCachedAuthUid(),
       gameType: normalizeRoomGameType(room.settings.gameType),
       hostName: host?.name ?? 'لاعب',
       hostInitial: host?.initial ?? '★',
@@ -1422,6 +1425,7 @@ export class FirebaseRoomController {
 
       const newRoom: StoredFirebaseRoom = {
         code,
+        hostUid: getCachedAuthUid(),
         status: 'lobby',
         settings,
         players: [hostPlayer],

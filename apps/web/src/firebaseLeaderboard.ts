@@ -14,6 +14,7 @@ import {
 } from 'firebase/database';
 import { INITIAL_ELO, sanitizeDisplayText, type GameType } from '@dots/engine';
 import type { AvatarFrameId, GuestProfile } from './guestProfile';
+import { getCachedAuthUid } from './firebaseAuth';
 
 const DEFAULT_FIREBASE_DB_URL = 'https://dots-and-boxes-2fcf8-default-rtdb.firebaseio.com';
 const PUBLIC_ROOM_STALE_MS = 15 * 60 * 1000; // 15 minutes
@@ -43,6 +44,7 @@ export function getCurrentWeekKey(now = Date.now()): string {
 
 export interface LeaderboardEntry {
   guestId: string;
+  ownerUid?: string | null;
   name: string;
   initial: string;
   color: string;
@@ -94,6 +96,7 @@ export async function submitLeaderboardScore(
 
   const entry: LeaderboardEntry = {
     guestId: profile.guestId,
+    ownerUid: getCachedAuthUid(),
     name: cleanName,
     initial: sanitizeDisplayText(profile.initial, 2) || Array.from(cleanName)[0] || '★',
     color: profile.color || '#2563EB',

@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { sanitizeDisplayText, type GameType } from '@dots/engine';
+import { INITIAL_ELO, sanitizeDisplayText, type GameType } from '@dots/engine';
 import {
   applyEdgeGameAction,
   applyEdgeTurnTimeout,
@@ -14,6 +14,12 @@ import {
   type EdgeRoomRecord,
   type EdgeRoomSettings,
 } from './roomEngine';
+import {
+  computeNextServerElo,
+  extractBearerToken,
+  SlidingRateLimiter,
+  verifyPlayerAuthFrame,
+} from './edgeSecurity';
 
 export interface Env {
   GAME_ROOM: DurableObjectNamespace<GameRoomDO>;
@@ -36,7 +42,7 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
   return {
     ...(ok && origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}),
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
@@ -54,8 +60,16 @@ function jsonResp(data: unknown, request: Request, env: Env, status = 200): Resp
  * 1. GameRoomDO — One isolated SQLite Durable Object per 6-char room code!
  *    Uses WebSocket Hibernation API (0 CPU cost while idle) + Alarms for Anti-AFK.
  * ─────────────────────────────────────────────────────────────────────────── */
+const routerLimiter = new SlidingRateLimiter(4_000);
+
+interface WsAttachment {
+  authed: boolean;
+  playerId: string | null;
+}
+
 export class GameRoomDO extends DurableObject<Env> {
   private room: EdgeRoomRecord | null = null;
+  private readonly wsLimiter = new SlidingRateLimiter(256);
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -126,8 +140,9 @@ export class GameRoomDO extends DurableObject<Env> {
   private broadcastState() {
     if (!this.room) return;
     for (const ws of this.ctx.getWebSockets()) {
-      const tags = this.ctx.getTags(ws);
-      const viewerId = tags[0] === 'spectator' ? null : (tags[0] ?? null);
+      const att = ws.deserializeAttachment() as WsAttachment | null;
+      if (!att?.authed) continue;
+      const viewerId = att.playerId ?? null;
       try {
         ws.send(JSON.stringify({ type: 'room:state', room: projectRoomForViewer(this.room, viewerId) }));
       } catch {
@@ -139,10 +154,46 @@ export class GameRoomDO extends DurableObject<Env> {
   private broadcastEvent(event: Record<string, unknown>) {
     const raw = JSON.stringify(event);
     for (const ws of this.ctx.getWebSockets()) {
+      const att = ws.deserializeAttachment() as WsAttachment | null;
+      if (!att?.authed) continue;
       try {
         ws.send(raw);
       } catch {
         // ignore
+      }
+    }
+  }
+
+  private recordFinishedMatchToLeaderboard() {
+    if (!this.room || this.room.status !== 'finished') return;
+    const winnerIds =
+      this.room.gameState?.winnerIds ??
+      this.room.xoState?.winnerIds ??
+      this.room.chessState?.winnerIds ??
+      this.room.snakesState?.winnerIds ??
+      this.room.ludoState?.winnerIds ??
+      this.room.unoState?.winnerIds ??
+      this.room.rummy51State?.winnerIds ??
+      [];
+    if (winnerIds.length === 0) return;
+
+    const isDraw = winnerIds.length > 1;
+    const gameType = this.room.settings.gameType;
+    const participants = this.room.players.filter((p) => Boolean(p.guestId));
+    if (participants.length < 2) return;
+
+    for (const scope of ['weekly', 'global'] as const) {
+      const lb = this.env.LEADERBOARD.getByName(`${scope}:${gameType}`);
+      for (const p of participants) {
+        const outcome: 1 | 0.5 | 0 = isDraw ? 0.5 : winnerIds.includes(p.id) ? 1 : 0;
+        lb.applyAuthoritativeMatchResult({
+          guestId: p.guestId!,
+          name: p.name,
+          initial: p.initial,
+          color: p.color,
+          opponentAvgElo: INITIAL_ELO,
+          outcome,
+        }).catch(() => {});
       }
     }
   }
@@ -200,39 +251,70 @@ export class GameRoomDO extends DurableObject<Env> {
     }
     if (!this.room) return new Response('Room Not Found', { status: 404 });
 
+    // Reject URL query tokens to prevent credential leakage in access logs & browser history
     const url = new URL(request.url);
-    const playerId = url.searchParams.get('playerId') ?? '';
-    const token = url.searchParams.get('token') ?? '';
-    const player = this.room.players.find(
-      (p) => p.id === playerId && constantTimeEqual(p.token, token),
-    );
-    if (!player) return new Response('Unauthorized', { status: 401 });
-
-    player.connected = true;
-    this.persistAndSchedule();
+    if (url.searchParams.has('token')) {
+      return new Response('Use first-frame WebSocket auth instead of query token', { status: 400 });
+    }
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
-    this.ctx.acceptWebSocket(server, [player.id]);
-    server.send(JSON.stringify({ type: 'room:state', room: projectRoomForViewer(this.room, player.id) }));
-    this.broadcastState();
+    this.ctx.acceptWebSocket(server, ['pending']);
+    server.serializeAttachment({ authed: false, playerId: null } satisfies WsAttachment);
     return new Response(null, { status: 101, webSocket: client });
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
     if (!this.room || typeof message !== 'string' || message.length > 32_768) return;
-    const playerId = this.ctx.getTags(ws)[0];
-    if (!playerId) return;
 
-    let msg: { type: string; payload?: Record<string, unknown> };
+    let msg: { type: string; playerId?: string; token?: string; payload?: Record<string, unknown> };
     try {
-      msg = JSON.parse(message) as { type: string; payload?: Record<string, unknown> };
+      msg = JSON.parse(message) as {
+        type: string;
+        playerId?: string;
+        token?: string;
+        payload?: Record<string, unknown>;
+      };
     } catch {
       return;
     }
 
+    // First-frame constant-time authentication (zero token exposure in URL)
+    const att = ws.deserializeAttachment() as WsAttachment | null;
+    if (!att?.authed) {
+      const authRes = verifyPlayerAuthFrame(msg, this.room.players);
+      if (!authRes.ok) {
+        try {
+          ws.close(4001, 'Unauthorized');
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      ws.serializeAttachment({ authed: true, playerId: authRes.playerId } satisfies WsAttachment);
+      const authedPlayer = this.room.players.find((p) => p.id === authRes.playerId);
+      if (authedPlayer) {
+        authedPlayer.connected = true;
+        this.persistAndSchedule();
+        try {
+          ws.send(JSON.stringify({ type: 'auth:ok', playerId: authedPlayer.id }));
+        } catch {
+          // ignore
+        }
+        this.broadcastState();
+      }
+      return;
+    }
+
+    const playerId = att.playerId;
+    if (!playerId) return;
+
     const player = this.room.players.find((p) => p.id === playerId);
     if (!player) return;
+
+    if (!this.wsLimiter.allow(`ws:${playerId}:${msg.type}`, msg.type === 'room:chat' ? 12 : 30, 10_000)) {
+      return;
+    }
 
     if (msg.type === 'room:start' && player.isHost && this.room.status === 'lobby') {
       if (startEdgeMatch(this.room).ok) {
@@ -295,9 +377,13 @@ export class GameRoomDO extends DurableObject<Env> {
     }
 
     if (msg.type === 'room:action' && msg.payload) {
+      const wasPlaying = this.room.status === 'playing';
       const res = applyEdgeGameAction(this.room, playerId, msg.payload as never);
       if (res.ok) {
         this.persistAndSchedule();
+        if (wasPlaying && this.room.status === 'finished') {
+          this.recordFinishedMatchToLeaderboard();
+        }
         this.broadcastState();
       }
       return;
@@ -389,8 +475,9 @@ export class GameRoomDO extends DurableObject<Env> {
 
   async webSocketClose(ws: WebSocket) {
     if (!this.room) return;
-    const playerId = this.ctx.getTags(ws)[0];
-    const p = this.room.players.find((x) => x.id === playerId);
+    const att = ws.deserializeAttachment() as WsAttachment | null;
+    if (!att?.authed || !att.playerId) return;
+    const p = this.room.players.find((x) => x.id === att.playerId);
     if (p) {
       p.connected = false;
       this.persistAndSchedule();
@@ -403,6 +490,9 @@ export class GameRoomDO extends DurableObject<Env> {
     if (this.room.turnDeadline && Date.now() + 50 >= this.room.turnDeadline) {
       if (applyEdgeTurnTimeout(this.room)) {
         this.persistAndSchedule();
+        if ((this.room.status as string) === 'finished') {
+          this.recordFinishedMatchToLeaderboard();
+        }
         this.broadcastEvent({ type: 'room:toast', toastType: 'timeout' });
         this.broadcastState();
       }
@@ -511,6 +601,31 @@ export class LeaderboardDO extends DurableObject<Env> {
     );
   }
 
+  async applyAuthoritativeMatchResult(input: {
+    guestId: string;
+    name: string;
+    initial: string;
+    color: string;
+    opponentAvgElo: number;
+    outcome: 1 | 0.5 | 0;
+  }): Promise<void> {
+    const existingRow = this.ctx.storage.sql
+      .exec<{ payload: string }>('SELECT payload FROM scores WHERE guest_id = ?', input.guestId)
+      .toArray()[0];
+    const prev = existingRow ? (JSON.parse(existingRow.payload) as EdgeLeaderboardRow) : null;
+    const nextElo = computeNextServerElo(prev?.elo ?? INITIAL_ELO, input.opponentAvgElo, input.outcome);
+    await this.recordScore({
+      guestId: input.guestId,
+      name: input.name,
+      initial: input.initial,
+      color: input.color,
+      elo: nextElo,
+      wins: (prev?.wins ?? 0) + (input.outcome === 1 ? 1 : 0),
+      played: (prev?.played ?? 0) + 1,
+      updatedAt: Date.now(),
+    });
+  }
+
   async top(limit = 25): Promise<EdgeLeaderboardRow[]> {
     const rows = this.ctx.storage.sql
       .exec<{ payload: string }>(
@@ -569,6 +684,11 @@ export class SocialDO extends DurableObject<Env> {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       this.ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS auth_kv (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          session_token TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS profile_kv (
           id INTEGER PRIMARY KEY CHECK (id = 1),
           payload TEXT NOT NULL
@@ -595,6 +715,41 @@ export class SocialDO extends DurableObject<Env> {
         );
       `);
     });
+  }
+
+  async claimSession(providedToken: string | null): Promise<{ ok: boolean; token?: string; created?: boolean }> {
+    const row = this.ctx.storage.sql
+      .exec<{ session_token: string }>('SELECT session_token FROM auth_kv WHERE id = 1')
+      .toArray()[0];
+    if (!row) {
+      const fresh = randomHex(32);
+      this.ctx.storage.sql.exec(
+        'INSERT INTO auth_kv (id, session_token, created_at) VALUES (1, ?, ?)',
+        fresh,
+        Date.now(),
+      );
+      return { ok: true, token: fresh, created: true };
+    }
+    if (providedToken && constantTimeEqual(row.session_token, providedToken)) {
+      return { ok: true, token: row.session_token, created: false };
+    }
+    return { ok: false };
+  }
+
+  async verifySession(providedToken: string | null): Promise<boolean> {
+    if (!providedToken) return false;
+    const row = this.ctx.storage.sql
+      .exec<{ session_token: string }>('SELECT session_token FROM auth_kv WHERE id = 1')
+      .toArray()[0];
+    if (!row) return false;
+    return constantTimeEqual(row.session_token, providedToken);
+  }
+
+  async hasIncomingRequestFrom(senderId: string): Promise<boolean> {
+    const row = this.ctx.storage.sql
+      .exec<{ sender_id: string }>('SELECT sender_id FROM incoming_reqs WHERE sender_id = ?', senderId)
+      .toArray()[0];
+    return Boolean(row);
   }
 
   async upsertProfile(p: EdgeSocialProfile): Promise<void> {
@@ -703,9 +858,22 @@ export default {
 
     const url = new URL(request.url);
     const path = url.pathname;
+    const clientIp =
+      request.headers.get('CF-Connecting-IP') ??
+      request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ??
+      'unknown';
 
     if (path === '/api/health') {
       return jsonResp({ ok: true, engine: 'cloudflare-durable-objects' }, request, env);
+    }
+
+    // Per-IP rate limiting for mutating room/social APIs
+    if (request.method === 'POST') {
+      const bucket = path.startsWith('/api/social') ? 'social' : 'room';
+      const limit = bucket === 'social' ? 30 : 12;
+      if (!routerLimiter.allow(`${bucket}:${clientIp}`, limit, 60_000)) {
+        return jsonResp({ ok: false, error: 'RATE_LIMITED' }, request, env, 429);
+      }
     }
 
     // WebSocket room connection -> routes 1-to-1 to isolated GameRoomDO
@@ -798,15 +966,35 @@ export default {
       return jsonResp({ ok: true, entries }, request, env);
     }
 
-    // Sharded 1M-User Social Graph API (1 SQLite SocialDO per Guest ID!)
+    // Sharded 1M-User Social Graph API (1 SQLite SocialDO per Guest ID — Bearer Token Authenticated!)
+    const socialSessionMatch = path.match(/^\/api\/social\/session\/(G-[A-Z0-9]{6,8})$/i);
+    if (socialSessionMatch && request.method === 'POST') {
+      const gid = socialSessionMatch[1].toUpperCase();
+      const bearer = extractBearerToken(request.headers.get('Authorization'));
+      const claim = await env.SOCIAL.getByName(gid).claimSession(bearer);
+      if (!claim.ok) {
+        return jsonResp({ ok: false, error: 'UNAUTHORIZED' }, request, env, 401);
+      }
+      return jsonResp({ ok: true, guestId: gid, token: claim.token, created: claim.created }, request, env);
+    }
+
     const socialProfileMatch = path.match(/^\/api\/social\/profile\/(G-[A-Z0-9]{6,8})$/i);
     if (socialProfileMatch) {
       const gid = socialProfileMatch[1].toUpperCase();
+      const bearer = extractBearerToken(request.headers.get('Authorization'));
       if (request.method === 'GET') {
         const profile = await env.SOCIAL.getByName(gid).getProfile();
-        return jsonResp({ ok: Boolean(profile), profile }, request, env);
+        if (!profile) return jsonResp({ ok: false, profile: null }, request, env);
+        // Strip private inRoomCode unless caller owns this profile
+        const isOwner = await env.SOCIAL.getByName(gid).verifySession(bearer);
+        const safeProfile = isOwner
+          ? profile
+          : { ...profile, inRoomCode: null, inGameType: null };
+        return jsonResp({ ok: true, profile: safeProfile }, request, env);
       }
       if (request.method === 'POST') {
+        const authed = await env.SOCIAL.getByName(gid).verifySession(bearer);
+        if (!authed) return jsonResp({ ok: false, error: 'UNAUTHORIZED' }, request, env, 401);
         const body = (await request.json().catch(() => ({}))) as Partial<EdgeSocialProfile>;
         await env.SOCIAL.getByName(gid).upsertProfile({
           guestId: gid,
@@ -825,6 +1013,9 @@ export default {
     const socialGraphMatch = path.match(/^\/api\/social\/graph\/(G-[A-Z0-9]{6,8})$/i);
     if (socialGraphMatch && request.method === 'GET') {
       const gid = socialGraphMatch[1].toUpperCase();
+      const bearer = extractBearerToken(request.headers.get('Authorization'));
+      const authed = await env.SOCIAL.getByName(gid).verifySession(bearer);
+      if (!authed) return jsonResp({ ok: false, error: 'UNAUTHORIZED' }, request, env, 401);
       const graph = await env.SOCIAL.getByName(gid).getGraph();
       return jsonResp({ ok: true, ...graph }, request, env);
     }
@@ -839,6 +1030,10 @@ export default {
       if (!/^G-[A-Z0-9]{6,8}$/.test(fromId) || !/^G-[A-Z0-9]{6,8}$/.test(toId) || fromId === toId) {
         return jsonResp({ ok: false, error: 'INVALID_IDS' }, request, env, 400);
       }
+      const bearer = extractBearerToken(request.headers.get('Authorization'));
+      const authed = await env.SOCIAL.getByName(fromId).verifySession(bearer);
+      if (!authed) return jsonResp({ ok: false, error: 'UNAUTHORIZED' }, request, env, 401);
+
       const now = Date.now();
       await Promise.all([
         env.SOCIAL.getByName(toId).addIncomingRequest({ ...body.from!, guestId: fromId, ts: now }),
@@ -857,6 +1052,14 @@ export default {
       if (!/^G-[A-Z0-9]{6,8}$/.test(meId) || !/^G-[A-Z0-9]{6,8}$/.test(senderId) || meId === senderId) {
         return jsonResp({ ok: false, error: 'INVALID_IDS' }, request, env, 400);
       }
+      const bearer = extractBearerToken(request.headers.get('Authorization'));
+      const authed = await env.SOCIAL.getByName(meId).verifySession(bearer);
+      if (!authed) return jsonResp({ ok: false, error: 'UNAUTHORIZED' }, request, env, 401);
+
+      // Verify a real pending incoming request from senderId exists before creating mutual edge!
+      const hasPending = await env.SOCIAL.getByName(meId).hasIncomingRequestFrom(senderId);
+      if (!hasPending) return jsonResp({ ok: false, error: 'REQUEST_NOT_FOUND' }, request, env, 403);
+
       const since = Date.now();
       await Promise.all([
         env.SOCIAL.getByName(meId).addFriendEdge({ ...body.sender!, guestId: senderId, since }),
@@ -876,6 +1079,10 @@ export default {
       if (!/^G-[A-Z0-9]{6,8}$/.test(meId) || !/^G-[A-Z0-9]{6,8}$/.test(otherId)) {
         return jsonResp({ ok: false, error: 'INVALID_IDS' }, request, env, 400);
       }
+      const bearer = extractBearerToken(request.headers.get('Authorization'));
+      const authed = await env.SOCIAL.getByName(meId).verifySession(bearer);
+      if (!authed) return jsonResp({ ok: false, error: 'UNAUTHORIZED' }, request, env, 401);
+
       await Promise.all([
         env.SOCIAL.getByName(meId).clearRelation(otherId, Boolean(body.includeFriend)),
         env.SOCIAL.getByName(otherId).clearRelation(meId, Boolean(body.includeFriend)),

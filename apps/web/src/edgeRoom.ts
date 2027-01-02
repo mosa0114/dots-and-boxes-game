@@ -114,8 +114,8 @@ export class EdgeRoomController {
     if (this.disposed || !this.code || !this.playerId || !this.token) return;
     this.closeSocket(false);
 
-    const qs = new URLSearchParams({ playerId: this.playerId, token: this.token }).toString();
-    const url = toWsUrl(this.baseUrl, `/ws/room/${encodeURIComponent(this.code)}?${qs}`);
+    // Zero token exposure in URL: authenticate via first-frame WebSocket message after upgrade
+    const url = toWsUrl(this.baseUrl, `/ws/room/${encodeURIComponent(this.code)}`);
 
     let socket: WebSocket;
     try {
@@ -127,8 +127,15 @@ export class EdgeRoomController {
     this.ws = socket;
 
     socket.onopen = () => {
-      if (this.disposed || this.ws !== socket) return;
+      if (this.disposed || this.ws !== socket || !this.playerId || !this.token) return;
       this.reconnectAttempts = 0;
+      socket.send(
+        JSON.stringify({
+          type: 'auth',
+          playerId: this.playerId,
+          token: this.token,
+        }),
+      );
       this.handlers.onConnectionChange(true);
       while (this.queue.length > 0 && socket.readyState === WebSocket.OPEN) {
         const msg = this.queue.shift();
